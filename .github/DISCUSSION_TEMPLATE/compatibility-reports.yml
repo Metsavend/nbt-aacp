@@ -1,4 +1,5 @@
 title: "Compatibility: <model> <year>"
+labels: ["compatibility"]
 
 body:
   - type: markdown
@@ -80,6 +81,19 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: navigation_app
+    attributes:
+      label: Navigation app
+      description: Select every app you used for navigation.
+      multiple: true
+      options:
+        - Google Maps
+        - Waze
+        - Apple Maps
+        - Other
+
+
   - type: input
     id: release
     attributes:
@@ -95,6 +109,28 @@ body:
       label: Updated from
       description: The release you had before, or "None".
       placeholder: v2026.12.04.13-fbab094a
+    validations:
+      required: true
+
+  - type: dropdown
+    id: installer
+    attributes:
+      label: Installer
+      options:
+        - Windows
+        - macOS
+        - Python
+    validations:
+      required: true
+
+  - type: dropdown
+    id: coding
+    attributes:
+      label: REMOTE_HMI and TERMINALUI coding
+      options:
+        - Already active, no coding needed
+        - I coded them before installing
+        - Not sure
     validations:
       required: true
 
@@ -264,3 +300,11 @@ body:
     attributes:
       label: Diagnostic logs
       description: Use *Save diagnostic logs* in the installer and attach the ZIP here, above all when something does not work. Check it first for anything you do not want to share publicly (VIN, phone numbers, locations).
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I checked the logs and notes for private data
+          required: true
