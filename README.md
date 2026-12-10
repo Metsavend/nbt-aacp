@@ -72,7 +72,9 @@ started again. A file on a USB stick can switch everything off
 ## Reporting problems
 
 Click **Save diagnostic logs** in the installer and attach the zip to a
-[bug report](../../issues/new?template=bug_report.md), with car model, build year, NBT software level and phone model.
+[bug report](../../discussions/new?category=bug-reports) in Discussions; the form asks for the car, the NBT version and
+the phone. How a release works on your car as a whole goes to
+[Compatibility Reports](../../discussions/new?category=compatibility-reports).
 
 ## Documentation
 
