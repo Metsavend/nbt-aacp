@@ -8,10 +8,18 @@ body:
         Do not post your VIN, phone numbers or other personal data.
 
   - type: input
-    id: car
+    id: car_model
     attributes:
-      label: Car model and build year
-      placeholder: F11 535i 2012
+      label: Car model
+      placeholder: F11 535i
+    validations:
+      required: true
+
+  - type: input
+    id: build_year
+    attributes:
+      label: Build year
+      placeholder: "2012"
     validations:
       required: true
 
