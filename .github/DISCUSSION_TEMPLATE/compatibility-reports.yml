@@ -5,7 +5,6 @@ body:
     attributes:
       value: |
         Tell us how the release works on your car. Reports of things that do not work help as much as reports of things that do.
-        There is no menu entry: hold BACK on any iDrive screen to open the CarPlay / Android Auto page.
         Do not post your VIN, phone numbers or other personal data.
 
   - type: input
@@ -86,7 +85,7 @@ body:
     id: previous_release
     attributes:
       label: Updated from
-      description: The release you had before, or "fresh install".
+      description: The release you had before, or "None".
       placeholder: v2026.12.04.13-fbab094a
     validations:
       required: true
@@ -239,7 +238,7 @@ body:
   - type: dropdown
     id: crash
     attributes:
-      label: Did the head unit restart, freeze or go blank?
+      label: Did the head unit restart, freeze, lag or go blank?
       options:
         - "No"
         - "Yes, describe below what you did before it"
@@ -250,7 +249,7 @@ body:
     id: notes
     attributes:
       label: Notes
-      description: What partially works or does not work, and how to make it happen.
+      description: What partially works or does not work, and how to make it happen, so we can reproduce it.
 
   - type: textarea
     id: logs
