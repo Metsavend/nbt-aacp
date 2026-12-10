@@ -5,6 +5,7 @@ body:
     attributes:
       value: |
         Tell us how the release works on your car. Reports of things that do not work help as much as reports of things that do.
+        There is no menu entry: hold BACK on any iDrive screen to open the CarPlay / Android Auto page.
         Do not post your VIN, phone numbers or other personal data.
 
   - type: input
@@ -15,14 +16,11 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: head_unit
+  - type: input
+    id: nbt_version
     attributes:
-      label: Head unit
-      options:
-        - NBT
-        - NBT Evo
-        - Not sure
+      label: NBT version
+      placeholder: NBT_N123456
     validations:
       required: true
 
@@ -33,18 +31,45 @@ body:
       description: If known.
       placeholder: F010-17-07-503
 
-  - type: input
+  - type: dropdown
     id: cluster
     attributes:
       label: Instrument cluster
-      description: If known.
-      placeholder: 6WB
+      options:
+        - 6WA
+        - 6WB
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hud
+    attributes:
+      label: Head-up display
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
 
   - type: input
     id: phone
     attributes:
       label: Phone model and OS version
+      description: One line per phone if you tested more than one.
       placeholder: iPhone 15, iOS 18.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      description: Select every way you tested.
+      multiple: true
+      options:
+        - USB cable
+        - Wireless
     validations:
       required: true
 
@@ -52,8 +77,17 @@ body:
     id: release
     attributes:
       label: Installed release
-      description: Exact tag from the Releases page.
+      description: Exact tag from the Releases page, also shown in iDrive's Settings > About.
       placeholder: v2026.12.09.17-4355f6bc
+    validations:
+      required: true
+
+  - type: input
+    id: previous_release
+    attributes:
+      label: Updated from
+      description: The release you had before, or "fresh install".
+      placeholder: v2026.12.04.13-fbab094a
     validations:
       required: true
 
@@ -70,9 +104,9 @@ body:
       required: true
 
   - type: dropdown
-    id: menu_entry
+    id: idrive_page
     attributes:
-      label: Menu entry Multimedia → CarPlay / Android Auto
+      label: Page opens with a long BACK press
       options:
         - Works
         - Partially works
@@ -130,6 +164,42 @@ body:
       required: true
 
   - type: dropdown
+    id: audio_media
+    attributes:
+      label: Sound - music and other media
+      options:
+        - Works
+        - Partially works
+        - Does not work
+        - Not tested
+    validations:
+      required: true
+
+  - type: dropdown
+    id: audio_guidance
+    attributes:
+      label: Sound - navigation prompts
+      options:
+        - Works
+        - Partially works
+        - Does not work
+        - Not tested
+    validations:
+      required: true
+
+  - type: dropdown
+    id: calls
+    attributes:
+      label: Phone calls and microphone
+      options:
+        - Works
+        - Partially works
+        - Does not work
+        - Not tested
+    validations:
+      required: true
+
+  - type: dropdown
     id: cluster_navigation
     attributes:
       label: Navigation in the cluster
@@ -138,6 +208,19 @@ body:
         - Partially works
         - Does not work
         - Not tested
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hud_navigation
+    attributes:
+      label: Navigation in the head-up display
+      options:
+        - Works
+        - Partially works
+        - Does not work
+        - Not tested
+        - No head-up display
     validations:
       required: true
 
@@ -153,6 +236,16 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: crash
+    attributes:
+      label: Did the head unit restart, freeze or go blank?
+      options:
+        - "No"
+        - "Yes, describe below what you did before it"
+    validations:
+      required: true
+
   - type: textarea
     id: notes
     attributes:
@@ -163,4 +256,4 @@ body:
     id: logs
     attributes:
       label: Diagnostic logs
-      description: Optional. Use *Save diagnostic logs* in the installer and attach the ZIP here. Check it first for anything you do not want to share publicly (VIN, phone numbers, locations).
+      description: Use *Save diagnostic logs* in the installer and attach the ZIP here, above all when something does not work. Check it first for anything you do not want to share publicly (VIN, phone numbers, locations).
