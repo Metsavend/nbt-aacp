@@ -11,10 +11,19 @@
 #   RES_7Z_PASSWORD        its password
 #
 # Only push and manual runs: no pull_request trigger, so code from other people's pull requests never gets the secrets.
+# A push that only changes docs, Markdown or the issue and discussion templates runs nothing: it would publish a release
+# with the same installer under a new number. installer/README.md still counts, it ships in the Python installer ZIP.
 name: build
 
 on:
   push:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!.github/DISCUSSION_TEMPLATE/**'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - 'installer/README.md'
   workflow_dispatch:
 
 concurrency:
