@@ -38,10 +38,12 @@ e.g. to keep a version you trust in A and try new ones in B. The new slot is use
 iDrive's **Settings > About** shows the version in each slot and which one is in use, and switches to the other one
 with **Reboot and use slot B** (or A).
 
-A slot whose start did not run 2 minutes (iDrive or the head unit went down) is taken for broken and not started
-again: the other slot is started instead, or nothing when that one is empty or broken too. About shows it. Choosing a
-slot again (About, installing into it) gives it another try. Reboots through the page, the installer and
-`nbt_reset` do not count; resetting the head unit by hand within 2 minutes of iDrive's start does.
+A newly installed slot whose start did not run 2 minutes (iDrive or the head unit went down) is taken for broken and
+not started again: the other slot is started instead, or nothing when that one is empty or broken too. About shows
+it. Choosing a slot again (About, installing into it) gives it another try. Reboots through the page, the installer
+and `nbt_reset` do not count; resetting the head unit by hand within 2 minutes of iDrive's start does. Once a slot has
+run 2 minutes, this check is over for that version: later short starts (the car woken by a door and asleep again)
+do not count. Installing into the slot starts the check again.
 
 If iDrive does not come up properly, a **USB stick** (FAT32) switches this project off without a laptop: put a file
 named `disable_aacp.txt` at its root (its content does not matter; Windows Explorer, when it hides extensions, shows it

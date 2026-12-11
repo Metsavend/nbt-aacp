@@ -202,6 +202,7 @@ const char* const kPkgDir="/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kSlotInfo="/fs/ram3/nbt-aa-slot-info";
 const char* const kSlotMain="libNbtAndroidAutoMain.so";
 const char* const kSlotMark="unproven";
+const char* const kSlotProven="proven";
 char g_slot=0;
 char g_slotDir[128];
 void slotFind() {
@@ -471,11 +472,15 @@ void plog(const char* what,int a);
 void* autostartThread(void*) { launchService(); return 0; }
 // The slot's "unproven" mark (aa_loader.c, user 2026-12-06): this start ran 2 minutes, so the slot is good; a start that
 // does not get so far (iDrive or the head unit went down) leaves it, and the loader starts the other slot next time.
+// Once per version (user 2026-12-11): the file "proven" goes into the slot with it, and the loader no longer sets the
+// mark, so a later start cut short (woken by a door, asleep again within 2 minutes: car 2026-12-10) does not take the
+// slot away; the installer removes "proven" with a new version. A slot proven before: nothing to do here.
 // A mark newer than this start is the installer's, writing into this very slot (--slot): it stays, the installer
-// removes it when the slot is complete.
+// removes it when the slot is complete, and the slot is not proven.
 time_t g_startTime=0;
 volatile sig_atomic_t g_stopping=0;
 void* provenThread(void*) {
+    if(slotHas(g_slot,kSlotProven)){plog("slot proven before, no mark",0);return 0;}
     for(int i=0;i<120;++i){
         if(g_stopping)return 0;
         sleep(1);
@@ -484,7 +489,9 @@ void* provenThread(void*) {
     char mark[160];slotPath(kSlotMark,mark,sizeof(mark));
     struct stat st;
     if(stat(mark,&st)==0&&st.st_mtime>g_startTime+5){plog("slot ran 2 minutes, its mark is newer (an install): kept",0);return 0;}
-    plog("slot ran 2 minutes, its mark removed",unlink(mark)==0?1:0);
+    const int removed=unlink(mark)==0?1:0;
+    char proven[160];slotPath(kSlotProven,proven,sizeof(proven));touch(proven);
+    plog("slot ran 2 minutes: proven, its mark removed",removed);
     return 0;
 }
 long now_s() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long)t.tv_sec; }

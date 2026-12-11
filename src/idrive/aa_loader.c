@@ -9,9 +9,13 @@
  *   2. takes the selected slot when it is valid, else the other one when that is valid, else nothing. Valid: the real
  *      plugin is there and the slot has no "unproven" mark. The mark is set here before the real plugin is loaded and
  *      removed by it after 2 minutes of running (and by nbt_reset before a reboot of ours), so a slot whose start
- *      crashed iDrive or the head unit once is not started again (user 2026-12-06: "if it crashes, it is broken"). The
- *      installer sets it while it writes a slot, so a slot left half written is not started either. A fallback does
- *      not change the slot file: About shows it, and choosing a slot (About, the installer) clears its mark;
+ *      crashed iDrive or the head unit once is not started again (user 2026-12-06: "if it crashes, it is broken").
+ *      Only until the slot has run 2 minutes once (user 2026-12-11): then the real plugin leaves the file "proven" in
+ *      the slot, and the mark is no longer set here, so a later start cut short (the head unit woken by a door and
+ *      asleep again within 2 minutes, car 2026-12-10: the slot taken for broken, the menu entry gone) is no crash.
+ *      The installer sets the mark while it writes a slot, so a slot left half written is not started either, and
+ *      removes "proven": a new version proves itself again. A fallback does not change the slot file: About shows it,
+ *      and choosing a slot (About, the installer) clears its mark;
  *   3. links /fs/ram3/nbt-aa-slot to the slot (a process manager link, in RAM, as boot.sh's link for natp), which the
  *      manifest's XML, texts and images paths go through: BMW's PluginApp reads them in the real plugin's create();
  *   4. writes /fs/ram3/nbt-aa-slot-info (running=, selected=) for the installer and nbt_reset;
@@ -40,6 +44,7 @@
 #define INFO "/fs/ram3/nbt-aa-slot-info"
 #define MAIN "libNbtAndroidAutoMain.so"
 #define MARK "unproven"
+#define PROVEN "proven"
 #define STICK "disable_aacp.txt"
 
 /* as aa_entry_plugin.cpp's PluginAppInfo (20 bytes): the symbol iDrive looks up */
@@ -128,8 +133,8 @@ static void *create(void *dispatcher, const char *name, const void *parameters, 
     path[length(path) - 1] = 0;                                            /* the folder, without its slash */
     pathmgr_unlink(LINK);
     if (pathmgr_symlink(path, LINK) != 0) return 0;
-    slotPath(path, run, MARK);
-    touch(path);                                                           /* removed by the real plugin after 2 min */
+    slotPath(path, run, PROVEN);
+    if (!exists(path)) { slotPath(path, run, MARK); touch(path); }        /* removed by the real plugin after 2 min */
     slotPath(path, run, MAIN);
     library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!library) return 0;                                                /* the mark stays: the other slot next time */

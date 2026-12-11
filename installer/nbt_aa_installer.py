@@ -13,7 +13,9 @@ What it changes on the head unit (and nothing else):
 Slots (user 2026-12-06): an install goes into one slot, by default the one not running, so the running version stays
 as the fallback; --slot a|b (or the window's Slot field) chooses. The slot's "unproven" mark is set first, then the
 files are written, then the mark is removed and the slot file names the slot: the loader never starts a half-written
-slot, and a slot whose start did not run 2 minutes (a crash) is not started again. Every file is written as
+slot, and a slot whose start did not run 2 minutes (a crash) is not started again; once it has run 2 minutes, the
+plugin leaves "proven" in it and its starts are no longer checked (user 2026-12-11), until the next install into it
+removes "proven". Every file is written as
 <name>.tmp, read back and compared byte by byte, and only then renamed into place. The loader and the manifest change
 together: written into NbtAndroidAutoRT/plugin.new and swapped in with two renames. Uninstall removes exactly these
 two directories. In memory only (gone at the next reboot): the loader's link /fs/ram3/nbt-aa-slot, boot.sh's link of
@@ -54,6 +56,7 @@ SLOT_FILE = RT_DIR + '/slot'                    # "a" / "b": the slot the loader
 SLOT_INFO = '/fs/ram3/nbt-aa-slot-info'         # the loader, this boot: running=a|b|none|disabled
 SLOT_LINK = '/fs/ram3/nbt-aa-slot'              # the loader's link to the running slot
 SLOT_MARK = 'unproven'
+SLOT_PROVEN = 'proven'                          # the plugin, after the slot's first 2 minutes: no mark from then on
 
 # --------------------------------------------------------------------------------------------------------------------
 # The safety net (user 2026-12-07, after the slot cleanup ran rm -rf on <slot>/. and <slot>/..): every command is
@@ -484,8 +487,9 @@ def install(nbt, log, root='', force=False, slot=None):
     for entry in manifest['files']:
         entry = dict(entry, path=root + entry['target'].replace('{slot}', '%s/slot-%s' % (RT_DIR, target)))
         (plugin if entry['path'].startswith(root + PLUGIN_DIR + '/') else rest).append(entry)
-    # 1. the mark first: from here until the slot is complete, the loader does not start it
-    nbt.run("mkdir -p '%s' && touch '%s/%s'" % (slot_dir, slot_dir, SLOT_MARK))
+    # 1. the mark first: from here until the slot is complete, the loader does not start it; "proven" goes, the new
+    #    version proves itself again (2 minutes, aa_loader.c)
+    nbt.run("mkdir -p '%s' && touch '%s/%s' && rm -f '%s/%s'" % (slot_dir, slot_dir, SLOT_MARK, slot_dir, SLOT_PROVEN))
     for directory in sorted({e['path'].rsplit('/', 1)[0] for e in rest}):
         nbt.run("mkdir -p '%s'" % directory)     # every target directory exists before the first write
     skipped = write_files(nbt, log, rest, force)
