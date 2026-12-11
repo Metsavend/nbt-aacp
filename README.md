@@ -46,7 +46,8 @@ A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-androi
   - Sometimes it isn't there, for example after the head unit restarted and the gateway didn't answer. In that case
     the NBT picks another `169.254.x.x` address for itself.
 - **SSH root access to the NBT.** The stock unit doesn't allow it, so you need to unlock it once, for example with
-  FeatureInstaller and FSC code, or through the debug serial port ([docs/SSH-ACCESS-SERIAL.md](docs/SSH-ACCESS-SERIAL.md)).
+  FeatureInstaller and a feature code (FC), or through the debug serial port
+  ([docs/SSH-ACCESS-SERIAL.md](docs/SSH-ACCESS-SERIAL.md)).
 - **A good quality USB cable that carries data**, plugged into the NBT's own USB port.
 - **For wireless (optional):** a wired-to-wireless adapter for Android Auto ([docs/WIRELESS.md](docs/WIRELESS.md)), or
   the bridge Radxa board for CarPlay ([docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md)).
