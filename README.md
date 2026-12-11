@@ -8,7 +8,7 @@ works too: Android Auto through a wired-to-wireless adapter, CarPlay through a s
 **Not** for NBT Evo, CIC or later iDrive generations.
 
 > **Status:** works daily in the developer's car (BMW F30 with NBT). Other cars, NBT software levels and phones have
-> had little or no testing. Read the [disclaimer](#disclaimer) first.
+> had little or no testing. Read the [disclaimer](#disclaimer-and-limitation-of-liability) first.
 
 A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto). What it changes:
 [docs/FORK-CHANGES.md](docs/FORK-CHANGES.md); per version: [CHANGELOG.md](CHANGELOG.md).
@@ -111,10 +111,64 @@ notices (Mbed TLS, FFmpeg, lwIP, Monocypher): [NOTICE.md](NOTICE.md).
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
-## Disclaimer
+## Disclaimer and limitation of liability
 
-An unofficial hobby project, not affiliated with or endorsed by BMW AG, Apple Inc., Google LLC or Harman. BMW, iDrive,
-CarPlay and Android Auto are trademarks of their respective owners.
+**Unofficial, experimental project.** This is an independent, non-commercial hobby project. It is not affiliated
+with, authorised by, sponsored by or endorsed by BMW AG, Harman, Apple Inc. or Google LLC. BMW, iDrive, CarPlay and
+Android Auto are trademarks of their respective owners. References to these names identify the systems with which the
+project is intended to interact and do not imply official approval.
 
-You modify your head unit **at your own risk**, without any warranty. Install and test while parked, and do not let
-the phone distract you while driving.
+For the purposes of this notice, "Software" includes the project's source code, binaries, installers, scripts,
+configuration files and accompanying documentation.
+
+**No warranty.** To the maximum extent permitted by applicable law, the Software is provided "AS IS" and "AS AVAILABLE",
+without warranties or conditions of any kind, whether express, implied or statutory, including merchantability, fitness
+for a particular purpose and non-infringement. No assurance is given that the Software is error-free, secure, reliable
+or compatible with any particular vehicle, head unit, firmware version, phone or other equipment, or that it will remain
+compatible after updates.
+
+**Installation and use at your own risk.** Obtaining root access and installing, updating, configuring or removing the
+Software may modify the head unit beyond its original configuration. These modifications may cause instability, crashes,
+loss of functionality, data loss, security vulnerabilities or permanent damage, including an inoperable ("bricked") head
+unit. They may also interfere with other vehicle functions, including the reversing camera, park distance control,
+displays and audible alerts.
+
+Diagnosis, recovery, reprogramming, repair or replacement may require specialist assistance and involve substantial
+costs. Modifications may also affect manufacturer warranty coverage or eligibility for manufacturer-supported service,
+subject to applicable law and the relevant warranty terms.
+
+You are responsible for deciding whether to install and use the Software and for taking appropriate precautions for your
+particular setup, including backups where available. Installation and use are at your own risk to the extent permitted
+by applicable law.
+
+**Limitation of liability.** Subject to the mandatory legal protections below and to the maximum extent permitted by
+applicable law, the authors, maintainers, contributors and copyright holders of this project and its upstream components
+shall not be liable to you for any claim, damage, loss or expense arising out of or relating to the Software, its
+installation, updating, configuration, removal, use or inability to be used, or reliance on its documentation.
+
+This limitation includes direct, indirect, incidental, special and consequential losses; damage to a vehicle, head unit,
+phone or other property; diagnosis, recovery, repair, replacement, reprogramming and towing costs; loss of use; and loss
+or corruption of data. It applies regardless of the legal basis of the claim, including contract, tort (including
+negligence) or otherwise, even if the possibility of such damage has been advised.
+
+**Safety guidance.** Perform installation, updates, configuration and initial testing only while the vehicle is safely
+parked. Camera images, displays and parking alerts may be unavailable, delayed or incorrect. Never rely solely on them:
+check your surroundings directly and use appropriate precautions when manoeuvring. Do not operate your phone or
+configure the Software while driving. If a modification affects safe vehicle operation, have the problem addressed
+before driving.
+
+**Legal compliance and third-party terms.** You are responsible for ensuring that your installation and use comply with
+applicable laws and any third-party terms that apply to you. This notice does not grant permission to use third-party
+proprietary software, services or trademarks beyond the rights otherwise available to you.
+
+**No commitment to support.** Unless required by applicable law or expressly agreed in writing, no author, maintainer or
+contributor undertakes to provide support, maintenance, security fixes, bug fixes, updates or continued compatibility.
+
+**Mandatory legal protections.** Nothing in this notice excludes or limits liability for fraud or intentional
+misconduct, or any other liability that cannot lawfully be excluded or limited. This includes liability for gross
+negligence or death or personal injury where applicable law prohibits its exclusion or limitation. Nothing in this
+notice waives any non-waivable statutory rights.
+
+**Applicable licences.** The Software and its components remain subject to their respective licences and third-party
+notices. This notice supplements those licences; it does not replace them or impose additional restrictions on the
+rights they grant. If there is a conflict, the applicable licence governs the relevant component.
