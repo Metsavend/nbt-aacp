@@ -247,6 +247,13 @@ Or set the folder once (`set NBT_EMULATOR=D:\BMW-NBT-Emulator`) and pass `--emul
   toolchain; its MOST client needs `libcpp.so.4`, which the emulator's image lacks: the SDK's copy is added. If
   nbt_knob does not build, only the plugin goes in. `--phone none` (on `build_all.py --emulator` or
   `scripts\emulator.py`) plays native_service without a phone instead (`--phone android` an Android Auto session).
+- The stability notice (docs/DECODER.md) shows over iDrive's frame through an overlay in a copy of the emulator's GL
+  bridge (`scripts/emulator/overlay_*.c`, built into `local\emulator\bridge\` with the emulator's Zig toolchain;
+  `scripts\emulator.py --no-overlay` leaves it out); `nbt_notice` (`scripts/emulator/notice_emu.c`) draws it with
+  nbt_decoder's code. Every emulator start is a version's first, so the notice always comes; with
+  `set NBT_EMULATOR_SETUP=echo x > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-a/proven;` it does not;
+  `NBT_EMULATOR_NOTICE_LOOK=picture` draws it as over the phone's picture. nbt_decoder itself cannot go into the
+  image: with it the image did not boot (emulator 2026-12-11, the kernel stopped at once).
   The viewer's buttons and keys hold as the car's controller does:
   the press when the mouse button or key goes down, the release when it comes up, so a long BACK can be held from the
   window. RADIO does nothing there (it is not on the controller). To drive it from a script, append
