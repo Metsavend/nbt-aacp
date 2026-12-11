@@ -53,6 +53,11 @@ A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-androi
 
 ## Install
 
+> [!WARNING]
+> Experimental software that modifies the vehicle's head unit. Installation or use may cause an inoperable head unit,
+> unexpected restarts, or loss of other functionality. Read the [disclaimer](#disclaimer-and-limitation-of-liability)
+> and the [known limitations](#known-limitations) before proceeding.
+
 1. **Download the installer** from [Releases](../../releases). On Windows use the `.exe`, on other systems the
    `-python.zip` ([how to run it](installer/README.md#without-the-app-windows-macos-linux)).
 2. **Connect the laptop** with the ENET cable and turn the ignition on.
