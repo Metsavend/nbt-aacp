@@ -34,18 +34,6 @@ A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-androi
 | **Wireless Android Auto** | With a wired-to-wireless adapter on the USB port (tested: E-Boda AA30) ([docs/WIRELESS.md](docs/WIRELESS.md)) |
 | **Recovers by itself** | Unplug and replug, ignition off and on, service restarts: the session comes back without a reboot |
 
-## Known limitations
-
-- Off-the-shelf wired-to-wireless CarPlay adapters do not work: they need a USB role switch the NBT cannot do
-  ([docs/WIRELESS.md](docs/WIRELESS.md)). Wireless CarPlay needs the bridge board instead.
-- Phone calls: "Maintain Bluetooth" (Advanced, unticked by default since 2026-12-03) ticked keeps them over Bluetooth as
-  before; unticked tries CarPlay's calls
-  without Bluetooth, through the car's own call audio ([docs/CARPLAY.md](docs/CARPLAY.md); not car-tested yet). Then
-  the steering wheel's PHONE key shows the iPhone's recent calls in the instrument cluster, with the call screens
-  there too ([docs/CLUSTER-LISTS.md](docs/CLUSTER-LISTS.md); not car-tested).
-- After changing the picture mode or the decoder, the picture comes back only after a system restart (the iDrive page
-  asks for it).
-
 ## Requirements
 
 - **BMW with the original NBT.** CIC, NBT Evo and EntryNav are not supported.
@@ -76,6 +64,18 @@ everything again ([installer/README.md](installer/README.md)). It keeps two vers
 next to the running one, iDrive's Settings > About switches between them, and a version whose start crashes is not
 started again. A file on a USB stick can switch everything off
 ([installer/README.md](installer/README.md#slots-and-the-usb-stick)).
+
+## Known limitations
+
+- Off-the-shelf wired-to-wireless CarPlay adapters do not work: they need a USB role switch the NBT cannot do
+  ([docs/WIRELESS.md](docs/WIRELESS.md)). Wireless CarPlay needs the bridge board instead.
+- Phone calls: "Maintain Bluetooth" (Advanced, unticked by default since 2026-12-03) ticked keeps them over Bluetooth as
+  before; unticked tries CarPlay's calls
+  without Bluetooth, through the car's own call audio ([docs/CARPLAY.md](docs/CARPLAY.md); not car-tested yet). Then
+  the steering wheel's PHONE key shows the iPhone's recent calls in the instrument cluster, with the call screens
+  there too ([docs/CLUSTER-LISTS.md](docs/CLUSTER-LISTS.md); not car-tested).
+- After changing the picture mode or the decoder, the picture comes back only after a system restart (the iDrive page
+  asks for it).
 
 ## Reporting problems
 
