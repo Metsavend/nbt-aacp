@@ -64,7 +64,7 @@ Inside `nbt_decoder`:
   into access units (a new one starts with AUD, SPS, PPS, SEI or types 14-18 after a slice, or with a slice whose
   `first_mb_in_slice` is 0), decodes them with FFmpeg (one thread, low delay), converts I420 to NV12 and puts the
   picture into a three-picture mailbox; a picture not yet taken is replaced by the newer one. It also runs the window
-  policy at least every 20 ms.
+  policy at least every 100 ms.
 - **Display thread:** takes the newest picture and, while the window is shown, uploads it (`VideoFrame`) and presents
   it (`VideoRenderFrame`). With nothing new for 50 ms (`decoder.repeat`) it hands the car the last picture again: the car
   fades the window out when no picture comes for a short while. On still screens the phone sends few pictures
@@ -73,22 +73,11 @@ Inside `nbt_decoder`:
 - **Window policy:** shown while the Android Auto page is in front (no `/fs/ram3/nbt-aa-hidden`), the session runs
   (`/fs/ram3/nbt-aa-state` says `state=running` and is at most 5 s old; a stop counts after 1.5 s), the session has
   sent its first picture and pictures keep coming (`decoder.stale`). Hiding waits 400 ms so short page changes do not
-  blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
-  assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). Position, size, z-order and
-  visibility are set again every 2 s.
+  blink; position, size, z-order and visibility are set again every 2 s.
 - `SIGTERM` hides the window, closes the car stream (`VideoStreamDestroy`, `VideoBufferDestroy`, `VideoClose`; also
   when hardware decoding is given up) and ends the program with `_exit()`; returning through `NvKdLaunch` crashed in
   the libraries' cleanup. Without the close the stream stayed in the window server after the process ended, as it
   looks: the next `nbt_decoder` (service restart) showed garbage and the head unit went down (car 2026-11-24).
-
-**Reverse and the head unit reset.** The window server composes the screen at the pace of our stream. When the
-stream goes silent it draws nothing for about 0.25 s and then says "missed frame mode on". If the camera's stream
-starts before that, the server can stop at `WalServerInterface_NVIDIA.cpp(1526)` "buffer[curr].m_bufLock" (window 1024)
-when the camera closes, and the head unit resets. With the 0.4 s wait above this happened when the camera came
-quickly, usually from the second reverse of a boot on (the first is slower: BMW's video app registers with the server
-first). So the picture goes as soon as reverse is engaged, which leaves about half a second of silence before the
-camera's stream. In the system log, "missed frame mode on" should come before the camera's "NEW STREAM" at every
-reverse.
 
 `nbt_decoder --bench FILE` decodes a recorded stream as fast as possible and prints the rate, without the display.
 
@@ -149,13 +138,6 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   destination is the whole 1280x720 buffer instead (the rows scaled up 1.5x, then down again by the window); `--hw-scale`
   (in `decoder.args`) asks for that from the start, to compare. Car 2026-11-23: the 1280x480 buffers are accepted
   (`video: stream 1280x720 (buffers 1280x480)`), 1,471 pictures in 45 s, 0 errors.
-- **In-place resolution switching (CarPlay 1280x480 <-> Android Auto 1280x720):** when a new session's coded size differs
-  from the already-open hardware stream, `nbt_decoder` pauses the display thread, releases held frame references, aborts
-  the subpicture, saves `CVideo + 0x15c` (the 8-bit KD frame sequence counter), calls `VideoConfigure` again on the
-  existing `g_car.stream` (`CNvVideoKDWM::OnVideoConfigure` runs `CVideo::Destroy()` to replace the `NVVADecoder`,
-  20 NV24 surfaces, mixer and subpicture without touching the `kdCreateStreamNV` stream or the 1280x480 output buffers),
-  restores `CVideo + 0x15c`, replaces the 1-layer mixer, re-applies `SetVideoSource`/`SetVideoDestination`, and reopens
-  the subpicture overlay. No head-unit reboot is needed.
 - If the car refuses the decoder at the start, the CPU path takes over in the same run. If decoding never works
   (10 pictures) or keeps failing (100 in a row), `nbt_decoder` writes `decoder.hwfail` (in `/fs/ram3/nbt-aa-native`)
   and ends; the session ends with it, and `native_service` starts it again without `--hw`: the CPU decodes until
@@ -340,96 +322,5 @@ the stock popup names the audio.
 - Shown for 3 s after the last change (the stock popup's time is not measured), then faded out in 6 steps over
   300 ms (6 uploads); only while Android Auto's window is shown (on iDrive's own pages iDrive's popup is visible).
 - Corners and outline as the trip box's: radius 16, a 1 px outline a quarter of the way from the panel to white.
-- Palette (16 entries for all): 0 the stability notice's text colour (transparent pixels are byte 0, alpha 0, so
-  their colour does not matter), 1..9 the box (its background to its text colour), 10..15 the popup's colours. The
-  subpicture is taken out of the picture (`SubPictureAbort`) when nothing is shown.
-
-## Stability notice
-
-User 2026-12-11. While a newly installed version proves itself (its first 2 minutes, the slots' `unproven` mark,
-docs/FORK-CHANGES.md "Slots and the loader"), the driver is asked not to cut the check short:
-
-```
-Checking new version for stability (1:59)...
-Please do not turn off or reboot the system, lock the
-vehicle, or turn off the engine, if running!
-```
-
-in red, counting down; once the check passed, for 10 s in green:
-
-```
-Successfully validated. This message will not
-display again for this version.
-The message will auto dismiss in 0:10.
-```
-
-- The plugin writes `/fs/ram3/nbt-aa-notice`: `checking <end>` for its 2 minutes, then `validated <end>`, end in
-  `CLOCK_MONOTONIC` seconds; it removes the file when it is done, when `destroy()` comes first, or when an install
-  into the running slot keeps the mark. A slot proven before writes nothing. A check 15 s past its end is taken as
-  left over and not shown.
-- DejaVu Sans Bold 32 px, the lines centred in a box centred 20 px above the bottom edge (about 900x150). Text and
-  drawing: `src/android_auto/decoder/nbt_notice.h`. The font is not in the program (user 2026-12-11: the decoder grew
-  by about 75 KB with it): `nbt_notice.font` lies next to `nbt_decoder` in the slot (`scripts/gen_notice_font.py`
-  makes it) and is read from there (`NbtAndroidAutoRT/$NBT_AA_SLOT/`) only when a check runs; no font, no notice.
-- The drawing is quick (car 2026-12-11: CarPlay / Android Auto stuttered while the notice was up: each second the
-  rounded panel was sampled 32 times per pixel, about 4 million samples, while the main thread waited on the lock).
-  The panel's coverage is worked out once per box width and only near its corners; each second only the text is
-  drawn again (the same pixels as before, about 13 times quicker on a PC), and the box is drawn again only when its
-  text, colour or look changes or the volume popup comes or goes.
-- Over the phone's picture: in the subpicture, translucent with the volume popup's panel and outline (opacity 13 of
-  15, the volume popup's 12; rounded corners); the text in palette entry 0, set to red or green with `SubPicturePalette` when it changes.
-  `OnSubPicturePalette` writes `[R, G, B, 0xff]` from `(Y, Cr, Cb)` without clamping, while `NVVAOutputSurfacePutBitsIndexed`
-  reads little-endian `0xAARRGGBB` (`[B, G, R, A]`), so colours show with red and blue swapped (car 2026-12-11: red came
-  out blue; swapping Cr/Cb after `sub_ycrcb` wrapped B past 255 and turned it dark green). The notice's entry swaps R
-  and B going into `sub_ycrcb` so all converted channels stay in `0..255`. The other entries are left as they were (the
-  near-greys alike; the volume bar's cream fill as a pale blue).
-- Alone over iDrive (every screen, ours included, while the phone's picture is not shown): as the NBT project's
-  main-menu badge (2026-12-07, car-tested after a phone connection), our window is placed at the box and its viewport
-  set to the same rectangle of the stream's picture (`WalHmiInterface::setViewport`), so it shows just the box, 1:1.
-  Our window covers iDrive, so this look is opaque and square. The last picture is presented again 30 times a second
-  (user 2026-12-11: at 4 a second iDrive drew over the box), and at once when the box changes.
-- That needs the car stream, which otherwise comes with the first phone picture: during a check native_service
-  starts `nbt_decoder` right after its "MARKER HMIReady" wait (it writes `hmi.ready` into its RAM folder), and
-  `nbt_decoder` decodes one black 1280x480 H.264 picture (`nbt_boot_picture.h`, from the badge) the way the phones'
-  are: the stream is set up as CarPlay's 1280x480 pictures set it up, and Android Auto's 1280x720 ones reconfigure it
-  in place, as when the phone changes. Only for the full 1280x480 window and when no stream existed in this boot
-  (`decoder.streamed`). Without a check nothing of this runs: the decoder starts with the first session as before.
-- Reverse and the parking assistant (`camera_coming`): the box goes at once and nothing more is presented for it, so
-  the camera's stream finds ours silent (see "Reverse and the head unit reset").
-- Its own thread (every 20 ms while there is a notice); the window and the subpicture are changed by it and by the
-  main thread under one lock.
-- Only when a check is running as `nbt_decoder` starts (`/fs/ram3/nbt-aa-notice` exists): then the thread, the lock
-  and the boot picture; the thread ends with the check. A proven version starts none of them (the lock calls do
-  nothing), native_service writes no `hmi.ready`, and the decoder runs as it did before the notice.
-- Emulator: `scripts/emulator/notice_emu.c` draws the same picture with the same code into the GL bridge's overlay
-  (`scripts/emulator.py`).
-- Car 2026-12-11 (the first version of it): shown over CarPlay / Android Auto, but in blue and with the phone's picture
-  stuttering (both fixed above); not seen over iDrive, why is not known yet (its `notice:` and `boot picture:` log
-  lines tell: docs/CAR_INPUTS.md `stability-notice`). Not car-tested: the box over iDrive, the 30 presents a second
-  there (the badge made iDrive lag at 20).
-
-## Graphics driver crash (2026-12-07)
-
-Car 2026-12-07 09:35 (version of 2026-12-04, wireless CarPlay, our page on screen, hardware decoding): the head unit
-restarted. From the head unit's own crash files in `/var/dump` (`sloginfo_devg-NVRmlite.txt`, `devg-NVRmlite.core`,
-`ch_dump-<HmiMain3D's pid>-0`, `wd_err_x86_<pid>.log`):
-- 09:34:07 CarPlay's first session ended (its audio stream closed; why is not known: its log was in RAM), 09:34:11 a
-  second one started, its picture back at 09:34:17. nbt_decoder ran on (it stays across sessions): its window was
-  hidden while no picture came and shown again with the first new one; nothing goes to the car's stream while the window
-  is hidden (no repeats), so the stream sat idle for about 22 s.
-- Until the crash the window manager counted 41-72 frames a second; nothing unusual in the log.
-- 09:35:06 `NVRM: FBIRD_TIMEOUT pending!` and `NVRM: bp @ ../kernel/fifo/nv50/fifonv50.c:3531`, then
-  `devg-NVRmlite` (the NVIDIA resource manager) ended with SIGSEGV at address 0; every graphics call failed after it
-  (`NVRMAPI: QNX devctl() failed: 6`) and the watchdog restarted the unit (its report names Connectivity, which only
-  stalled with the rest).
-- The core (QNX `ntox86-gdb` / `objdump`, the car's `/opt/sys/bin/zipped/devg-NVRmlite`): the PFIFO interrupt handler
-  (`fifoServiceHal_NV50`) found bit `0x200000` in the interrupt status (`0x2100`), logged it as FBIRD_TIMEOUT (the
-  command reader's read from memory timed out) and called the driver's breakpoint (`nvDbgBreakPoint`, `nvapi.c`).
-  Without the driver setting `RMContinueOnBreakpoints` that calls a "break into the debugger" method whose pointer is
-  empty in this build: the jump to 0. So the crash is the driver stopping on purpose; the event is the timeout.
-- Not shown by anything kept: which client's work timed out. The core holds only a few pages (`dumper -m`); the channel
-  dump was taken after the driver had gone (all zero).
-- The head unit's file archive (`/var/dump/fileArchive.log`) dates its first `devg-NVRmlite.core` to 2023-11-27, before
-  this project.
-- Persistent logging (Advanced > Logging, docs/FORK-CHANGES.md "Logs") keeps nbt_carplay's and nbt_decoder's logs next
-  time.
+- Palette (16 entries for both): 0 transparent, 1..9 the box (its background to its text colour), 10..15 the popup's
+  colours. The subpicture is taken out of the picture (`SubPictureAbort`) when neither is shown.

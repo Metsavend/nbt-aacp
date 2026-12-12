@@ -222,3 +222,32 @@ tx 1. Der Entfernungsbalken erscheint erst unter 1 km.
   - `--demo` zeigt feste Testdaten.
   - `--frames` zeichnet Testrahmen in 0x21, 0x23 und 0x1D.
   - `--bmp VARIANTE INST STRASSE` dient zum Testen der C04/C05-Varianten.
+
+## Älteres Kombi (6WA) und Head-up-Display: Layout „Old IC“ (Auto 2026-12-04)
+- Gleiches Terminal 82/00 an 0x0101, aber das Layout, das der Controller für ältere Kombis nutzt
+  (`CIcHudComm_TF1_3`; Namen im Binary: `TopFrame`, `1./2.GuidingIcon`, `1./2.DecreasingArrow`, `1./2.LaneGuidance`, …).
+  Felder: **1** Rahmen, **2** Straße, **3** Entfernung, **4** Einheit, **5/6** Bild (zwei Puffer).
+- Geprüft an F45, F49 und F52; beim F45 (NBT 2020) erscheint 82/00 im **Head-up-Display** (Kombi zeigt dort nichts):
+  - Übertragungstyp **0** (Typ 4 geht ebenfalls).
+  - `C04` ImageGetSize nur mit **2 Byte** `[inst]` → `[inst][w u16][h u16]`; die 3-Byte-Form `[inst][01]` → ErrorAck 05.
+    Größen: 1 = 250×94, 2 = 250×27, 3 = 68×25, 4 = 33×24, 5/6 = 126×77, 9/10 = 184×17.
+  - Text `210 [inst][00][UTF-16BE][00 00]`.
+  - Sichtbarkeit pro Feld mit `204 [inst][0|1]`; `20E` schaltet das Bild im HUD nicht um.
+  - Farben: 0/1 leer, 2 rot, 3 dunkelrot, 4 weiß. Gefüllte Polygone (`21D` Typ 03) mit Linienbreite 0.
+  - Bitmaps (`C05`) werden dort nicht gezeigt.
+- `nbt_cluster --layout auto` (Standard): Antwort auf ImageGetSize von 0x1F → 6WB, sonst von Feld 5 → dieses Layout,
+  keine Antwort → 6WB wie bisher. `--layout 6wa|6wb` erzwingt eines. Im 6WA-Layout werden die großen Pfeile gefüllt
+  in Feld 5 gezeichnet und auf die gemeldete Größe skaliert. Spurzeile, Entfernungsbalken und Schild-Bitmaps gibt es dort nicht.
+
+### Variante F15-HUD (`--layout hud-f15`, Stand 2026-12-12, am Auto noch ungeprüft)
+- Nach dem Kommentar von SFGtoha zu PR #96 (F15, NBT, HUD über 0101 82/00, im Stand getestet): Übertragungstyp **4**,
+  Container **0x01** muss eingeschaltet werden (`204 [00 01][01]`), Bild doppelt gepuffert in **0x04/0x05**: Zeichnen in
+  0x05, danach `20E [00 04][00 05]`. Textfelder **0x10** (Straße) und **0x0D** (Entfernung); kein Einheitenfeld, die
+  Einheit wird an die Entfernung gehängt („350 m“).
+- Ob 0x10/0x0D vertauscht sind, ist noch offen: `--swap-text` tauscht sie.
+- Vermutlich gleich bei F10/F11 mit 6WA und HUD (gleiche NBT-Generation), dort noch nicht geprüft.
+- Auswahl beim Start durch boot.sh: Datei `/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-layout` mit z. B. `hud-f15`
+  oder `hud-f15 --swap-text`. Ohne Datei: `auto` wie bisher.
+- In den UTF-16-Layouts (6WA/HUD) werden auch Š š Ž ž Œ œ Ÿ übertragen (vorher „?“).
+- `--demo` zeigt in diesen Layouts alle 10 s ein anderes Manöver (rechts, links, geradeaus, Kreisverkehr, rechts halten,
+  Ziel) mit estnischen Straßennamen.

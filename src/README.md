@@ -20,13 +20,13 @@ boot.sh (scripts/nbt-aa-boot.sh, started by the HMI plugin 15 s after the HMI)
  │             USB ▶ TLS/protocol (NBT-AAD core) ▶ H.264 ▶ annexb.fifo
  │             input.fifo ▶ key events ▶ phone
  │             navigation status ▶ nav.state
- └─ nbt_cluster ............... nav.state ▶ instrument cluster (MOST HUDTerminal): arrow, distance, street, shields
-libNbtAndroidAuto.so (loader) ▶ libNbtAndroidAutoMain.so (HMI plugin, slot A or B) ▶ page, settings, About, boot.sh
+ └─ nbt_cluster ............... nav.state ▶ instrument cluster (MOST HUDTerminal): arrow, distance, street, shields,
+                                roundabout exits, lanes (nav.state from Android Auto or from nbt_carplay)
+libNbtAndroidAuto.so (HMI plugin) ▶ menu entry, status page (reads /fs/ram3/nbt-aa-state), picture mode, restart button
 ```
 
-Runtime directory: `/fs/ram3/nbt-aa-native` (RAM). Installed package: `/var/opt/hmi/data/rw/NbtAndroidAutoRT` (the
-settings, and the slots `slot-a/` and `slot-b/`, each a complete version) and `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto`
-(the loader and the manifest).
+Runtime directory: `/fs/ram3/nbt-aa-native` (RAM). Installed package: `/var/opt/hmi/data/rw/NbtAndroidAutoRT` and
+`/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto`.
 
 ## Programs and their sources
 
@@ -40,12 +40,27 @@ settings, and the slots `slot-a/` and `slot-b/`, each a complete version) and `/
 | `nbt_knob` | `android_auto/knob/nbt_knob.cpp` + `knob/ref/` | |
 | `nbt_hwvideo` | `android_auto/knob/nbt_hwvideo.cpp` + `knob/ref/` | Background: [docs/HW-VIDEO-PATH.md](../docs/HW-VIDEO-PATH.md). |
 | `nbt_decoder` | `android_auto/decoder/nbt_decoder.c` + FFmpeg 2.8.22 (`decoder/ffmpeg/`, `scripts/ffmpeg_qnx.py`, `scripts/build_qnx.py`) | Decoder mode (default, `decoder.off` = the old path). Background: [docs/DECODER.md](../docs/DECODER.md). |
-| `nbt_cluster` | `android_auto/knob/nbt_cluster.cpp` + `knob/ref/` | Background: [docs/CLUSTER-HUDTERMINAL.md](../docs/CLUSTER-HUDTERMINAL.md). |
-| `libNbtAndroidAutoMain.so` | `idrive/aa_entry_plugin.cpp`, `idrive/nbt_image_abi.hpp`, `idrive/NbtAndroidAuto.xml`, `idrive/make_aa_entry_resources.py` | The plugin, in a slot. Links against two libraries from the head unit (see DEVELOPMENT.md). |
-| `libNbtAndroidAuto.so` | `idrive/aa_loader.c`, `idrive/NbtAndroidAuto.manifest` | The loader iDrive loads: picks the slot, the USB stick, the broken mark; no library named. |
+| `nbt_cluster` | `android_auto/knob/nbt_cluster.cpp` + `knob/ref/` | This project's version (roundabout exits and lanes for CarPlay). Background: [docs/CLUSTER-HUDTERMINAL.md](../docs/CLUSTER-HUDTERMINAL.md). |
+| `nbt_carplay` | `carplay/` + lwIP, Monocypher, Mbed TLS, libopus, FAAD2 | An iPhone instead of an Android phone: the whole CarPlay session, same FIFOs and state files. GPLv3. Its route guidance for the cluster (`cp_iap2.c`, `nav.state`) is this project's. Background: [docs/CARPLAY.md](../docs/CARPLAY.md). |
+| `libnbt_a2i_shim.so` | `carplay/nbt_a2i_shim.c`, `scripts/nbt-a2i-shim.sh` | CarPlay calls in the car's hands-free audio while "Maintain Bluetooth" is ticked. GPLv3. |
+| `nbt_reset` | `idrive/reboot/nbt_reset.c` | "Restart system": diagnostic reset through the car's gateway. GPLv3. [idrive/reboot/README.md](idrive/reboot/README.md). |
+| `libNbtAndroidAuto.so` | `idrive/aa_entry_plugin.cpp`, `idrive/nbt_image_abi.hpp`, `idrive/NbtAndroidAuto.xml`, `idrive/NbtAndroidAuto.manifest`, `idrive/make_aa_entry_resources.py` | Links against two libraries from the head unit (see DEVELOPMENT.md). |
 
 `android_auto/knob/ref/` is the MOST/DSI client and iDrive controller decoder from NBT-AAD (PolyForm Noncommercial,
 notices kept in every file), adapted to this NBT.
+
+`scripts/nbt-aa-boot.sh` (installed as `boot.sh`) starts with this project's restart guard: a head unit that
+restarted three times in a row within three minutes of the service's start gets its next start without the service
+(`boot.guard`, see the README).
+
+## Kept in source, not built
+
+The sound path of the versions 2026.11.24.2 to 2026.11.28 made the phone a Bluetooth music device of the car, with
+title and cover under Multimedia. Since 2026.12.08 the sound is Valentin Radu's own audio source over USB, and these
+files are neither built nor installed: `android_auto/nbt_a2i_play.c`, `nbt_aa_wms.c`, `nbt_ipod_tap.c`,
+`nbt_aa_ipod.c`, `nbt_bt_inject.c`, with `scripts/nbt-aa-iap.sh`, `scripts/nbt-aa-bt-inject.sh` and `config/mfl.map`.
+How that path was found out: [docs/history/HANDOFF-2026-11-12-AUDIO-STABILITY.md](../docs/history/HANDOFF-2026-11-12-AUDIO-STABILITY.md)
+and [docs/history/HANDOFF-2026-11-24-IPOD-OVER-BLUETOOTH.md](../docs/history/HANDOFF-2026-11-24-IPOD-OVER-BLUETOOTH.md).
 
 ## The Android Auto core (not in this folder)
 

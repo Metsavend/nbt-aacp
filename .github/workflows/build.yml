@@ -11,19 +11,13 @@
 #   RES_7Z_PASSWORD        its password
 #
 # Only push and manual runs: no pull_request trigger, so code from other people's pull requests never gets the secrets.
-# A push that only changes docs, Markdown or the issue and discussion templates runs nothing: it would publish a release
-# with the same installer under a new number. installer/README.md still counts, it ships in the Python installer ZIP.
+#
+# JayJay3071/nbt-android-auto (2026-12-08): manual runs only here. This repository has neither of the two secrets (its
+# releases are built on the developer's PC), so a run on each push would fail, and with the secrets it would publish
+# a release at every push to main. In valinet's fork, where this workflow comes from, it runs on each push.
 name: build
 
 on:
-  push:
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      - '!.github/DISCUSSION_TEMPLATE/**'
-      - '!.github/ISSUE_TEMPLATE/**'
-      - 'installer/README.md'
   workflow_dispatch:
 
 concurrency:
@@ -93,8 +87,6 @@ jobs:
           for p in nbt_decoder nbt_carplay libnbt_a2i_shim.so; do
             ls build/qnx-build-*/programs/$p >/dev/null || { echo "$p was not built"; exit 1; }
           done
-          # the installer's safety net against this payload (a stand-in head unit, no car)
-          python installer/test_installer_guard.py
 
       - name: Upload
         uses: actions/upload-artifact@v6

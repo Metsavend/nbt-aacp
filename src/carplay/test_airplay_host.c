@@ -104,7 +104,6 @@ int main(int argc, char** argv)
     signal(SIGINT, stopped);
     g_opt.width = 1280;
     g_opt.height = 480;
-    g_opt.view_height = 480;
     g_opt.fps = 60;
     g_opt.width_mm = 243;
     g_opt.height_mm = 91;
