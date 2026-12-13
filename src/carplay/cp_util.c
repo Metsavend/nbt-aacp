@@ -33,6 +33,32 @@ void say(const char* fmt, ...)
     pthread_mutex_unlock(&g_log);
 }
 
+void cp_step(int rank, const char* fmt, ...)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* the iAP2, AirPlay and screen threads */
+    static int last;
+    char text[160];
+    FILE* f;
+    va_list ap;
+    pthread_mutex_lock(&lock);
+    if (rank < last) {
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    last = rank;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    say("step: %s", text);
+    f = fopen("/fs/ram3/nbt-aa-step.tmp", "w");
+    if (f) {
+        fprintf(f, "%s\n", text);
+        fclose(f);
+        rename("/fs/ram3/nbt-aa-step.tmp", "/fs/ram3/nbt-aa-step");
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 void hexdump(const char* what, const void* p, unsigned n)
 {
     const unsigned char* b = (const unsigned char*)p;
@@ -249,15 +275,25 @@ int state_write(const char* name, const void* data, unsigned n)
     return 0;
 }
 
+/* written whole or not at all: into path.tmp, then renamed over it. A reader never sees the file empty or half
+ * written (car 2026-12-12: the want file rewritten in place every second, nbt_knob read it empty between the
+ * truncate and the write, took that as "nothing wanted" and dropped the call connection in the middle of calls) */
 void flag_set(const char* path, const char* text)
 {
-    FILE* f = fopen(path, "w");
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE* f = fopen(tmp, "w");
     if (!f)
         return;
     if (text)
         fputs(text, f);
-    fclose(f);
-    chmod(path, 0644);
+    if (fclose(f) != 0) {
+        unlink(tmp);
+        return;
+    }
+    chmod(tmp, 0644);
+    if (rename(tmp, path) != 0)
+        unlink(tmp);
 }
 
 void flag_clear(const char* path)

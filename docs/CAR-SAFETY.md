@@ -27,7 +27,9 @@ All of them name fixed files or folders in our places, except the four that work
 | accessory_window `--selftest` | its own fixture folder in `/tmp` (only that test mode) |
 
 The installer itself refuses, before sending, any command that changes files outside our places, has `.` or `..`
-in a path, a wildcard or a variable, a relative path without a `cd` into our places, or stops a program not ours
+in a path, a wildcard or a variable, a relative path without a `cd` into our places (a `cd` holds only for what
+follows it with `&&`), or stops a program not ours; also any program it does not run itself, a command
+substitution, and a shell operator it does not follow, quoted ones included
 (`refused()` in `installer/nbt_aa_installer.py`; `installer/test_installer_guard.py`, also in CI). `--dry-run`
 (`build_all.py --install --dry-run`, `nbt_aa_installer.py --cli install --dry-run`) sends only commands that read
 and prints the others.

@@ -32,6 +32,21 @@
 #include <deque>
 #include <vector>
 
+// The session's stage for the CarPlay / Android Auto page (2026-12-07): one line in /fs/ram3/nbt-aa-step, replaced at
+// each stage ("ready" once the first picture has arrived; the plugin then shows "Device connected"). The NBT-AAD core
+// calls it at the version exchange, the TLS handshake, the service discovery and the channel opening
+// (patches/nbt-aad-session-steps.patch); this file at the video configuration and the first frame.
+extern "C" void nbt_session_step(const char* what)
+{
+    FILE* f = fopen("/fs/ram3/nbt-aa-step.tmp", "w");
+    printf("AA_STEP %s\n", what);
+    if (!f)
+        return;
+    fprintf(f, "%s\n", what);
+    fclose(f);
+    rename("/fs/ram3/nbt-aa-step.tmp", "/fs/ram3/nbt-aa-step");
+}
+
 namespace {
 
 // ===== Android Auto navigation status (channel 10) -> nav.state for nbt_cluster (2026-11-08) ==========================
@@ -194,6 +209,31 @@ std::string pb_str(const uint8_t* p, size_t len, unsigned num)
     return s;
 }
 
+// Extract supplementary street name from NavigationStep's Cue (field 4 or 5) if road.name is only a route number
+std::string step_road_with_cue(const uint8_t* st, size_t sn)
+{
+    const uint8_t* d = 0;
+    size_t n = 0;
+    std::string road;
+    if (pb_sub(st, sn, 2, &d, &n))
+        road = pb_str(d, n, 1);
+    for (unsigned cf = 4; cf <= 5; ++cf) {
+        if (!pb_sub(st, sn, cf, &d, &n))
+            continue;
+        std::string cue = pb_str(d, n, 1);
+        if (cue.empty())
+            cue = pb_str(d, n, 2);
+        if (!cue.empty() && cue.size() <= 48 && road.find(cue) == std::string::npos) {
+            if (road.empty())
+                road = cue;
+            else
+                road += " / " + cue;
+            break;
+        }
+    }
+    return road;
+}
+
 // ---- nav.state ----
 
 void nav_write()
@@ -242,8 +282,7 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
                 g_nav.has_angle = true;
             }
         }
-        if (pb_sub(st, sn, 2, &d, &n)) // road
-            g_nav.road = pb_str(d, n, 1);
+        g_nav.road = step_road_with_cue(st, sn);
         // lanes of this step: field 3 repeated {1 repeated LaneDirection {1 shape, 2 highlighted}} -> "4h,1o,1o" (left to
         // right; per lane the highlighted direction, else the first; shape 1 straight, 2/3 slight, 4/5 normal, 6/7 sharp,
         // 8/9 u-turn left/right; h = highlighted, o = other)
@@ -282,8 +321,7 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
             g_nav.type2 = 0;
             if (pb_sub(st2, sn2, 1, &d, &n) && pb_int(d, n, 1, &x))
                 g_nav.type2 = (int)x;
-            if (pb_sub(st2, sn2, 2, &d, &n))
-                g_nav.road2 = pb_str(d, n, 1);
+            g_nav.road2 = step_road_with_cue(st2, sn2);
         }
         if (!g_nav.status)
             g_nav.status = 1;
@@ -513,6 +551,14 @@ bool write_all(int fd, const unsigned char* p, size_t n)
 // one H.264 access unit (or codec config) from the session
 void save(Capture* c, const uint8_t* p, size_t n, uint64_t pts, bool config)
 {
+    static bool configured, pictured;   // the page's stage: once each (one session per run)
+    if (config && !configured) {
+        configured = true;
+        nbt_session_step("Android Auto: waiting for the picture");
+    } else if (!config && !pictured) {
+        pictured = true;
+        nbt_session_step("ready");
+    }
     pthread_mutex_lock(&c->mutex);
     if (c->live && !config && (c->error || c->frames >= c->frame_limit))
         video_consumed(c, 1);   // not taken: must not hold the phone's video window
@@ -549,7 +595,8 @@ void video(uint32_t, const uint8_t* p, size_t n, uint64_t pts, void* v)
 }
 
 // Android Auto sound into the car (2026-11-18, aa_media_out.hpp): the service sets NBT_AA_MEDIA_OUT to the io-amp input
-// of the Android Auto audio source (input_stereo_1 = connection f6) and offers the media channel to the phone.
+// of the Android Auto audio source (input_multich_0 = connection f3 since 2026-12-06; input_stereo_1 = f6 before) and
+// offers the media channel to the phone.
 void media_audio(uint8_t channel, const uint8_t* pcm, size_t len, uint64_t, void*)
 {
     nbt::mediaout::onAudio(channel, pcm, len);
@@ -688,17 +735,33 @@ void stop_live(int)
 //
 // nbt_knob writes "R <key> <delta>" (rotary) / "K <key> <0|1>" (key up/down) lines into this FIFO.
 // Opened O_RDWR so the FIFO never reports EOF when nbt_knob is not running. Only the keys declared on input channel 7
-// are accepted: HOME 3, BACK 4, CALL 5, DPAD 19..23, SEARCH 84, ROTARY 65536, MEDIA 65537, NAVIGATION 65538, and the
-// media keys PLAY_PAUSE 85, NEXT 87, PREVIOUS 88 (steering wheel, 2026-11-12; all in the DHU template's keycodes_supported).
+// are accepted: HOME 3, BACK 4, CALL 5, DPAD 19..23, SEARCH 84, ROTARY 65536, MEDIA 65537, NAVIGATION 65538, TEL 65540
+// (its dialer: "Open telephone in ... when pressing TEL", user 2026-12-06), and the media keys PLAY_PAUSE 85, NEXT 87,
+// PREVIOUS 88 (steering wheel, 2026-11-12; all in the DHU template's keycodes_supported, which lists 65536..65543).
 const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 
-// Car day/night for Android Auto's night mode (dark maps at night). This NBT has no day/night car data property, so the
-// headlights stand in: the HMI plugin writes CDS controls.headlights to this file as '{"headlights":N}'; 0 = day,
-// anything else = night. Returns 1 night, 0 day, -1 unknown (no file, or an error answer: keep what the phone has).
+// Car day/night for Android Auto's night mode (dark maps at night). "Color scheme" in Advanced (user 2026-12-06:
+// color-scheme in the package, "day" / "night") forces it; Automatic (no file) follows the headlights, as before: this
+// NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile as
+// '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
+// headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
 const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-headlights";
+const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
 int car_night()
 {
     char b[96];
+    {
+        const int cfd = open(kColorSchemeFile, O_RDONLY);
+        if (cfd >= 0) {
+            const ssize_t cn = read(cfd, b, sizeof(b) - 1);
+            close(cfd);
+            if (cn > 0) {
+                b[cn] = 0;
+                if (!strncmp(b, "night", 5)) return 1;
+                if (!strncmp(b, "day", 3)) return 0;
+            }
+        }
+    }
     const int fd = open(kHeadlightsFile, O_RDONLY);
     if (fd < 0)
         return -1;
@@ -716,10 +779,36 @@ int car_night()
     return atoi(p) != 0 ? 1 : 0;
 }
 
+const char* const kCarGpsFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/car-gps-on";
+const char* const kCarGpsFile = "/fs/ram3/nbt-aa-gps";
+
+bool read_car_gps(nbt::AASession& session)
+{
+    struct stat st;
+    if (stat(kCarGpsFile, &st) != 0 || time(0) - st.st_mtime > 30)
+        return false;
+    char b[128];
+    const int fd = open(kCarGpsFile, O_RDONLY);
+    if (fd < 0)
+        return false;
+    const ssize_t n = read(fd, b, sizeof(b) - 1);
+    close(fd);
+    if (n <= 0)
+        return false;
+    b[n] = 0;
+    int lat = 0, lon = 0, spd = -1, brg = 0, hasBrg = 0, alt = 0, hasAlt = 0;
+    if (sscanf(b, "%d %d %d %d %d %d %d", &lat, &lon, &spd, &brg, &hasBrg, &alt, &hasAlt) < 2)
+        return false;
+    if (lat == 0 && lon == 0)
+        return false;
+    session.postLocation(lat, lon, spd, brg, hasBrg != 0, alt, hasAlt != 0);
+    return true;
+}
+
 bool allowed_key(unsigned k)
 {
     return k == 3 || k == 4 || k == 5 || (k >= 19 && k <= 23) || k == 84 || k == 85 || k == 87 || k == 88 ||
-           k == 65536 || k == 65537 || k == 65538;
+           k == 65536 || k == 65537 || k == 65538 || k == 65540;
 }
 
 struct InputLines {
@@ -858,6 +947,12 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
         nbt::mic::start(session);
     }
     setenv("NBT_VID_RES", "1", 0); // 800x480 unless the service asks for 1280x720 (res720)
+    const bool car_gps = c.live && access(kCarGpsFlag, F_OK) == 0;
+    setenv("NBT_CAR_GPS", car_gps ? "1" : "0", 1);
+    if (car_gps) {
+        const bool have = read_car_gps(session);
+        printf("AA_GPS car GPS enabled (initial fix %s)\n", have ? "ready" : "waiting for CDS");
+    }
     // Day/night before the session starts: the phone asks for the NIGHT_MODE sensor early and gets this value
     int night_posted = c.live ? car_night() : -1;
     if (night_posted >= 0) {
@@ -948,6 +1043,8 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
                 session.postNightMode(n != 0);
                 printf("AA_NIGHT car switched to %s mode: Android Auto %s\n", n ? "night" : "day", n ? "dark" : "light");
             }
+            if (car_gps)
+                read_car_gps(session);
         }
         if (!bye_until && bg_focus && now_ms() >= next_focus_check && now_ms() - start >= 2000) {
             next_focus_check = now_ms() + 250;

@@ -27,7 +27,9 @@
  * Call path (connection 090): see "call path" below.
  * Not car-tested.
  */
+#include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,20 +234,25 @@ static int wait_have(const char* what, unsigned ms, int abort_on)
 /* ---- ring path ---- */
 
 #define RING_RATE 44100u
-#define RING_Q (RING_RATE * 2u)   /* 2 s of the ringtone, mono */
+#define RING_Q (RING_RATE * 2u)            /* 2 s of the ringtone, mono */
+#define RING_PREBUF (RING_RATE * 60u / 1000u)   /* 60 ms reserve before starting playback */
+#define RING_MAX_Q RING_RATE               /* 1 s hysteresis cap (absorbs 093 setup latency without stale lag) */
+#define RING_CUT_TO (RING_RATE / 4u)       /* trim back to 250 ms in one smooth crossfaded step */
 
 static struct {
     pthread_mutex_t m;
     short* q;
     unsigned rd, n;
+    int waiting, cut;
     int prev;
-    unsigned pos;                /* resampling: the position between prev and the next input sample */
+    unsigned pos;                /* resampling: next output position in [0, RING_RATE) between prev and cur */
+    double fade, last, tail;     /* 4 ms click-free fade-in / crossfade / smooth decay on underrun */
     void* h;
     pthread_t t;
     int t_on;
     volatile int stop, dead;
     unsigned long long frames, dry, fails;
-} g_ring = {PTHREAD_MUTEX_INITIALIZER, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+} g_ring = {PTHREAD_MUTEX_INITIALIZER, 0, 0, 0, 1, 0, 0, 0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the ringtone (S16 interleaved, `channels`, `rate`) into the ring queue at 44100 mono */
 void tel_ring_pcm(const short* pcm, unsigned frames, unsigned channels, unsigned rate)
@@ -257,18 +264,24 @@ void tel_ring_pcm(const short* pcm, unsigned frames, unsigned channels, unsigned
     for (f = 0; f < frames; ++f) {
         const short* s = pcm + f * channels;
         const int cur = channels > 1 ? (s[0] + s[1]) / 2 : s[0];
-        while (g_ring.pos < rate) {
-            const int v = g_ring.prev + (int)((long long)(cur - g_ring.prev) * g_ring.pos / rate);
+        while (g_ring.pos < RING_RATE) {
+            const int v = g_ring.prev + (int)((long long)(cur - g_ring.prev) * g_ring.pos / RING_RATE);
             if (g_ring.n == RING_Q) {   /* full: the oldest goes */
                 g_ring.rd = (g_ring.rd + 1) % RING_Q;
                 --g_ring.n;
             }
             g_ring.q[(g_ring.rd + g_ring.n) % RING_Q] = (short)v;
             ++g_ring.n;
-            g_ring.pos += RING_RATE;
+            g_ring.pos += rate;
         }
-        g_ring.pos -= rate;
+        g_ring.pos -= RING_RATE;
         g_ring.prev = cur;
+    }
+    if (g_ring.n > RING_MAX_Q) {
+        const unsigned drop = g_ring.n - RING_CUT_TO;
+        g_ring.rd = (g_ring.rd + drop) % RING_Q;
+        g_ring.n -= drop;
+        g_ring.cut = 1;
     }
     pthread_mutex_unlock(&g_ring.m);
 }
@@ -280,7 +293,13 @@ static void* ring_thread(void* arg)
     const long long package_ms = 4096 / 4 * 1000 / RING_RATE;
     long long last = 0;
     unsigned primed = 0, fails = 0;
+    struct sched_param sp;
+    int policy;
     (void)arg;
+    if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0) {
+        sp.sched_priority = 21;   /* match cp_audio.c A2I writer priority */
+        pthread_setschedparam(pthread_self(), SCHED_RR, &sp);
+    }
     while (!g_ring.stop) {
         void* b = 0;
         size_t size = 0;
@@ -307,15 +326,43 @@ static void* ring_thread(void* arg)
         frames = (unsigned)(size / 4);
         pthread_mutex_lock(&g_ring.m);
         for (i = 0; i < frames; ++i) {
+            int have = 0, s = 0;
             o[2 * i] = 0;
-            if (g_ring.n) {
-                o[2 * i + 1] = g_ring.q[g_ring.rd];
-                g_ring.rd = (g_ring.rd + 1) % RING_Q;
-                --g_ring.n;
-            } else {
-                o[2 * i + 1] = 0;
-                ++g_ring.dry;
+            if (g_ring.waiting) {
+                if (g_ring.n >= RING_PREBUF)
+                    g_ring.waiting = 0;
             }
+            if (!g_ring.waiting) {
+                if (g_ring.n) {
+                    s = g_ring.q[g_ring.rd];
+                    g_ring.rd = (g_ring.rd + 1) % RING_Q;
+                    --g_ring.n;
+                    have = 1;
+                } else {
+                    g_ring.waiting = 1;
+                    ++g_ring.dry;
+                }
+            }
+            if (have) {
+                if (g_ring.cut) {
+                    g_ring.cut = 0;
+                    g_ring.fade = 0.0;
+                    g_ring.tail = g_ring.last;
+                }
+                if (g_ring.fade < 1.0) {
+                    g_ring.fade += 1.0 / 176.0;   /* ~4 ms fade-in / crossfade at 44.1 kHz */
+                    if (g_ring.fade > 1.0)
+                        g_ring.fade = 1.0;
+                }
+                g_ring.last = (double)s * g_ring.fade + g_ring.tail * (1.0 - g_ring.fade);
+            } else {
+                g_ring.fade = 0.0;
+                g_ring.last *= 0.985;
+                if (fabs(g_ring.last) < 1.0)
+                    g_ring.last = 0.0;
+                g_ring.tail = g_ring.last;
+            }
+            o[2 * i + 1] = (short)(g_ring.last >= 0.0 ? g_ring.last + 0.5 : g_ring.last - 0.5);
         }
         g_ring.frames += frames;
         pthread_mutex_unlock(&g_ring.m);
@@ -372,7 +419,10 @@ static int ring_up(void)
     c.timeout_ms = 1500;
     pthread_mutex_lock(&g_ring.m);
     g_ring.rd = g_ring.n = g_ring.pos = 0;
+    g_ring.waiting = 1;
+    g_ring.cut = 0;
     g_ring.prev = 0;
+    g_ring.fade = g_ring.last = g_ring.tail = 0.0;
     g_ring.frames = g_ring.dry = g_ring.fails = 0;
     pthread_mutex_unlock(&g_ring.m);
     g_ring.h = 0;
@@ -443,6 +493,11 @@ static struct {
     long acc;                 /* the samples summed since the last one out (rate well above the NAD rate) */
     unsigned accn;
     unsigned long long gaps, trims, dropped;
+    /* for the 5 s line while the call path runs (car 2026-12-12: the far end not heard at times, nothing logged):
+     * the voice from the iPhone (samples at the NAD rate, its loudest), what went to the car (samples of silence
+     * because the buffer was empty, its loudest); reset by each line; under m */
+    unsigned long in_n, out_silent;
+    int in_peak, out_peak;
     void *out, *in;           /* /input_mono_3, /output_mono_3 */
     pthread_t wt, ct;
     int wt_on, ct_on, primed;
@@ -459,6 +514,9 @@ static struct {
 
 static void jb_put(int v)   /* g_call.m held */
 {
+    ++g_call.in_n;
+    if (v > g_call.in_peak || -v > g_call.in_peak)
+        g_call.in_peak = v < 0 ? -v : v;
     if (g_call.n == g_call.cap) {
         g_call.rd = (g_call.rd + 1) % g_call.cap;
         --g_call.n;
@@ -493,11 +551,11 @@ void tel_call_pcm(const short* pcm, unsigned frames, unsigned channels, unsigned
             }
             continue;
         }
-        while (g_call.pos < rate) {
-            jb_put(g_call.prev + (int)((long long)(cur - g_call.prev) * g_call.pos / rate));
-            g_call.pos += g_nad_rate;
+        while (g_call.pos < g_nad_rate) {
+            jb_put(g_call.prev + (int)((long long)(cur - g_call.prev) * g_call.pos / g_nad_rate));
+            g_call.pos += rate;
         }
-        g_call.pos -= rate;
+        g_call.pos -= g_nad_rate;
         g_call.prev = cur;
     }
     pthread_mutex_unlock(&g_call.m);
@@ -519,6 +577,8 @@ static void jb_take(short* o, unsigned k)
     if (g_call.playing)
         for (; i < k && g_call.n; ++i) {
             o[i] = g_call.jb[g_call.rd];
+            if (o[i] > g_call.out_peak || -o[i] > g_call.out_peak)
+                g_call.out_peak = o[i] < 0 ? -o[i] : o[i];
             g_call.rd = (g_call.rd + 1) % g_call.cap;
             --g_call.n;
         }
@@ -526,6 +586,7 @@ static void jb_take(short* o, unsigned k)
         g_call.playing = 0;
         ++g_call.gaps;
     }
+    g_call.out_silent += k - i;
     pthread_mutex_unlock(&g_call.m);
     for (; i < k; ++i)
         o[i] = 0;
@@ -576,6 +637,9 @@ static void* call_writer(void* arg)
     const long long frame_us = (long long)CALL_FRAME * 1000000 / g_nad_rate;
     long long t0 = 0, k = 0;
     unsigned fails = 0, streaks = 0, restarts = 0;   /* streaks: failure runs logged (5 per call) */
+    long long line_at = 0;                           /* the next 5 s line */
+    unsigned long long line_written = 0, line_fails = 0, line_gaps = 0;
+    uint32_t line_up = 0;
     (void)arg;
     {   /* priming: 4 + 10 frames as fast as they are taken (within 1 s) */
         const long long until = ms_now() + 1000;
@@ -597,6 +661,38 @@ static void* call_writer(void* arg)
     while (!g_call.stop) {
         struct timespec ts;
         long long now_us, due_us;
+        {   /* every 5 s: where the voice went (car 2026-12-12: the far end not heard at times). From the iPhone none
+             * = it sent none (or none reached the call path: "audio: telephony" lines); to the car all silence with
+             * voice coming in = our buffer; both fine = the car's side (nbt_knob's [Tel] / [Source] lines) */
+            const long long now = ms_now();
+            if (!line_at)
+                line_at = now + 5000;
+            else if (now >= line_at) {
+                unsigned long in_n, out_silent;
+                int in_peak, out_peak;
+                unsigned jb_ms;
+                pthread_mutex_lock(&g_call.m);
+                in_n = g_call.in_n;
+                in_peak = g_call.in_peak;
+                out_silent = g_call.out_silent;
+                out_peak = g_call.out_peak;
+                jb_ms = g_call.n * 1000u / g_nad_rate;
+                g_call.in_n = g_call.out_silent = 0;
+                g_call.in_peak = g_call.out_peak = 0;
+                const unsigned long long gaps = g_call.gaps;
+                pthread_mutex_unlock(&g_call.m);
+                const uint32_t up = g_call.up_w;
+                say("tel: call 5 s: from the iPhone %lu samples (peak %d); to the car %llu frames (%llu failed), %lu "
+                    "samples of them silence (gaps +%llu, buffer %u ms), peak %d; natp's uplink %u samples%s",
+                    in_n, in_peak, g_call.written - line_written, g_call.fails - line_fails, out_silent,
+                    gaps - line_gaps, jb_ms, out_peak, (unsigned)(up - line_up), g_call.focus_at ? "" : " (before 090)");
+                line_written = g_call.written;
+                line_fails = g_call.fails;
+                line_gaps = gaps;
+                line_up = up;
+                line_at = now + 5000;
+            }
+        }
         clock_gettime(CLOCK_MONOTONIC, &ts);
         now_us = (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
         if (!t0)
@@ -793,6 +889,8 @@ static int call_up(void)
     g_call.prev = g_call.playing = 0;
     g_call.acc = 0;
     g_call.gaps = g_call.trims = g_call.dropped = 0;
+    g_call.in_n = g_call.out_silent = 0;
+    g_call.in_peak = g_call.out_peak = 0;
     pthread_mutex_unlock(&g_call.m);
     g_call.stop = g_call.dead = g_call.primed = 0;
     g_call.focus_at = 0;

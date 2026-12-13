@@ -1,0 +1,883 @@
+=== NBT HUD Test (2026-12-13 18:19:51) ===
+Binary: C:\Users\raine\Desktop\nbt-aacp-main\nbt-aacp-main\build\qnx-build-20261213T181925\programs\nbt_cluster (158574 bytes) -> root@192.168.16.100
+-rwx------  1 root      root         158574 Dec 13 16:19 /fs/ram3/nbt_cluster_test
+
+--- [1/2] Auto-detect + Spacious Multi-Colour F11 HUD demo (30 s) ---
+>>> Watch windscreen HUD now: Street on top, orange/white (50) & /!\, arrow, wider lanes, and '800 m' counting down at bottom! <<<
+[MOST] opening MOSTSubSystemIntel.DSYSMOSTServer 4.4
+[DsiClient] dlopen(/opt/sys/lib/libsys_dsi_colibry.so.3) -> OK
+[DsiClient]   dlsym _ZN14CDSIConnectionC1Ev                                                ok
+[DsiClient]   dlsym _ZN14CDSIConnection3addER10CDSIClient                                  ok
+[DsiClient]   dlsym _ZN14CDSIConnection5startEv                                            ok
+[DsiClient]   dlsym _ZN10CDSIClientC1EPKcS1_ii                                             ok
+[DsiClient]   dlsym _ZN10CDSIClient15setNotificationEj                                     ok
+[DsiClient]   dlsym _ZN11CDSIOStreamC1ER11CDSIChannelP13CDSITCPSocketiN3DSI11RequestTypeENS4_7CommandEjRK8SPartyIDS9_i MISSING
+[DsiClient]   dlsym _ZN11CDSIOStream5writeEPKvj                                            MISSING
+[DsiClient]   dlsym _ZN11CDSIOStreamC1ER11CDSIChannelR13CDSITCPSocketN3DSI11RequestTypeENS4_7CommandEjRK8SPartyIDS9_i ok
+[DsiClient]   dlsym _ZN11CDSIOStream5writeIiEEvRKT_                                        ok
+[DsiClient]   dlsym _ZN11CDSIOStream4sendEi                                                ok
+[DsiClient]   dlsym _ZN11CDSIOStreamD1Ev                                                   ok
+[DsiClient]   dlsym _ZTV10CDSIClient                                                       ok
+[DsiClient] constructing connection + client MOSTSubSystemIntel.DSYSMOSTServer 4.4
+[DsiClient] CDSIConnection::add -> 1
+[DsiClient] CDSIConnection::start() entering sender loop (blocks)
+[DsiClient] connection thread started
+[DsiClient] ATTACHED to server
+[MOST] attached to MOSTSubSystem.DSYSMOSTServer: registering client NBTPROJ_CLUSTER
+[MOST] link registering
+[DsiClient] TX request id=0xf payload=20 bytes -> send rc=0
+[MOST] registered: clientId=106 deviceId=0x206A
+[MOST] link up
+[MOST] comm state 1
+[MOST] first normal #1: tx=0 var=2/0 3002->200C 05/00 fkt=622 Status/Result(C) tag=2 len=2
+[MOST] first normal #2: tx=0 var=2/0 3002->200C 05/00 fkt=623 Status/Result(C) tag=2 len=2
+[MOST] first normal #3: tx=0 var=2/0 3002->200C 05/00 fkt=624 Status/Result(C) tag=2 len=2
+[MOST] first normal #4: tx=0 var=2/0 3002->2031 05/00 fkt=624 Status/Result(C) tag=2 len=2
+[cluster] v2 up, own device 0x206A
+[MOST] TX 206A->0101 82/00 fkt=000 op=1 tx=0 var=1/0 tag=106 len=0
+[DsiClient] TX request id=0x2 payload=36 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=C04 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[cluster] foreign result fkt 220 len 2: 00 05 00 00 (count 0)
+[cluster] detected 6WA (FktIDs=1 C01=1 C04(17)=0, its op 9, after 1947 ms)
+[cluster] FktIDs answer, 41 bytes: 00 32 00 20 22 03 20 62 0E 20 F2 10 21 22 15 21 62 18 21 A2 1B 22 12 26 22 82 29 22 A2 2B 22 C2 47 24 83 00 30 1C 00 C0 70
+[MOST] TX 206A->0101 82/00 fkt=C04 op=6 tx=0 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[cluster] windscreen HUD detected (0x15 is 286x150) -> using hud-f11 layout
+[MOST] TX 206A->0101 82/00 fkt=C04 op=6 tx=0 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=C04 op=6 tx=0 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=C04 op=6 tx=0 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[cluster] layout hud-f11: picture field 5/4 is 126x77, scale 0.54, street field C, distance field 10
+[cluster] show (hud-f11 active, nav=1 speed=50 alert=0)
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[cluster] HUD draw: nav=1 type=8 dist='800 m' lanes='1o,1o,3h,3h' speed=50 alert=0 (buf 05)
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=219 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=46
+[DsiClient] TX request id=0x2 payload=84 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=42
+[DsiClient] TX request id=0x2 payload=80 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=42
+[DsiClient] TX request id=0x2 payload=80 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=94
+[DsiClient] TX request id=0x2 payload=132 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=54
+[DsiClient] TX request id=0x2 payload=92 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=38
+[DsiClient] TX request id=0x2 payload=76 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=20E op=6 tx=4 var=1/0 tag=106 len=4
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=23
+[DsiClient] TX request id=0x2 payload=60 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=5
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[cluster] HUD draw: nav=1 type=7 dist='550 m' lanes='' speed=90 alert=1 (buf 04)
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=219 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=46
+[DsiClient] TX request id=0x2 payload=84 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=94
+[DsiClient] TX request id=0x2 payload=132 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=54
+[DsiClient] TX request id=0x2 payload=92 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=38
+[DsiClient] TX request id=0x2 payload=76 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=22
+[DsiClient] TX request id=0x2 payload=60 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=22
+[DsiClient] TX request id=0x2 payload=60 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=22
+[DsiClient] TX request id=0x2 payload=60 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=20E op=6 tx=4 var=1/0 tag=106 len=4
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=31
+[DsiClient] TX request id=0x2 payload=68 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[cluster] HUD draw: nav=1 type=1 dist='300 m' lanes='1o,1o,3h,3h' speed=50 alert=0 (buf 05)
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=219 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=34
+[DsiClient] TX request id=0x2 payload=72 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=42
+[DsiClient] TX request id=0x2 payload=80 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=42
+[DsiClient] TX request id=0x2 payload=80 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=86
+[DsiClient] TX request id=0x2 payload=124 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21B op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=94
+[DsiClient] TX request id=0x2 payload=132 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=54
+[DsiClient] TX request id=0x2 payload=92 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=21D op=6 tx=4 var=1/0 tag=106 len=38
+[DsiClient] TX request id=0x2 payload=76 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=20E op=6 tx=4 var=1/0 tag=106 len=4
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=27
+[DsiClient] TX request id=0x2 payload=64 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=11
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=9
+[DsiClient] TX request id=0x2 payload=48 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=6
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=227 op=6 tx=4 var=1/0 tag=106 len=7
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=220 op=6 tx=4 var=1/0 tag=106 len=2
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=5
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=5
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=4
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=5
+[DsiClient] TX request id=0x2 payload=44 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=210 op=6 tx=4 var=1/0 tag=106 len=4
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[MOST] TX 206A->0101 82/00 fkt=204 op=6 tx=4 var=1/0 tag=106 len=3
+[DsiClient] TX request id=0x2 payload=40 bytes -> send rc=0
+[cluster] end
+
+--- [2/2] Checking internal ZGW network & nbt_dtc reachability ---
+--- ARP ---
+  01 ACSM (airbags)               no answer
+  10 ZGM (central gateway)        no answer
+  12 DME (engine)                 no answer
+  13 DME2 (engine, 2nd bank)      no answer
+  18 EGS (gearbox)                no answer
+  1C ICM (chassis management)     no answer
+  29 DSC (stability control)      no answer
+  30 EPS (steering)               no answer
+  3D HUD (head-up display)        no answer
+  40 CAS (car access)             no answer
+  56 FZD (roof functions)         no answer
+  5D KAFAS (camera)               no answer
+  64 PDC (park distance)          no answer
+  67 ZBE (iDrive controller)      no answer
+  72 FRM (footwell module)        no answer
+  73 CID (central display)        no answer
+  78 IHKA (climate)               no answer
+52 faults in 2/2 units
+Note: OBD ENET off (HU+KOMBI only)
+60 KOMBI (cluster): 49 faults
+  E11410 inactive [40]
+  E11411 inactive [40]
+  B7F607 inactive [40]
+  B7F608 inactive [40]
+  B7F609 inactive [40]
+  B7F60A inactive [40]
+  B7F60B inactive [40]
+  026000 inactive [40]
+  E10442 inactive [40]
+  E1145D inactive [40]
+  E1145F inactive [40]
+  E11468 inactive [40]
+  E11469 inactive [40]
+  E1146A inactive [40]
+  E1147C inactive [40]
+  E1147E inactive [40]
+  E11401 inactive [40]
+  E11494 inactive [40]
+  E11496 inactive [40]
+  E12C40 inactive [40]
+  E12C18 inactive [40]
+  E12C19 inactive [40]
+  E12C1D inactive [40]
+  E114A0 inactive [40]
+  E114A2 inactive [40]
+  E114A5 inactive [40]
+  E114A7 inactive [40]
+  E12C23 inactive [40]
+  E114AC inactive [40]
+  E114AE inactive [40]
+  E114B0 inactive [40]
+  E114B2 inactive [40]
+  E114C0 inactive [40]
+  E12C25 inactive [40]
+  E12C26 inactive [40]
+  E114C8 inactive [40]
+  E114CA inactive [40]
+  E11477 inactive [40]
+  B7F694 ACTIVE [0D]
+  E12C28 inactive [40]
+  E114D0 inactive [40]
+  E114D2 inactive [40]
+  E114D4 inactive [40]
+  E114D6 inactive [40]
+  E114D8 inactive [40]
+  E12C2C inactive [40]
+  E12C36 inactive [40]
+  E114DD inactive [40]
+  E12C3F inactive [40]
+63 NBT (head unit): 3 faults
+  B7F8B8 ACTIVE [0F]
+  B7F8C3 ACTIVE [0F]
+  B7F8E5 ACTIVE [0F]
+
+--- Restarting installed background nbt_cluster (if present) ---
+Background nbt_cluster restarted (/fs/ram3/nbt-aa-slot/nbt_cluster --layout hud-f15)
+
+=== Done! Full log saved to: C:\Users\raine\Desktop\nbt-aacp-main\nbt-aacp-main\hud-test-output.txt ===

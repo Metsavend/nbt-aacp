@@ -1,0 +1,39 @@
+// cluster_detect.hpp - 6WA or 6WB: what nbt_cluster asks the cluster at its start (MOST 0101 82/00) and how it decides.
+//
+// Two questions: FktIDs (fkt 000 Get) and ImageGetSize of the 6WB's navigation area (C04 [00 17][01]).
+//   - FktIDs: packed 12-bit values; the first ends the range 000..x, then pairs [start, end]. 4355f6b took "no C01" as
+//     6WA (a 6WA listing C03..C0A). The four 6WA answers seen since (valinet/nbt-aacp discussion 38: an F31, an F10, an
+//     F15; JayJay3071/nbt-android-auto #104: an F10) all list C01, as C01-C0A or C00-C07, so on those only C04 tells.
+//   - C04 on 0x17: ResultAck (op D) on a 6WB, ErrorAck (op F) on a 6WA. The 6WA's ErrorAck came 3.3 s after the
+//     request (discussion 38: request at 198.97 s, "op=F 05" at 202.27 s), and every 6WA was detected as 6WB with
+//     "C04(17)=-1" while nbt_cluster waited only 2 s. So it now waits up to kWaitMs for both answers; a 6WB answers
+//     both sooner and is not held up.
+// No C04 answer at all still means 6WB (as before).
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+namespace cdetect {
+
+enum { kStepMs = 100, kWaitMs = 6000 };   // 3.3 s seen on the 6WA, nearly twice that as the limit
+
+// the FktIDs answer lists C01 (in one of its [start, end] pairs)
+inline bool listsC01(const uint8_t* d, size_t len) {
+    const size_t nvals = (len * 2) / 3;
+    for (size_t k = 1; k + 1 < nvals; k += 2) {
+        const size_t b0 = (3 * k) / 2, b1 = (3 * (k + 1)) / 2;
+        const unsigned s = (k & 1) ? ((((unsigned)d[b0] & 0x0Fu) << 8) | d[b0 + 1]) : (((unsigned)d[b0] << 4) | (d[b0 + 1] >> 4));
+        const unsigned e = ((k + 1) & 1) ? ((((unsigned)d[b1] & 0x0Fu) << 8) | d[b1 + 1])
+                                         : (((unsigned)d[b1] << 4) | (d[b1 + 1] >> 4));
+        if (0xC01u >= s && 0xC01u <= e) return true;
+    }
+    return false;
+}
+
+// c04: -1 no answer, 0 ErrorAck, 1 ResultAck
+inline bool is6wa(bool fktDone, bool hasC01, int c04) { return (fktDone && !hasC01) || c04 == 0; }
+
+// keep waiting: an answer still missing and time left
+inline bool waiting(bool fktDone, int c04, long long waitedMs) { return (!fktDone || c04 < 0) && waitedMs < kWaitMs; }
+
+}  // namespace cdetect
