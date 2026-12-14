@@ -1,3 +1,19 @@
+What is added in this fork (Experimental HUD & iDrive Tools)
+
+This fork extends valinet/nbt-aacp with full-colour Windscreen HUD support (tested on BMW F11 with 6WA + HUD) and extra iDrive diagnostic tools, developed with the help of AI:
+
+Full Windscreen HUD Navigation (0x04/0x05 + native HUD fields):
+Native top street name (0x0C, prefers actual street names over route numbers like Road 45), native distance number (0x10), unit (0x0D), and live shrinking vertical countdown bar (0x13/0x14).
+Large flicker-free double-buffered vector turn & roundabout arrows.
+Bottom-row lane guidance arrows (toggleable in iDrive Settings).
+Live Waze / Google Maps speed-limit sign extracted in the background from the Android Auto video stream + camera / police / hazard alert badge (no annoying overspeed warnings; toggleable in iDrive Settings).
+New iDrive Settings & Diagnostic Screens:
+Cluster mode selector: Auto / 6WA / 6WB / HUD F15 / HUD F11 + 30-second HUD Demo directly from iDrive.
+Toggles: Use car GPS, Show lane guidance on HUD, Show Waze/Maps speed limit on HUD.
+Scrollable Fault Codes (Read DTCs) and Scan HUD IDs directly in iDrive.
+
+Licence for fork additions: All original code remains under the upstream valinet/nbt-aacp licence (PolyForm Noncommercial 1.0.0 + GPL-3.0). My own changes and additions in this fork are dual-licensed under the upstream licence and MIT, so upstream maintainers are welcome to merge anything useful.
+
 # NBT CarPlay / Android Auto
 
 [![Latest release](https://img.shields.io/github/v/release/valinet/nbt-aacp?label=release)](https://github.com/valinet/nbt-aacp/releases/latest)
