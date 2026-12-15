@@ -118,7 +118,11 @@ def main():
 
         env_cmd = "cd /fs/ram3 && LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster_test"
 
-        if custom_args == ["--dtc"]:
+        if custom_args == ["--rgb"]:
+            tee("\n--- Full-RGB 286x150 Modern F11 HUD Demo (0x15/0x16, 24 s) ---", log_fp)
+            tee(">>> Watch windscreen HUD: Pärnu mnt + 300 m + sculpted 3D arrow + 4 lanes + red (50) + camera /!\\ (Day -> Night) <<<", log_fp)
+            exec_stream(client, f"{env_cmd} --demo-rgb --seconds 24 2>&1", log_fp, timeout=60)
+        elif custom_args == ["--dtc"]:
             dtc_bin = cluster_bin.parent / "nbt_dtc"
             if not dtc_bin.is_file():
                 raise SystemExit("No built nbt_dtc found! Run: python scripts/build_all.py")
