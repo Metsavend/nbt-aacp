@@ -945,8 +945,7 @@ bool onGpsPos(void*, const bmw::BasicString<unsigned short>& v) {
     cdsText(v, g_gpsPosJson, sizeof(g_gpsPosJson));
     if (!g_gpsPosLogged) {
         g_gpsPosLogged = true;
-        char line[220]; snprintf(line, sizeof(line), "CDS navigation.GPSPosition = '%s' (first value)", g_gpsPosJson);
-        plog(line, 0);
+        plog("CDS navigation.GPSPosition: first update received", 0);
     }
     writeGpsFile();
     return true;
@@ -956,8 +955,7 @@ bool onGpsExt(void*, const bmw::BasicString<unsigned short>& v) {
     cdsText(v, g_gpsExtJson, sizeof(g_gpsExtJson));
     if (!g_gpsExtLogged) {
         g_gpsExtLogged = true;
-        char line[220]; snprintf(line, sizeof(line), "CDS navigation.GPSExtendedInfo = '%s' (first value)", g_gpsExtJson);
-        plog(line, 0);
+        plog("CDS navigation.GPSExtendedInfo: first update received", 0);
     }
     writeGpsFile();
     return true;
