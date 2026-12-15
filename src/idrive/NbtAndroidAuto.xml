@@ -143,6 +143,7 @@
       <raAction id="2013"/>
       <raAction id="2016"/>
       <raAction id="2020"/>
+      <raAction id="2023"/>
       <!-- Fault codes (page 60): 30 scrollable rows -->
       <raAction id="2100"/><raAction id="2101"/><raAction id="2102"/><raAction id="2103"/><raAction id="2104"/>
       <raAction id="2105"/><raAction id="2106"/><raAction id="2107"/><raAction id="2108"/><raAction id="2109"/>
@@ -283,6 +284,7 @@
       <raBoolModel id="2011"/>
       <raBoolModel id="2014"/>
       <raBoolModel id="2017"/>
+      <raBoolModel id="2024"/>
       <raDataModel id="2021"/>
       <!-- Fault codes (page 60): 30 scrollable row models -->
       <raDataModel id="2200"/><raDataModel id="2201"/><raDataModel id="2202"/><raDataModel id="2203"/><raDataModel id="2204"/>
@@ -403,6 +405,7 @@
           <!-- HUD / 6WA lane guidance and Waze / Maps speed limit & camera alert badges (on by default, live) -->
           <checkbox id="2015" action="2013" model="2014" text="Show lane guidance on HUD"/>
           <checkbox id="2018" action="2016" model="2017" text="Show Waze/Maps speed limit on HUD"/>
+          <checkbox id="2025" action="2023" model="2024" text="Show street name on HUD"/>
           <!-- a gauge (user 2026-12-08): Android Auto's DPI, 100 .. 200 in 10 DPI steps, 150 (the default) at the centre;
                its text by the value (plugin); right above Reset and Reboot (user 2026-12-08) -->
           <gauge action="1105" id="1104" model="1107" textModel="1106"/>

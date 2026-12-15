@@ -122,6 +122,14 @@ def main():
             tee("\n--- Full-RGB 286x150 Modern F11 HUD Demo (0x15/0x16, 24 s) ---", log_fp)
             tee(">>> Watch windscreen HUD: Pärnu mnt + 300 m + sculpted 3D arrow + 4 lanes + red (50) + camera /!\\ (Day -> Night) <<<", log_fp)
             exec_stream(client, f"{env_cmd} --demo-rgb --seconds 24 2>&1", log_fp, timeout=60)
+        elif custom_args == ["--bounds"]:
+            tee("\n--- F11 HUD Canvas Bounds & Coordinate Grid Test (0x04, 20 s) ---", log_fp)
+            tee(">>> Watch windscreen HUD: Amber=144x120, White=180x150, Red=220x180 + X/Y rulers <<<", log_fp)
+            exec_stream(client, f"{env_cmd} --bounds --seconds 20 2>&1", log_fp, timeout=60)
+        elif custom_args == ["--slots"]:
+            tee("\n--- F11 HUD Secondary Graphic Slot Scan (0x06..0x14, ~27 s) ---", log_fp)
+            tee(">>> Watch area directly below '300m': top street line shows which ID is being tested (TEST ID 06..14) <<<", log_fp)
+            exec_stream(client, f"{env_cmd} --scan-slots 2>&1", log_fp, timeout=60)
         elif custom_args == ["--dtc"]:
             dtc_bin = cluster_bin.parent / "nbt_dtc"
             if not dtc_bin.is_file():
