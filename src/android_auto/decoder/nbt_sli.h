@@ -730,7 +730,7 @@ static void* sli_worker(void* arg)
             int got = 0;
             avcodec_decode_video2(dec, frame, &got, &pkt);
             const long long now_chk = now_ms();
-            if (got && now_chk - last_analyze_ms >= 950 &&
+            if (got && now_chk - last_analyze_ms >= 350 &&
                 (frame->format == AV_PIX_FMT_YUV420P || frame->format == AV_PIX_FMT_YUVJ420P)) {
                 last_analyze_ms = now_chk;
                 det_speed = sli_analyze_yuv(frame->data[0], frame->linesize[0],
@@ -892,7 +892,7 @@ static void sli_on_sw_frame(const AVFrame* f)
     if (g_opt.bench || !f || !f->data[0] || !f->data[1] || !f->data[2])
         return;
     const long long now = now_ms();
-    if (now - g_sli.last_submit_ms < 1100)
+    if (now - g_sli.last_submit_ms < 400)
         return;
     if (access(SLI_OFF_FLAG, F_OK) == 0) {
         g_sli.last_submit_ms = now;
