@@ -1,5 +1,5 @@
 // Host test of cluster_text.hpp: the street for the 6WB cluster's top line.
-//   - every street ISO-8859-15 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
+//   - every street Latin-1 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
 //     2026-12-10, copied below);
 //   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????".
 //   g++ -std=gnu++0x -Wall -Wextra -I. test_cluster_text_host.cpp -o /tmp/tc && /tmp/tc
@@ -68,13 +68,13 @@ static std::string bytes(const char* h) {   // "00 4e 2d" -> bytes
 }
 
 int main() {
-    // streets ISO-8859-15 holds: exactly as before (German, French, Spanish, Nordic; the short forms, "Richtung", the
-    // 15-character cut on words and hard, the euro sign, empty)
+    // streets Latin-1 holds: exactly as before (German, French, Spanish, Nordic; the short forms, "Richtung", the
+    // 15-character cut on words and hard, empty)
     const char* same[] = {
         "", "Hauptstra\xc3\x9f" "e", "Bahnhofstrasse 12", "Richtung Rh\xc3\xb6nstra\xc3\x9f" "e", "Richtung Frankfurt am Main",
         "Avenue des Champs-\xc3\x89lys\xc3\xa9" "es", "Calle de Alcal\xc3\xa1", "Kungsgatan", "S\xc3\xb8ndre gate",
         "Rue du Faubourg Saint-Honor\xc3\xa9", "Donaudampfschifffahrtsgesellschaftsweg", "A 66 Frankfurt", "B 40",
-        "Am Gro\xc3\x9f" "en Wannsee - Nord", "Preis 5 \xe2\x82\xac", "Pr\xc3\xa4sident-Kennedy-Platz", "ab cdefghijklmnopqr",
+        "Am Gro\xc3\x9f" "en Wannsee - Nord", "Pr\xc3\xa4sident-Kennedy-Platz", "ab cdefghijklmnopqr",
         "abcde fghijklmnopqr", "Alte Leipziger Stra\xc3\x9f" "e", "  Leerzeichen  vorne und hinten   ",
         "Rua Jos\xc3\xa9 de Alencar n\xc2\xba 12",
     };
@@ -82,13 +82,20 @@ int main() {
         check(same[i], ctext::street(same[i]), before::street(same[i]));
     check("Hauptstrasse spelled out", ctext::street("Hauptstra\xc3\x9f" "e"), bytes("01 48 61 75 70 74 73 74 72 2e 00"));
 
-    // ISO-8859-15, not Latin-1: Š Ž œ have bytes (they were '?'), ´ has none (its byte B4 is Ž there)
+    // the 6WB reads coding 01 as Latin-1 (car 2026-12-13: š and Ž came out as Latin-1's ¨ and ´): Š š Ž ž Œ œ € send
+    // the street in UTF-16; ´ (Latin-1 B4) stays one byte
+    check("P. Luk\xc5\xa1io g. (car 2026-12-13)", ctext::street("P. Luk\xc5\xa1io g."),
+          bytes("00 00 50 00 2e 00 20 00 4c 00 75 00 6b 01 61 00 69 00 6f 00 20 00 67 00 2e 00 00"));
+    check("S. \xc5\xbd" "ukausko g. (car 2026-12-13)", ctext::street("S. \xc5\xbd" "ukausko g."),
+          bytes("00 00 53 00 2e 00 20 01 7d 00 75 00 6b 00 61 00 75 00 73 00 6b 00 6f 00 20 00 67 00 2e 00 00"));
     check("\xc5\xa0" "ancov\xc3\xa1 (Bratislava)", ctext::street("\xc5\xa0" "ancov\xc3\xa1"),
-          bytes("01 a6 61 6e 63 6f 76 e1 00"));
-    check("\xc5\xbd" "i\xc5\xbe" "kov", ctext::street("\xc5\xbd" "i\xc5\xbe" "kov"), bytes("01 b4 69 b8 6b 6f 76 00"));
-    check("C\xc5\x93ur", ctext::street("C\xc5\x93ur"), bytes("01 43 bd 75 72 00"));
-    check("O\xc2\xb4" "Connell", ctext::street("O\xc2\xb4" "Connell"),
-          bytes("00 00 4f 00 b4 00 43 00 6f 00 6e 00 6e 00 65 00 6c 00 6c 00 00"));
+          bytes("00 01 60 00 61 00 6e 00 63 00 6f 00 76 00 e1 00 00"));
+    check("\xc5\xbd" "i\xc5\xbe" "kov", ctext::street("\xc5\xbd" "i\xc5\xbe" "kov"),
+          bytes("00 01 7d 00 69 01 7e 00 6b 00 6f 00 76 00 00"));
+    check("C\xc5\x93ur", ctext::street("C\xc5\x93ur"), bytes("00 00 43 01 53 00 75 00 72 00 00"));
+    check("Preis 5 \xe2\x82\xac", ctext::street("Preis 5 \xe2\x82\xac"),
+          bytes("00 00 50 00 72 00 65 00 69 00 73 00 20 00 35 00 20 20 ac 00 00"));
+    check("O\xc2\xb4" "Connell", ctext::street("O\xc2\xb4" "Connell"), bytes("01 4f b4 43 6f 6e 6e 65 6c 6c 00"));
 
     // Chinese (#11, #38): UTF-16BE; a CJK character takes two columns: 7 of them when the name is longer than 15
     check("\xe4\xb8\xad\xe5\xb1\xb1\xe8\xb7\xaf (#38)", ctext::street("\xe4\xb8\xad\xe5\xb1\xb1\xe8\xb7\xaf"),

@@ -22,6 +22,7 @@
 #include "most/client.hpp"
 #include "cluster_text.hpp"
 #include "cluster_detect.hpp"
+#include "hud_rgb_renderer.hpp"
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
@@ -81,7 +82,7 @@ volatile unsigned g_sizeW = 0, g_sizeH = 0;
 volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC04Op = -1;
 volatile long long g_probeC04T = -1;                 // when the C04 answer came (ms), for the log
 uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as it came, for the log
-const int kNear = 1000;                              // metres: the maneuver arrow only from here on
+const int kNear = 300;                               // metres: distance bar counts down the last 300 m (upstream 133a56f9)
 const uint8_t kColour = 0x02;                        // white in the palette test
 const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test (lanes not to take)
 const uint8_t kLaneLine = 0x03;                      // lane outlines
@@ -142,9 +143,9 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         memcpy(g_probeFktRaw, m.data, g_probeFktLen);
         g_probeFktDone = 1;
     }
-    if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && (m.op == 0xD || m.op == 0xF || m.op == 0x9) && g_probeC04 < 0) {
-        g_probeC04 = (m.op == 0xD) ? 1 : 0;
-        g_probeC04T = nowMs();
+    if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && g_probeC04 < 0) {
+        const int a = cdetect::c04Answer(m.op);
+        if (a >= 0) { g_probeC04 = a; g_probeC04T = nowMs(); }
     }
     if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && g_probeC04Op < 0)   // any answer's op, for the log: two
         g_probeC04Op = m.op;   // 6WA cars (JayJay3071/nbt-android-auto #104, #108) were detected as 6WB with C04(17)=-1
@@ -700,6 +701,447 @@ void drawVectorAlert(double cx, double cy, double r, uint8_t alertCol = 0, uint8
     dot.push_back(P(cx + hw, cy + r * 0.58)); dot.push_back(P(cx - hw, cy + r * 0.58));
     polyline(dot, 3);
     if (restoreCol) colour(g_inst, restoreCol);
+}
+void drawModernDisc(double cx, double cy, double r) {
+    std::vector<Pt> q;
+    for (int i = 0; i < 18; ++i) {
+        const double a = i * (2.0 * kPi / 18.0);
+        q.push_back(P(cx + sin(a) * r, cy - cos(a) * r));
+    }
+    polyline(q, 3);
+}
+void drawModernRect(double x0, double y0, double x1, double y1) {
+    std::vector<Pt> q;
+    q.push_back(P(x0, y0)); q.push_back(P(x1, y0));
+    q.push_back(P(x1, y1)); q.push_back(P(x0, y1));
+    polyline(q, 3);
+}
+// Filled European speed-limit sign: red outer disc (0x05), white inner disc (0x04), crisp jet-black digits (0x09).
+void drawModernSpeedSign(double cx, double cy, double r, int limit, const hudvec::Theme& th) {
+    if (limit <= 0) return;
+    RawCoords raw;
+    colour(g_inst, th.speedRing);
+    drawModernDisc(cx, cy, r);
+    colour(g_inst, th.speedDisc);
+    drawModernDisc(cx, cy, r * 0.77);
+
+    char num[8]; snprintf(num, sizeof(num), "%d", limit);
+    const size_t len = strlen(num);
+    const double h = (len >= 3) ? r * 0.66 : r * 0.84;
+    const double sc = h / 8.0, dw = 4.0 * sc, gap = sc * (len >= 3 ? 1.15 : 1.55);
+    const double hw = std::max(0.66, h * 0.072);
+    const double total = len * dw + (len > 1 ? (len - 1) * gap : 0.0);
+
+    colour(g_inst, th.speedInkCore);
+    double x0 = cx - total * 0.5;
+    for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
+        const double xShift = (num[k] == '1') ? -0.4 * sc : 0.0;
+        drawFilledGlyph(num[k], x0 + xShift, cy - h * 0.5, sc, hw);
+    }
+}
+// Filled red-border + white-interior warning triangle with crisp jet-black speed-camera icon inside.
+void drawModernCameraAlert(double cx, double cy, double r, const hudvec::Theme& th) {
+    RawCoords raw;
+    colour(g_inst, th.alertRing);
+    {
+        std::vector<Pt> tri;
+        tri.push_back(P(cx, cy - r * 0.96));
+        tri.push_back(P(cx + r * 0.98, cy + r * 0.80));
+        tri.push_back(P(cx - r * 0.98, cy + r * 0.80));
+        polyline(tri, 3);
+    }
+    colour(g_inst, th.alertFill);
+    {
+        std::vector<Pt> inner;
+        inner.push_back(P(cx, cy - r * 0.46));
+        inner.push_back(P(cx + r * 0.62, cy + r * 0.58));
+        inner.push_back(P(cx - r * 0.62, cy + r * 0.58));
+        polyline(inner, 3);
+    }
+    colour(g_inst, th.alertInk);
+    drawModernRect(cx - r * 0.25, cy + r * 0.06, cx + r * 0.20, cy + r * 0.37);
+    drawModernRect(cx + r * 0.20, cy + r * 0.12, cx + r * 0.31, cy + r * 0.25);
+    drawModernRect(cx - r * 0.05, cy + r * 0.37, cx + r * 0.05, cy + r * 0.54);
+    colour(g_inst, th.alertFill);
+    drawModernRect(cx - r * 0.09, cy + r * 0.15, cx + r * 0.06, cy + r * 0.28);
+}
+// Bottom lane row: soft grey (0x0D) inactive lanes, dashed grey dividers, vivid BMW amber (0x02) active lanes.
+void drawModernHudLanes(const std::vector<Lane>& lanes, double xLeft, double xRight,
+                        double yBase, double yTop, const hudvec::Theme& th) {
+    if (lanes.empty()) return;
+    RawCoords raw;
+    static const double ang[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };
+    const size_t cnt = lanes.size() < 5 ? lanes.size() : 5;
+    const double span = xRight - xLeft;
+    const double step = cnt <= 1 ? 0.0 : std::min(16.5, span / (double)(cnt - 1));
+    const double cx = (xLeft + xRight) * 0.5;
+    const double x0 = cx - step * (cnt - 1) * 0.5;
+    const double hFull = yBase - yTop;
+
+    // Dashed vertical lane divider ticks between lanes
+    if (cnt >= 2) {
+        colour(g_inst, th.laneDivider);
+        for (size_t i = 0; i + 1 < cnt; ++i) {
+            const double dx = x0 + (i + 0.5) * step;
+            drawModernRect(dx - 0.65, yBase - hFull * 0.80, dx + 0.65, yBase - hFull * 0.50);
+            drawModernRect(dx - 0.65, yBase - hFull * 0.34, dx + 0.65, yBase - hFull * 0.04);
+        }
+    }
+
+    uint8_t curCol = 0xFF;
+    for (size_t i = 0; i < cnt; ++i) {
+        int sh = lanes[i].shape; if (sh < 0 || sh > 9) sh = 1;
+        const bool take = lanes[i].take;
+        const uint8_t wantCol = take ? th.laneActive : th.laneInactive;
+        if (wantCol != curCol) { colour(g_inst, wantCol); curCol = wantCol; }
+
+        const double x = x0 + i * step;
+        const double yT = take ? yTop : (yBase - hFull * 0.86);
+        const double yBend = yBase - (yBase - yT) * 0.54;
+        const double arm = (yBase - yT) * (take ? 0.38 : 0.32);
+
+        std::vector<V> p;
+        p.push_back(V{x, yBase});
+        if (sh == 8 || sh == 9) {
+            const double s = (sh == 8) ? -1.0 : 1.0;
+            p.push_back(V{x, yT});
+            p.push_back(V{x + s * arm, yT});
+            p.push_back(V{x + s * arm, yBend});
+        } else if (ang[sh] == 0) {
+            p.push_back(V{x, yT});
+        } else {
+            // Smooth 2-step bend on lane turn arrow
+            V k1 = { x, yBend + 2.2 };
+            V tipBase = at(V{x, yBend - 1.0}, ang[sh], arm);
+            V kMid = { x + (tipBase.x - x) * 0.28, yBend - 0.6 };
+            p.push_back(k1);
+            p.push_back(kMid);
+            p.push_back(tipBase);
+        }
+        if (take) arrowOutline(p, 2.35, 6.6, 5.6, 3);
+        else      arrowOutline(p, 1.85, 5.5, 4.6, 3);
+    }
+}
+// ---- True 3D perspective road-plane projection & extruded 3D slab geometry for F11/F15 HUD --------------------------
+// Ground plane: u = lateral road offset (-55..+55), v = forward distance along road (0.0 at bottom -> 1.0 at horizon).
+V proj3d(double u, double v, double cx, double yTop, double yBot) {
+    const double dCam = 0.72;
+    const double p0 = 1.0;
+    const double p1 = dCam / (dCam + 1.0); // ~0.418 at far horizon: strong, realistic 3D road foreshortening
+    const double p  = dCam / (dCam + v);
+    const double sx = cx + u * p;
+    const double sy = yBot - (yBot - yTop) * ((p0 - p) / (p0 - p1));
+    return V{ sx, sy };
+}
+void drawWorldQuad3d(double u0a, double u0b, double v0, double u1a, double u1b, double v1,
+                     double cx, double yTop, double yBot) {
+    V a = proj3d(u0a, v0, cx, yTop, yBot);
+    V b = proj3d(u0b, v0, cx, yTop, yBot);
+    V c = proj3d(u1b, v1, cx, yTop, yBot);
+    V d = proj3d(u1a, v1, cx, yTop, yBot);
+    std::vector<Pt> q;
+    q.push_back(P(a.x, a.y)); q.push_back(P(b.x, b.y));
+    q.push_back(P(c.x, c.y)); q.push_back(P(d.x, d.y));
+    polyline(q, 3);
+}
+// Build a clockwise screen-space arrow polygon from a ground-plane (u, v) path, then extrude a real 3D vertical wall!
+// Ground units: u in [-50..+50], v in [0..1] (1.0 depth = 72.0 lateral units on the road surface).
+std::vector<V> buildArrowPoly3d(const std::vector<V>& wpath, double halfW, double headLenU, double headHalfU,
+                                double cx, double yTop, double yBot) {
+    const double vToU = 72.0;
+    std::vector<V> clean;
+    for (size_t i = 0; i < wpath.size(); ++i) {
+        if (clean.empty() || fabs(wpath[i].x - clean.back().x) > 0.02 || fabs((wpath[i].y - clean.back().y) * vToU) > 0.05)
+            clean.push_back(wpath[i]);
+    }
+    const size_t n = clean.size();
+    std::vector<V> out;
+    if (n < 2) return out;
+
+    std::vector<V> sideL, sideR;
+    for (size_t i = 0; i < n; ++i) {
+        V d1 = i > 0 ? norm(V{clean[i].x - clean[i - 1].x, (clean[i].y - clean[i - 1].y) * vToU})
+                     : norm(V{clean[1].x - clean[0].x, (clean[1].y - clean[0].y) * vToU});
+        V d2 = i + 1 < n ? norm(V{clean[i + 1].x - clean[i].x, (clean[i + 1].y - clean[i].y) * vToU}) : d1;
+        V l1 = { -d1.y, d1.x }, l2 = { -d2.y, d2.x };
+        V ml = norm(V{l1.x + l2.x, l1.y + l2.y});
+        double c = ml.x * l1.x + ml.y * l1.y;
+        if (c < 0.45) c = 0.45;
+        const double k = halfW / c;
+        sideL.push_back(V{clean[i].x + ml.x * k, clean[i].y + (ml.y * k) / vToU});
+        sideR.push_back(V{clean[i].x - ml.x * k, clean[i].y - (ml.y * k) / vToU});
+    }
+    V dEnd = norm(V{clean[n - 1].x - clean[n - 2].x, (clean[n - 1].y - clean[n - 2].y) * vToU});
+    V lEnd = { -dEnd.y, dEnd.x };
+    V tipW  = { clean[n - 1].x + dEnd.x * headLenU,  clean[n - 1].y + (dEnd.y * headLenU) / vToU };
+    V wingL = { clean[n - 1].x + lEnd.x * headHalfU, clean[n - 1].y + (lEnd.y * headHalfU) / vToU };
+    V wingR = { clean[n - 1].x - lEnd.x * headHalfU, clean[n - 1].y - (lEnd.y * headHalfU) / vToU };
+
+    std::vector<V> wpoly;
+    for (size_t i = 0; i < sideL.size(); ++i) wpoly.push_back(sideL[i]);
+    wpoly.push_back(wingL);
+    wpoly.push_back(tipW);
+    wpoly.push_back(wingR);
+    for (size_t i = sideR.size(); i-- > 0;) wpoly.push_back(sideR[i]);
+
+    for (size_t i = 0; i < wpoly.size(); ++i)
+        out.push_back(proj3d(wpoly[i].x, wpoly[i].y, cx, yTop, yBot));
+    return out;
+}
+// Draw a 3D extruded floating polygon: underside + front/side 3D thickness walls in bevelCol, top face in topCol!
+void drawExtrudedPoly3d(const std::vector<V>& top, double dxWall, double dzWall, uint8_t bevelCol, uint8_t topCol) {
+    if (top.size() < 3) return;
+    colour(g_inst, bevelCol);
+    // 1. Underside shadow face
+    std::vector<Pt> botPts;
+    for (size_t i = 0; i < top.size(); ++i)
+        botPts.push_back(P(top[i].x + dxWall, top[i].y + dzWall));
+    polyline(botPts, 3);
+
+    // 2. Visible 3D vertical side-skirt walls along every front/downward/right-facing edge of the clockwise screen polygon
+    for (size_t i = 0; i < top.size(); ++i) {
+        const V& a = top[i];
+        const V& b = top[(i + 1) % top.size()];
+        const double ex = b.x - a.x, ey = b.y - a.y;
+        // Outward normal of clockwise screen polygon is (ey, -ex); check dot with extrusion vector (dxWall, dzWall)
+        if (ey * dxWall - ex * dzWall > 1.5) {
+            std::vector<Pt> wall;
+            wall.push_back(P(a.x, a.y));
+            wall.push_back(P(b.x, b.y));
+            wall.push_back(P(b.x + dxWall, b.y + dzWall));
+            wall.push_back(P(a.x + dxWall, a.y + dzWall));
+            polyline(wall, 3);
+        }
+    }
+
+    // 3. Crisp floating top surface
+    colour(g_inst, topCol);
+    std::vector<Pt> topPts;
+    for (size_t i = 0; i < top.size(); ++i)
+        topPts.push_back(P(top[i].x, top[i].y));
+    polyline(topPts, 3);
+}
+// Draw 3D perspective converging road edges + optional intersecting cross-street on the ground plane
+void drawPerspectiveRoad3d(double cx, double yTop, double yBot, bool showCross, double vCross, uint8_t roadCol) {
+    colour(g_inst, roadCol);
+    // Left and right road lane boundary stripes converging toward the horizon vanishing point
+    drawWorldQuad3d(-19.5, -16.2, 0.02, -19.5, -16.2, 0.96, cx, yTop, yBot);
+    drawWorldQuad3d( 16.2,  19.5, 0.02,  16.2,  19.5, 0.96, cx, yTop, yBot);
+    if (showCross) {
+        // Foreshortened 3D cross-street band at the intersection depth
+        drawWorldQuad3d(-50.0, -19.5, vCross - 0.055, -50.0, -19.5, vCross + 0.055, cx, yTop, yBot);
+        drawWorldQuad3d( 19.5,  50.0, vCross - 0.055,  19.5,  50.0, vCross + 0.055, cx, yTop, yBot);
+    }
+}
+// True 3D perspective maneuver arrow & road scene (tilted ~60-deg road plane + 4 px extruded 3D thickness slab!)
+void drawModernHudManeuver(int type, bool hasAngle, long long angle, const std::string& exits,
+                           double cx, double yTop, double yBot, const hudvec::Theme& th) {
+    RawCoords raw;
+    const double dxW = 1.1, dzW = 4.0; // 4 px vertical 3D slab thickness!
+
+    // 1. 3D Perspective Oval Roundabout lying flat on the tilted road plane
+    if ((type >= 29 && type <= 35) || (type >= 43 && type <= 46)) {
+        double exitDeg = hasAngle ? 180.0 - (double)angle : 90.0;
+        if (type == 32 || type == 33 || type == 43 || type == 44)
+            exitDeg = hasAngle ? (double)angle - 180.0 : -90.0;
+        const double vc = 0.50, rInW = 13.5, rOutW = 21.5;
+
+        // Dimmed 3D perspective side-exit road stubs on the ground plane
+        if (!exits.empty()) {
+            colour(g_inst, th.crossRoad);
+            for (size_t i = 0; i < exits.size();) {
+                const double d = (180.0 - atof(exits.c_str() + i)) * kPi / 180.0;
+                const double su = sin(d), cv = cos(d);
+                V p0 = proj3d(su * (rOutW + 0.5), vc + cv * 0.24, cx, yTop, yBot);
+                V p1 = proj3d(su * (rOutW + 14.0), vc + cv * 0.40, cx, yTop, yBot);
+                std::vector<V> s2; s2.push_back(p0); s2.push_back(p1);
+                strokeRibbon(s2, 2.2);
+                const size_t e = exits.find(',', i);
+                if (e == std::string::npos) break;
+                i = e + 1;
+            }
+        }
+
+        // Draw 3D foreshortened oval ring in two passes (extruded underside wall + bright top ring)
+        for (int pass = 0; pass < 2; ++pass) {
+            const double ox = pass == 0 ? dxW : 0.0, oy = pass == 0 ? dzW : 0.0;
+            colour(g_inst, pass == 0 ? th.arrowBevel : th.arrowMain);
+            for (int half = 0; half < 2; ++half) {
+                std::vector<Pt> poly;
+                for (int i = 0; i <= 9; ++i) {
+                    const double a = (half * 9 + i) * (kPi / 9.0);
+                    V p = proj3d(sin(a) * rOutW, vc + cos(a) * 0.27, cx, yTop, yBot);
+                    poly.push_back(P(p.x + ox, p.y + oy));
+                }
+                for (int i = 9; i >= 0; --i) {
+                    const double a = (half * 9 + i) * (kPi / 9.0);
+                    V p = proj3d(sin(a) * rInW, vc + cos(a) * 0.17, cx, yTop, yBot);
+                    poly.push_back(P(p.x + ox, p.y + oy));
+                }
+                polyline(poly, 3);
+            }
+        }
+        // Perspective entry stem + 3D exit arrow
+        std::vector<V> stemW;
+        stemW.push_back(V{0.0, 0.0});
+        stemW.push_back(V{0.0, vc - 0.22});
+        std::vector<V> stemTop = buildArrowPoly3d(stemW, 5.2, 0.01, 5.2, cx, yTop, yBot);
+        drawExtrudedPoly3d(stemTop, dxW, dzW, th.arrowBevel, th.arrowMain);
+
+        const double er = exitDeg * kPi / 180.0;
+        std::vector<V> exW;
+        exW.push_back(V{sin(er) * (rOutW - 1.0), vc + cos(er) * 0.24});
+        exW.push_back(V{sin(er) * (rOutW + 14.0), vc + cos(er) * 0.42});
+        std::vector<V> exTop = buildArrowPoly3d(exW, 5.4, 15.0, 13.5, cx, yTop, yBot);
+        drawExtrudedPoly3d(exTop, dxW, dzW, th.arrowBevel, th.arrowMain);
+        return;
+    }
+
+    // 2. Destination flag (3D road corridor + extruded 3D flag)
+    if (type >= 39 && type <= 42) {
+        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad);
+        for (int pass = 0; pass < 2; ++pass) {
+            const double ox = pass == 0 ? dxW : 0.0, oy = pass == 0 ? dzW : 0.0;
+            colour(g_inst, pass == 0 ? th.arrowBevel : th.arrowMain);
+            drawModernRect(cx - 10.0 + ox, yTop + 6.0 + oy, cx - 5.5 + ox, yBot - 4.0 + oy);
+            std::vector<Pt> flag;
+            flag.push_back(P(cx - 5.5 + ox, yTop + 6.0 + oy));
+            flag.push_back(P(cx + 23.0 + ox, yTop + 16.5 + oy));
+            flag.push_back(P(cx - 5.5 + ox, yTop + 27.0 + oy));
+            polyline(flag, 3);
+        }
+        return;
+    }
+
+    // 3. 3D Perspective U-turn lying on the road plane
+    if (type == 11 || type == 12) {
+        const double s = (type == 11) ? -1.0 : 1.0;
+        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad);
+        std::vector<V> wpath;
+        const double rU = 17.5, vArch = 0.58;
+        wpath.push_back(V{-s * rU, 0.0});
+        wpath.push_back(V{-s * rU, vArch});
+        for (int k = 1; k <= 5; ++k) {
+            const double a = k * (kPi / 5.0);
+            wpath.push_back(V{-s * cos(a) * rU, vArch + sin(a) * 0.24});
+        }
+        wpath.push_back(V{s * rU, 0.26});
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, 6.2, 16.0, 14.0, cx, yTop, yBot);
+        drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
+        return;
+    }
+
+    // 4. 3D Perspective Turn & Straight Arrows floating above the 3D converging road
+    double angDeg = 0.0;
+    switch (type) {
+        case 3: case 5: angDeg = -45.0; break;
+        case 4: case 6: angDeg = 45.0; break;
+        case 7: angDeg = -90.0; break;
+        case 8: angDeg = 90.0; break;
+        case 9: angDeg = -135.0; break;
+        case 10: angDeg = 135.0; break;
+        case 13: case 15: case 17: case 19: case 21: case 23: case 25: case 27: angDeg = -35.0; break;
+        case 14: case 16: case 18: case 20: case 22: case 24: case 26: case 28: angDeg = 35.0; break;
+        default: angDeg = 0.0; break;
+    }
+
+    const bool isCrossTurn = (fabs(angDeg) >= 75.0 && fabs(angDeg) <= 105.0);
+    const double vTurn = 0.55;
+    drawPerspectiveRoad3d(cx, yTop, yBot, isCrossTurn, vTurn, th.crossRoad);
+
+    std::vector<V> wpath;
+    if (fabs(angDeg) < 5.0) {
+        // Straight 3D arrow receding toward the horizon (wide near driver, foreshortened 3D head ahead)
+        wpath.push_back(V{0.0, 0.0});
+        wpath.push_back(V{0.0, 0.62});
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, 8.4, 24.0, 22.0, cx, yTop, yBot);
+        drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
+    } else {
+        const double s = angDeg >= 0 ? 1.0 : -1.0;
+        const double absA = fabs(angDeg);
+        const double aRad = absA * kPi / 180.0;
+        const double rU = (absA >= 75.0) ? 15.0 : 11.0;
+        const double rV = (absA >= 75.0) ? 0.20 : 0.16;
+        const double vStartCurve = vTurn - rV;
+
+        wpath.push_back(V{0.0, 0.0});
+        wpath.push_back(V{0.0, vStartCurve});
+        for (int step = 1; step <= 4; ++step) {
+            const double t = (aRad * step) / 4.0;
+            const double u = s * rU * (1.0 - cos(t));
+            const double v = vStartCurve + sin(t) * rV;
+            wpath.push_back(V{u, v});
+        }
+        V last = wpath.back();
+        const double du = sin(angDeg * kPi / 180.0);
+        const double dv = cos(angDeg * kPi / 180.0);
+        const double armU = (absA >= 75.0) ? 19.0 : 16.0;
+        wpath.push_back(V{last.x + du * armU, last.y + dv * 0.22});
+
+        const double headSpan = (absA >= 75.0) ? 21.0 : 19.0;
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, 8.4, 22.0, headSpan, cx, yTop, yBot);
+        drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
+    }
+}
+void drawVectorText(double cx, double cy, double h, const std::string& str);
+// Render the complete modern 3D multi-colour HUD frame onto the target vector buffer (0x04 or 0x05).
+void renderModernHudScene(unsigned target, bool wantNav, int big, bool hasAngle, long long angle,
+                          const std::string& curExits, const std::vector<Lane>& lanes,
+                          int speedLimit, int effAlert, const std::string& vecDist,
+                          const hudvec::Theme& th) {
+    clearInst(target);
+    g_inst = target; g_item = 0;
+    lineWidth(target, 2);
+
+    const bool hasSpeed = speedLimit > 0;
+    const bool hasAlert = effAlert > 0;
+    const bool hasBadges = hasSpeed || hasAlert;
+
+    if (wantNav) {
+        const double arrowCx = 82.0;
+        const double yTop = 8.0;
+        const double yBot = (!lanes.empty() || hasBadges) ? 75.5 : 90.0;
+        drawModernHudManeuver(big, hasAngle, angle, curExits, arrowCx, yTop, yBot, th);
+
+        if (!lanes.empty()) {
+            double laneLeft = 28.0, laneRight = 136.0;
+            if (hasSpeed && hasAlert) { laneLeft = 27.5; laneRight = 78.5; }
+            else if (hasBadges)       { laneLeft = 30.0; laneRight = 95.0; }
+            else                      { laneLeft = 45.0; laneRight = 121.0; }
+            drawModernHudLanes(lanes, laneLeft, laneRight, 117.0, 93.5, th);
+
+            if (hasSpeed && hasAlert) {
+                drawModernSpeedSign(102.0, 104.5, 12.4, speedLimit, th);
+                drawModernCameraAlert(129.0, 105.5, 12.0, th);
+            } else if (hasSpeed) {
+                drawModernSpeedSign(117.5, 104.5, 12.8, speedLimit, th);
+            } else if (hasAlert) {
+                drawModernCameraAlert(117.5, 105.5, 12.6, th);
+            }
+        } else if (hasBadges) {
+            if (hasSpeed && hasAlert) {
+                drawModernSpeedSign(98.0, 104.0, 12.8, speedLimit, th);
+                drawModernCameraAlert(126.5, 105.0, 12.5, th);
+            } else if (hasSpeed) {
+                drawModernSpeedSign(116.0, 104.0, 13.4, speedLimit, th);
+            } else {
+                drawModernCameraAlert(116.0, 105.0, 13.0, th);
+            }
+        }
+        if (!vecDist.empty()) {
+            colour(target, th.arrowMain);
+            drawVectorText(arrowCx, 102.0, 18.5, vecDist);
+        }
+    } else if (hasBadges) {
+        if (hasSpeed && hasAlert) {
+            drawModernSpeedSign(94.0, 102.0, 14.0, speedLimit, th);
+            drawModernCameraAlert(125.0, 103.0, 13.6, th);
+        } else if (hasSpeed) {
+            drawModernSpeedSign(114.0, 102.0, 14.5, speedLimit, th);
+        } else {
+            drawModernCameraAlert(114.0, 103.0, 14.0, th);
+        }
+    }
 }
 double glyphAdvance(char c) {
     if (c == ' ') return 2.4;
@@ -1354,13 +1796,68 @@ void probeF11Hud() {
     usleep(250000);
     printf("[probe-f11] done!\n");
 }
+// --demo-rgb: Showcase the Modern 3D Multi-Colour F11/F15 Vector HUD (Day + BMW Amber Night themes)
+void demoRgbHud(long seconds) {
+    if (seconds <= 0) seconds = 24;
+    printf("[modern-hud] running 24 s Modern 3D Multi-Colour HUD showcase (Day + Night themes)...\n");
+    clearInst(0x04); clearInst(0x05);
+    unsigned curBuf = 0x04;
+    visible(0x01, true);
+    visible(0x0C, true);
+    hudSubVisible(true);
+    visible(0x10, true); visible(0x0D, true);
+
+    static const int types[4]   = { 8, 7, 34, 8 }; // Right turn, Left turn, Roundabout, Right turn (Night theme)
+    static const int speeds[4]  = { 50, 50, 70, 90 };
+    static const int alerts[4]  = { 1, 0, 1, 1 };
+    static const int bars[4]    = { 180, 110, 150, 210 };
+    static const char* const streets[4] = { "P\xC3\xA4rnu mnt", "Vana-Tagadi tee", "Ringtee", "Tartu mnt" };
+    static const char* const dists[4]   = { "300", "150", "200", "400" };
+    static const char* const laneStr[4] = { "1o,1o,3h,3h", "4h,1o,1o", "", "1o,1o,3h,3h" };
+    static const char* const exitStr[4] = { "", "", "90,180,270", "" };
+
+    const long long t0 = nowMs();
+    int lastStep = -1;
+    while (!g_stop && nowMs() - t0 < seconds * 1000LL) {
+        const int step = (int)(((nowMs() - t0) / 6000) % 4);
+        if (step != lastStep) {
+            const hudvec::Theme th = (step == 3) ? hudvec::amberNight() : hudvec::modernDay();
+            const unsigned target = (curBuf == 0x05) ? 0x04 : 0x05;
+            std::vector<Lane> lanes = parseLanes(laneStr[step]);
+            renderModernHudScene(target, true, types[step], types[step] == 34, 90,
+                                 exitStr[step], lanes, speeds[step], alerts[step], "", th);
+            swapInst(curBuf, target);
+            clearInst(curBuf);
+            curBuf = target;
+
+            textUtf16(0x0C, ctext::codePoints(streets[step]));
+            hudDualText(0x10, dists[step]);
+            hudDualText(0x0D, "m");
+            hudBarValue(bars[step]);
+
+            printf("[modern-hud] step %d: %s (%s m, speed=%d, alert=%d, theme=%s)\n",
+                   step, streets[step], dists[step], speeds[step], alerts[step], th.name);
+            lastStep = step;
+        }
+        usleep(100000);
+    }
+
+    clearInst(0x04); clearInst(0x05);
+    textUtf16(0x0C, std::vector<unsigned>());
+    hudDualText(0x10, ""); hudDualText(0x0D, "");
+    visible(0x10, false); visible(0x0D, false);
+    hudSubVisible(false);
+    visible(0x0C, false); visible(0x01, false);
+    usleep(250000);
+    printf("[modern-hud] done!\n");
+}
 }
 
 int main(int argc, char** argv) {
     long seconds = 0;
     std::string layout = "auto";
     bool swapText = false;
-    bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false, doScan = false, doProbeF11 = false; unsigned mapInst = 0x21;
+    bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false, doScan = false, doProbeF11 = false, doDemoRgb = false; unsigned mapInst = 0x21;
     int bmpVariant = -1; unsigned bmpInst = 0x18; std::string bmpRoad = "A66";
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atol(argv[++i]);
@@ -1383,6 +1880,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--swap-text")) swapText = true;
         else if (!strcmp(argv[i], "--scan")) doScan = true;
         else if (!strcmp(argv[i], "--probe-f11")) doProbeF11 = true;
+        else if (!strcmp(argv[i], "--demo-rgb")) doDemoRgb = true;
         else if (!strcmp(argv[i], "--frames")) frames = true;   // test frames in the drawing areas 0x1D, 0x21, 0x23
         else if (!strcmp(argv[i], "--bench")) doBench = true;
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
@@ -1404,6 +1902,7 @@ int main(int argc, char** argv) {
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
     if (doMapDemo) { mapDemo(seconds ? seconds : 40, mapInst); fflush(stdout); _exit(0); }
     if (doProbeF11) { probeF11Hud(); fflush(stdout); _exit(0); }
+    if (doDemoRgb) { demoRgbHud(seconds ? seconds : 24); fflush(stdout); _exit(0); }
     if (doScan) {
         printf("[scan] probing HUDTerminal 82/00 instances 0x01..0x40...\n");
         for (unsigned id = 0x01; id <= 0x40 && !g_stop; ++id) {
@@ -1467,7 +1966,7 @@ int main(int argc, char** argv) {
     int drawn = -1000; long long drawnAngle = -999; std::string drawnExits, drawnLanes, drawnHudDist;
     int drawnSpeed = -1, drawnAlert = -1; bool drawnNav = false;
     std::string shownStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shown6waDist = "\x01", shown6waUnit = "\x01", shownShield;
-    int lastBar = -1; unsigned lastBmw = 0;
+    int lastBar = -1, drawnThemeKey = -1; unsigned lastBmw = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
         Nav n;
@@ -1532,7 +2031,7 @@ int main(int argc, char** argv) {
                 visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
             }
-            shown = true; drawn = -1000; drawnSpeed = -1; drawnAlert = -1; drawnNav = false;
+            shown = true; drawn = -1000; drawnSpeed = -1; drawnAlert = -1; drawnNav = false; drawnThemeKey = -1;
             lastBar = -1; barShown = false; drawnLanes = "\x01"; drawnHudDist = "\x01";
             shownStreet = shownDist = shownUnit = shown6waDist = shown6waUnit = "\x01"; shownShield.clear();
         }
@@ -1550,61 +2049,25 @@ int main(int argc, char** argv) {
                 if (!unit.empty() && !distFull.empty()) distFull += " " + unit;
                 const std::string vecDist = g_hud.bottomVectorDist ? distFull : std::string();
 
+                const hudvec::Theme curTheme = hudvec::loadTheme();
+                const int curThemeKey = hudvec::themeKey(curTheme);
+
                 if (wantNav != drawnNav || big != drawn || ang != drawnAngle || curExits != drawnExits ||
                     curLanes != drawnLanes || sp.limit != drawnSpeed || effAlert != drawnAlert ||
-                    vecDist != drawnHudDist) {
+                    vecDist != drawnHudDist || curThemeKey != drawnThemeKey) {
                     const unsigned target = (curHudBuf == g_hud.draw) ? g_hud.other : g_hud.draw;
-                    printf("[cluster] HUD draw: nav=%d type=%d dist='%s' lanes='%s' speed=%d alert=%d (buf %02X)\n",
-                           wantNav ? 1 : 0, big, distFull.c_str(), curLanes.c_str(), sp.limit, effAlert, target);
-                    clearInst(target);
-                    g_inst = target; g_item = 0;
-                    colour(target, g_hud.white); lineWidth(target, 2);
-                    if (wantNav) {
-                        std::vector<Lane> lanes = parseLanes(curLanes);
-                        const double arrowCx = 88.0;
-                        const double arrowSc = !lanes.empty() ? 0.58 : (haveBadges ? 0.64 : 0.68);
-                        const double topPad = !lanes.empty() ? 2.5 : 2.5;
-                        const double saveSc = g_sc, saveOx = g_ox, saveOy = g_oy;
-                        g_sc = arrowSc;
-                        g_ox = arrowCx - 116.0 * arrowSc;
-                        g_oy = topPad - 46.0 * arrowSc;
-                        g_dy = 0;
-                        drawManeuver(big, n.hasAngle, n.angle, curExits);
-                        g_sc = saveSc; g_ox = saveOx; g_oy = saveOy;
-                        if (!lanes.empty()) {
-                            RawCoords rawLanes;
-                            const double laneCx = haveBadges ? 100.5 : 88.0;
-                            const double laneSpan = haveBadges ? 73.0 : 86.0;
-                            drawHudLanes(lanes, laneCx, 116.5, 96.0, laneSpan, 2.6, 7.0, 6.0,
-                                         g_hud.white, g_hud.accent);
-                            if (sp.limit > 0)
-                                drawVectorSpeedSign(40.5, 103.0, 14.0, sp.limit, false, g_hud.accent, g_hud.white);
-                            if (effAlert > 0)
-                                drawVectorAlert(40.5, sp.limit > 0 ? 74.0 : 103.0, sp.limit > 0 ? 12.2 : 13.5, g_hud.accent, g_hud.white);
-                        } else {
-                            if (sp.limit > 0)
-                                drawVectorSpeedSign(42.0, 103.0, 14.5, sp.limit, false, g_hud.accent, g_hud.white);
-                            if (effAlert > 0)
-                                drawVectorAlert(sp.limit > 0 ? 74.0 : 42.0, 103.5, 13.5, g_hud.accent, g_hud.white);
-                        }
-                        if (!vecDist.empty()) {
-                            colour(target, g_hud.white);
-                            drawVectorText(arrowCx, lanes.empty() ? 95.5 : 100.5, lanes.empty() ? 21.0 : 18.5, vecDist);
-                        }
-                    } else {
-                        /* Free driving (no active route): show speed limit / camera alert unobtrusively on the bottom row */
-                        const double baseCy = 100.0;
-                        if (sp.limit > 0)
-                            drawVectorSpeedSign(44.0, baseCy, 16.5, sp.limit, false, g_hud.accent, g_hud.white);
-                        if (effAlert > 0)
-                            drawVectorAlert(sp.limit > 0 ? 80.0 : 44.0, baseCy + 1.0, 15.0, g_hud.accent, g_hud.white);
-                    }
+                    printf("[cluster] HUD draw: nav=%d type=%d dist='%s' lanes='%s' speed=%d alert=%d theme=%s (buf %02X)\n",
+                           wantNav ? 1 : 0, big, distFull.c_str(), curLanes.c_str(), sp.limit, effAlert, curTheme.name, target);
+                    std::vector<Lane> lanes = wantNav ? parseLanes(curLanes) : std::vector<Lane>();
+                    renderModernHudScene(target, wantNav, big, n.hasAngle, n.angle, curExits, lanes,
+                                         sp.limit, effAlert, vecDist, curTheme);
                     swapInst(curHudBuf, target);
                     clearInst(curHudBuf);
                     curHudBuf = target;
                     g_inst = kDraw;
                     drawnNav = wantNav; drawn = big; drawnAngle = ang; drawnExits = curExits;
-                    drawnLanes = curLanes; drawnSpeed = sp.limit; drawnAlert = effAlert; drawnHudDist = vecDist;
+                    drawnLanes = curLanes; drawnSpeed = sp.limit; drawnAlert = effAlert;
+                    drawnHudDist = vecDist; drawnThemeKey = curThemeKey;
                 }
                 if (wantNav && !barShown) {
                     hudSubVisible(true);

@@ -25,6 +25,7 @@
 // Checked in this car's libraries: PluginApp::triggerEvent(unsigned), updateModel(unsigned, TextID const&),
 // TextID(unsigned) = ID(id, 0x28) (libCoreFramework.A.so); focusEvent/parentId are known to this HmiMain3D.
 #include "nbt_image_abi.hpp"
+#include "pdc_state.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -168,7 +169,8 @@ unsigned holdText(unsigned text) {
 //       Driver side: Automatic / Left / Right (page 48, drive-side "left" / "right", native_service), Color scheme:
 //       Automatic / Day / Night (page 49, color-scheme "day" / "night"), Trip / Vehicle overlay position: Right / Left (page 51,
 //       decoder.altoverlay "left": nbt_decoder's trip box on that side, clear of the phone's navigation bar; a checkbox
-//       until 2026-12-06), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
+//       until 2026-12-06), Audio source *: F3 (Online Entertainment) / F6 (page 57, audio-source "f6", native_service;
+//       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
 //       muting CarPlay / Android Auto music instead of mixing and ducking it), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Decode picture from device in software * (decoder.sw),
 //       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
@@ -319,12 +321,19 @@ const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0
 const char* const kSideValues[]={"auto","left","right"};                            // native_service (drive_side)
 const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
+const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
-                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues}};
+                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
+                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2;
+const int kChoiceSlots=3+3+3+2+2;
+// "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
+// or F6 (input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6. native_service reads the
+// package file audio-source once at its start (so: * after a reboot). With F6 this plugin leaves Multimedia's Online
+// Entertainment row alone (oeDeferredTick): that row's source is F3, which nothing would play.
+const int kAudioSourceChoice=4;   // its index in kChoices
 // "Audio gain" (Advanced, user 2026-12-08): a gauge (component 930) in place of the row and its selection page 47.
 // Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
 // on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
@@ -661,7 +670,14 @@ void cdsLog(const char* name,const char* file,const bmw::BasicString<unsigned sh
     int fd=open(file,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd>=0){size_t l=strlen(text);text[l]='\n';write(fd,text,l+1);close(fd);}
 }
-bool onGear(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);return true;}
+volatile int g_gear=-1;   // the last driving.gear number (pdc_state.hpp), -1 not known yet
+bool onGear(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);
+    char text[160];cdsText(v,text,sizeof(text));
+    const int g=carNumber(text);
+    if(g>=0)g_gear=g;
+    return true;
+}
 // Night mode (user 2026-11-17: Waze stayed white at night): the core advertises the NIGHT_MODE sensor but nothing fed it,
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
@@ -709,19 +725,30 @@ bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
     static char last[160]="";powerValue("hmi.display","/fs/ram3/nbt-aa-hmidisplay",v,last,sizeof(last));return true;}
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
-bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
-    cdsLog("sensors.PDCStatus","/fs/ram3/nbt-aa-pdc",v);
-    char text[160];cdsText(v,text,sizeof(text));
-    const char* d=text;while(*d&&(*d<'0'||*d>'9'))++d;
-    const int st=*d?atoi(d):-1;
-    if(st==1){
-        if(!g_pdcActive){
-            g_pdcFromAa=access(kHidden,F_OK)!=0||now_ms()-g_aaLeftMs<3000||now_ms()-g_pdcOffMs<3000;
-            plog("parking assistant on, Android Auto was on screen",g_pdcFromAa?1:0);
-        }
-        g_pdcActive=true;
-        touch(kHidden);
+long long g_pdcOnMs=0;        // when it last came on
+const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
+// the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
+void pdcOn(const char* why){
+    if(!g_pdcActive){
+        g_pdcFromAa=access(kHidden,F_OK)!=0||now_ms()-g_aaLeftMs<3000||now_ms()-g_pdcOffMs<3000;
+        g_pdcOnMs=now_ms();
+        plog(why,g_pdcFromAa?1:0);
     }
+    g_pdcActive=true;
+    touch(kHidden);
+}
+// the value nbt_decoder sees, ahead of the car's (1 = on: the picture goes at once; 2 = off)
+void pdcFile(int st){
+    const int fd=open(kPdcFile,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd<0)return;
+    char t[32];const int n=snprintf(t,sizeof t,"{\"PDCStatus\":%d}\n",st);
+    write(fd,t,(size_t)n);close(fd);
+}
+bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("sensors.PDCStatus",kPdcFile,v);
+    char text[160];cdsText(v,text,sizeof(text));
+    const int st=carNumber(text);
+    if(st==1)pdcOn("parking assistant on, Android Auto was on screen");
     else if(st==2){
         g_pdcActive=false;
         if(g_pdcFromAa){
@@ -745,7 +772,8 @@ bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
 // sends MENU (/fs/ram3/nbt-aa-hmi-key 01: iDrive's home screen), the show request follows 900 ms later; at most every
 // 3 s. An iDrive key (the driver chose iDrive) ends it until the driver comes back to CarPlay / Android Auto (menu entry,
 // long BACK: then it holds again, also for a call that began in iDrive); our own MENU does not count (nbt_knob).
-// communication.currentCallInfo (CDS) is only logged (/fs/ram3/nbt-aa-callinfo): it did not change during a call.
+// communication.currentCallInfo (CDS) did not change during a call: only that it changed is logged, never the caller's
+// name and number it holds (testers post the plugin log; discussion 60).
 const char* const kCall="/fs/ram3/nbt-aa-call";
 // how long our page must have been off screen before the MENU (car 2026-12-01: after 1 s the first MENU came while
 // iDrive was still bringing its call screen up, ~0.8 s after the call connection; iDrive put the call screen back over
@@ -801,8 +829,8 @@ bool telModeOff() {   // /fs/ram3/nbt-cp-bt-mode "off" (boot.sh): the CarPlay-on
 }
 long long g_callStartMs=0,g_callEndMs=0,g_callShowMs=-100000,g_driverLeftMs=-100000,g_callShowAtMs=0,g_lostSinceMs=0;
 bool g_callUp=false,g_callOverAa=false;
-bool onCallInfo(void*,const bmw::BasicString<unsigned short>& v){
-    cdsLog("communication.currentCallInfo","/fs/ram3/nbt-aa-callinfo",v);
+bool onCallInfo(void*,const bmw::BasicString<unsigned short>&){
+    plog("CDS communication.currentCallInfo changed",0);
     return true;
 }
 // Trip computer box (user 2026-11-23: a box over Android Auto instead of iDrive's split screen; nbt_decoder draws it).
@@ -1455,6 +1483,13 @@ public:
             if(g_callUp&&!g_callOverAa){
                 g_callStartMs=now_ms();g_callOverAa=true;
                 plog("call: CarPlay / Android Auto on screen again: iDrive's call screens are sent back again",0);
+            }
+            // the parking assistant still "on" although iDrive shows our page and the gear is not R (car 2026-12-13:
+            // R, N, P and no off came; the picture and the keys stayed blocked until the engine went off): over
+            if(pdcOverOnOurFocus(g_pdcActive,g_gear,now_ms()-g_pdcOnMs)){
+                g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
+                pdcFile(2);
+                plog("parking assistant: our page has the focus and the gear is not R, taken as off (the car sent no off), gear",g_gear);
             }
             unlink(kLeave);touch(kRequest);   // the phone for us now (gate-on: it waits for this)
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
@@ -3207,6 +3242,13 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
                      macroApp,curApp,g_oeMacroSavedHold);
             plog(msg,0);
         }
+        // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,
+        // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
+        // reset"); PDCStatus 1 from the car follows and changes nothing more
+        if(parkDisplayOpening(macroApp,open)){
+            if(!g_pdcActive)pdcFile(1);
+            pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
+        }
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
         return;
@@ -3644,6 +3686,14 @@ static void oeSyncRowLabel(int kind){
 static void oeDeferredTick(){
     static const int kOeMaxRetries=20;
     static const long long kOeRetryMs=2000;
+    // Audio source F6 (Advanced, kAudioSourceChoice): no takeover of the Online Entertainment row, whose source is F3.
+    // Decided once per HMI start, as native_service decides the source once per start.
+    static int f6=-1;
+    if(f6<0){
+        f6=choiceGet(kChoices[kAudioSourceChoice])==1?1:0;
+        if(f6){g_oeGiveUp=true;plog("oe takeover: off, audio source F6 (Advanced > Audio source)",0);}
+    }
+    if(f6)return;
     if((g_oeHooked&&g_oeRegistered&&g_oeAppliedTitleKind>=0&&(!g_oeAppMgrVt||g_oeAppMgrHooked))||g_oeGiveUp)return;
     const long long now=now_ms();
     if(g_oeNextTryMs&&now<g_oeNextTryMs)return;

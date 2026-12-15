@@ -55,6 +55,7 @@ PLUGIN_DIR = '/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto'
 SLOT_FILE = RT_DIR + '/slot'                    # "a" / "b": the slot the loader starts
 SLOT_INFO = '/fs/ram3/nbt-aa-slot-info'         # the loader, this boot: running=a|b|none|disabled
 SLOT_LINK = '/fs/ram3/nbt-aa-slot'              # the loader's link to the running slot
+NATIVE_DIR = '/fs/ram3/nbt-aa-native'           # native_service's folder in RAM: its programs' logs of this boot
 SLOT_MARK = 'unproven'
 SLOT_PROVEN = 'proven'                          # the plugin, after the slot's first 2 minutes: no mark from then on
 
@@ -264,6 +265,10 @@ T = {
     'slot_none': ('keiner', 'none'),
     'slot_done': ('Slot %s ist komplett und wird ab dem naechsten Start verwendet.',
                   'Slot %s is complete and is used from the next start on.'),
+    'logs_pending': ('Achtung: Version %s ist installiert, laeuft aber noch nicht, diese Logs sind von der alten. Erst '
+                     'die Head Unit neu starten (Knopf "Head Unit neu starten"), dann die Logs erneut speichern.',
+                     'Note: version %s is installed but not running yet, so these logs are of the old one. Reboot the '
+                     'head unit first (the "Reboot head unit" button), then save the logs again.'),
     'old_payload': ('Das Paket ist von vor den Slots (2026-12-06): mit make_payload.py neu bauen.',
                     'The package is from before the slots (2026-12-06): rebuild it with make_payload.py.'),
 }
@@ -592,6 +597,32 @@ def uninstall(nbt, log, root=''):
     log(tr('done_uninstall'))
 
 
+def newest_logs(names, kind, count=2):
+    """The count newest session logs of a kind among names: <kind>-<session>.log, the session counting up."""
+    found = sorted((int(n[len(kind) + 1:-4]), n) for n in names
+                   if n.startswith(kind + '-') and n.endswith('.log') and n[len(kind) + 1:-4].isdigit())
+    return [n for _, n in found[-count:]]
+
+
+def pending_version(slot_info, slot_file, boot_log, slot_versions):
+    """The version installed since this boot began, which only a reboot starts; None when the one running is the one
+    installed. slot_info: the loader's file of this boot (running=, selected=; missing: no loader ran, as with a
+    package from before the slots); slot_file: the slot file now; boot_log: boot.sh's log of this boot ("version V
+    (slot-x)" at each start of it); slot_versions: the text of each slot's version file, by slot letter.
+    (2026-12-13, issue 147 downstream: .31 installed without a reboot, so the saved logs were all of the old package.)"""
+    info = dict(line.split('=', 1) for line in slot_info.splitlines() if '=' in line)
+    now = 'b' if slot_file.strip().lower().startswith('b') else 'a'
+    installed = (slot_versions.get(now) or '').strip().split('\n')[0].strip()
+    if not installed:
+        return None
+    if 'running' not in info or info.get('selected') != now:
+        return installed                 # no loader at this boot, or the slot file changed since: an install since
+    started = [line.split()[1] for line in boot_log.splitlines() if line.startswith('version ') and len(line.split()) > 1]
+    if info.get('running') == now and started and started[-1] != installed:
+        return installed                 # the running slot was written again since
+    return None                          # (running another slot than the selected one: the loader's fallback)
+
+
 def save_logs(nbt, log, target_zip, root=''):
     nbt.root = root
     sources = []
@@ -599,18 +630,38 @@ def save_logs(nbt, log, target_zip, root=''):
         if nbt.run("test -d '%s'" % directory, check=False)[0] == 0:
             sources += [directory + '/' + name for name in listing(nbt, directory)]
     sources += ['/fs/ram3/nbt-aa-plugin.log', '/fs/ram3/nbt-aa-boot.log', '/fs/ram3/nbt-aa-state', '/fs/ram3/nbt-cluster.log',
-                '/fs/ram3/nbt-aa-native/native.log', SLOT_INFO, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
+                NATIVE_DIR + '/native.log', SLOT_INFO, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
                 root + RT_DIR + '/slot-b/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
+    # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
+    # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
+    # knob-tail.log 200 lines, often only MOST traffic. The two newest of each kind and the end of knob.log. (With
+    # persistent logging they are in logs/ and none is in RAM.)
+    if not root:
+        names = listing(nbt, NATIVE_DIR)
+        for kind in ('carplay', 'nbt_decoder', 'capture'):
+            sources += [NATIVE_DIR + '/' + name for name in newest_logs(names, kind)]
     count = 0
+    texts = {}
     with zipfile.ZipFile(target_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in sources:
             code, data, _ = nbt.run("cat '%s'" % path, check=False)
             if code == 0:
                 archive.writestr(path.lstrip('/'), data)
+                texts[path] = data.decode('utf-8', 'replace')
                 count += 1
+        if not root:
+            code, data, _ = nbt.run("tail -4000 '%s/knob.log'" % NATIVE_DIR, check=False)
+            if code == 0 and data:
+                archive.writestr(NATIVE_DIR.lstrip('/') + '/knob.log', data)
+                count += 1
+        pending = None if root else pending_version(
+            texts.get(SLOT_INFO, ''), texts.get(SLOT_FILE, ''), texts.get('/fs/ram3/nbt-aa-boot.log', ''),
+            {s: texts.get(RT_DIR + '/slot-%s/version' % s, '') for s in 'ab'})
         _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s; pidin 2>&1 | grep -e native_service -e nbt_ '
                              '-e NmeCmdLine' % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
                              check=False)
+        if pending:
+            data = ('installed, not running yet: %s\n' % pending).encode() + data
         archive.writestr('overview.txt', data)
         # the system log as it is now, unfiltered: logs/slog-tail.txt keeps only display and audio lines, so the USB
         # (io-usb, vdev-medialaunch) and camera lines (DECODER.md: "missed frame mode on" before "NEW STREAM") were
@@ -618,6 +669,8 @@ def save_logs(nbt, log, target_zip, root=''):
         _, data, _ = nbt.run('sloginfo 2>/dev/null | tail -3000', check=False)
         archive.writestr('slog.txt', data)
     log('%d files saved: %s' % (count, target_zip))
+    if pending:
+        log(tr('logs_pending') % pending)
 
 
 def _enet_source(nbt_host):

@@ -21,9 +21,30 @@ of the car. Unplugging it ends the session; plugging it in again starts a new on
 | `carplay.off` | Apple devices are left to the car's own iPod / USB audio support, as before |
 | `carplay/` | The pairing with the iPhone (`pair-*`) and the car's AirPlay identity and paired iPhones (`airplay-*`). Deleting it makes the iPhone ask "Trust" again |
 | `carplay.rounded` | "Prefer rounded corners" (Advanced): CarPlay's own rounded corners; without it (the default) square ones, from the next connection on (2026-12-03, not car-tested) |
+| `carplay.media-48k` | Wired music offered at 44.1 and 48 kHz, as before 2026-12-13. Without it (the default, on `f3`) only 44.1 kHz, the amplifier's own rate, so the music arrives bit for bit (see Sound below; not car-tested) |
+| `audio-linear` | Both programs convert other rates by a straight line between two samples, as before 2026-12-13, instead of the filter (Sound below): only if the head unit's CPU struggles |
 
 If `nbt_carplay` ends early three times in a row, the iPhone is left alone until it is unplugged. Log of each session:
 `/fs/ram3/nbt-aa-native/carplay-<session>.log`.
+
+## Sound
+
+The amplifier's input on `f3` (`input_multich_0`) is 16-bit, 44.1 kHz, CD quality, so that is the ceiling.
+- Wired CarPlay music: `/info` offers only 44.1 kHz for media (2026-12-13), and nbt_carplay's mix runs at 44.1 kHz, so
+  at the level setting's 0 dB every sample reaches the amplifier as the iPhone sent it, bit for bit (below 0 dB each
+  sample is only scaled; above it the loudness limiter works). Log: `airplay: /info media LPCM 44.1 kHz only`.
+- Everything at another rate (Android Auto's music, always 48 kHz; prompts, Siri and speech streams; wireless CarPlay;
+  the prompt output at 48 kHz) goes through one polyphase windowed-sinc filter (`src/carplay/hq_resample.h`): flat to
+  20 kHz within 0.0001 dB, images and aliases at least 100 dB down, linear phase, under 1 ms delay. Until 2026-12-13
+  it was a straight line between two samples: -5.3 dB at 20 kHz and, for a 10 kHz tone, everything else only 22 dB
+  below it. Measured by `src/carplay/test_hq_resample_host.c`; the whole way to the amplifier, sample by sample, by
+  `test_audio_rate_host.c` and `src/android_auto/test_aa_audio_host.cpp`.
+- CPU: the filter's sums run in SSE (the NBT's Atom has it: nbt_decoder logs `SIMD SSE2 SSSE3`), and at 0 dB the mix
+  and the level stage skip work they did before (the limiter's crossover, float to int of whole numbers), so at 0 dB
+  the sound path costs less than before: on a PC, x87 build as for the NBT, wired CarPlay music about half, Android
+  Auto music about 30 % less. A unit without SSE does the sums on the x87 unit (the filter then costs about 4 times
+  as much).
+- Calls keep their own path (the car's call audio).
 
 ## How it works
 

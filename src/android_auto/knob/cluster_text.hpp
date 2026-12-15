@@ -8,8 +8,10 @@
 //   - any other street goes as UTF-16BE, [00][text][00 00] (MOST string coding 00). The HMI sends the 6WB its own
 //     list texts so (kombi_list.hpp, car traces 2026-12-03), and an NBT Evo project's 6WB street names in UTF-16 showed
 //     Chinese on the car (st1ng/nbtevo-carplay-advanced #24, #26). Not car-tested here.
-//   - ISO-8859-15 is not Latin-1 at eight places: Š š Ž ž Œ œ Ÿ (and €) have bytes there (they became '?'), while
-//     ¤ ¦ ¨ ´ ¸ ¼ ½ ¾ have none (their Latin-1 bytes showed as other letters).
+//   - the 6WB reads coding 01 as Latin-1 (ISO-8859-1), not ISO-8859-15 (car 2026-12-13, F10 6WB, Lithuanian streets:
+//     "P. Lukšio g." showed as "P. Luk¨io g." and "S. Žukausko g." as "S. ´ukausko g.", Latin-1's ¨ and ´ at the bytes
+//     A8 and B4 that ISO-8859-15 gives š and Ž). So only Latin-1 letters go as one byte; Š š Ž ž Œ œ Ÿ € (where
+//     ISO-8859-15 differs) send the street in UTF-16, which showed š ė ų ę č right on the same car (2026-12-12).
 // The field shows about 15 characters and cuts on the left: fitStreet works on characters; in the UTF-16 text a CJK or
 // Hangul character counts as two (as wide as two Latin ones in the fonts that have them; the cluster's not measured).
 #pragma once
@@ -45,13 +47,8 @@ inline std::vector<unsigned> codePoints(const std::string& s) {
     return o;
 }
 
-// the character's byte in ISO-8859-15, 0 if it has none
+// the character's byte in Latin-1 (what the 6WB shows for coding 01, see above), 0 if it has none
 inline unsigned char isoByte(unsigned cp) {
-    switch (cp) {
-    case 0x20AC: return 0xA4; case 0x160: return 0xA6; case 0x161: return 0xA8; case 0x17D: return 0xB4;
-    case 0x17E: return 0xB8; case 0x152: return 0xBC; case 0x153: return 0xBD; case 0x178: return 0xBE;
-    case 0xA4: case 0xA6: case 0xA8: case 0xB4: case 0xB8: case 0xBC: case 0xBD: case 0xBE: return 0;
-    }
     return cp && (cp < 0x80 || (cp >= 0xA0 && cp <= 0xFF)) ? (unsigned char)cp : 0;
 }
 
@@ -96,7 +93,7 @@ inline std::vector<unsigned> fitStreet(std::vector<unsigned> s) {
     return s;
 }
 
-// [coding][text][end]: [01][ISO-8859-15][00] when every character has a byte there, else [00][UTF-16BE][00 00]
+// [coding][text][end]: [01][Latin-1][00] when every character has a byte there, else [00][UTF-16BE][00 00]
 inline std::string coded(const std::vector<unsigned>& s) {
     bool iso = true;
     for (size_t i = 0; i < s.size() && iso; ++i) iso = isoByte(s[i]) != 0;
