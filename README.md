@@ -1,18 +1,17 @@
-What is added in this fork (Experimental HUD & iDrive Tools)
-
-This fork extends valinet/nbt-aacp with full-colour Windscreen HUD support (tested on BMW F11 with 6WA + HUD) and extra iDrive diagnostic tools, developed with the help of AI:
-
-Full Windscreen HUD Navigation (0x04/0x05 + native HUD fields):
-Native top street name (0x0C, prefers actual street names over route numbers like Road 45), native distance number (0x10), unit (0x0D), and live shrinking vertical countdown bar (0x13/0x14).
-Large flicker-free double-buffered vector turn & roundabout arrows.
-Bottom-row lane guidance arrows (toggleable in iDrive Settings).
-Live Waze / Google Maps speed-limit sign extracted in the background from the Android Auto video stream + camera / police / hazard alert badge (no annoying overspeed warnings; toggleable in iDrive Settings).
-New iDrive Settings & Diagnostic Screens:
-Cluster mode selector: Auto / 6WA / 6WB / HUD F15 / HUD F11 + 30-second HUD Demo directly from iDrive.
-Toggles: Use car GPS, Show lane guidance on HUD, Show Waze/Maps speed limit on HUD.
-Scrollable Fault Codes (Read DTCs) and Scan HUD IDs directly in iDrive.
-
-Licence for fork additions: All original code remains under the upstream valinet/nbt-aacp licence (PolyForm Noncommercial 1.0.0 + GPL-3.0). My own changes and additions in this fork are dual-licensed under the upstream licence and MIT, so upstream maintainers are welcome to merge anything useful.
+> ### Fork Additions — Full-Colour 3D Windscreen HUD & iDrive Tools
+>
+> This fork extends `valinet/nbt-aacp` with full-colour 3D Windscreen HUD support (car-tested on a BMW F11 with 6WA + LCI HUD), speed-limit/camera badges, car GPS forwarding, and iDrive diagnostic screens (developed with the help of AI). Full details: **[docs/HUD-F11-3D.md](docs/HUD-F11-3D.md)**.
+>
+> - **3D Full-Colour Windscreen HUD (`0x04/0x05` + native HUD fields):**
+>   - **3D perspective maneuver & roundabout arrows** (`> 300 m`) with 4 px extruded depth, converging road lines, and Day / BMW Amber Night themes.
+>   - **Full-height lane guidance (`≤ 300 m`):** switches to tall, full-height lane arrows with dashed dividers and active lane(s) highlighted in BMW amber (`0x02`).
+>   - **Dynamic OEM-sized speed limit & Waze camera/hazard badges:** extracted in the background from Android Auto (~0.7 s response, `0% CPU` when unticked), with Google Maps thin red-ring support and zero overspeed nag.
+>   - **Live HUD top-line selector (`0x0C`):** switch directly in iDrive between **Street name**, **ETA (`18 min  08:14`)**, **ETA + distance (`18 min  8.6 km`)**, or **Off**, alongside native distance (`0x10`/`0x0D`) and shrinking countdown bar (`0x13`/`0x14`).
+> - **iDrive Settings & Diagnostic Screens:**
+>   - Live **Cluster mode selector** (`Auto / 6WA / 6WB / HUD F15 / HUD F11`) + **30 s HUD Demo** directly in iDrive.
+>   - Live toggles: **Use car GPS (Android Auto)**, **Show lane guidance on HUD**, **Show Waze/Maps speed limit on HUD**, and **HUD top line** mode.
+>   - Scrollable **Fault codes (DTCs)** and **Scan HUD IDs** directly in iDrive.
+> - **Licence for fork additions:** All original code remains under the upstream `valinet/nbt-aacp` licence (PolyForm Noncommercial 1.0.0 + GPL-3.0). Fork additions are dual-licensed under the upstream licence and **MIT** so upstream maintainers are welcome to merge anything useful.
 
 # NBT CarPlay / Android Auto
 
