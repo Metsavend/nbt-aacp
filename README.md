@@ -1,3 +1,4 @@
+<img width="2720" height="1530" alt="743495346-92397724-0f82-4348-837f-bd51ce114042" src="https://github.com/user-attachments/assets/2dcc17c5-9b10-40bb-a052-623a7b3fffbe" />
 What is added in this fork (Experimental HUD & iDrive Tools)
 
 This fork extends valinet/nbt-aacp with full-colour Windscreen HUD support (tested on BMW F11 with 6WA + HUD) and extra iDrive diagnostic tools, developed with the help of AI:
