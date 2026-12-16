@@ -111,7 +111,8 @@ bool g_probe = false;                                // --bmp: log every HUDTerm
 void put16(std::vector<uint8_t>& b, int v) { b.push_back((uint8_t)((v >> 8) & 0xff)); b.push_back((uint8_t)(v & 0xff)); }
 void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
     nbt::most::Msg m;
-    m.txType = tx; m.varTag = 1; m.varVal = 0;      // HUDTerminal: transmission type 4, TXControl 0 (as the NBT sets it)
+    // Use tx 0 for 6WA / HUD (avoids up to 3.3 s MOST control-channel batching lag on tx 4 -> ~230 ms); keep tx 1 for bitmaps
+    m.txType = (g_mode != kMode6wb && tx == 4) ? 0 : tx; m.varTag = 1; m.varVal = 0;
     m.dst = kKombi; m.src = 0; m.fblock = kFb; m.inst = 0; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     pthread_mutex_lock(&g_mx);
