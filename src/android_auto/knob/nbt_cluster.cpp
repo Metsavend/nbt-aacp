@@ -95,6 +95,7 @@ const char* const kHud6waOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-of
 const char* const kHudLanesOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes-off";
 const char* const kHudSpeedOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-speed-off";
 const char* const kHudStreetOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-street-off";
+const char* const kHudTopModeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-top-mode";
 
 nbt::most::Client g_most;
 
@@ -1222,13 +1223,13 @@ void drawManeuver(int type, bool hasAngle, long long angle, const std::string& e
     }
 }
 
-struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle; long mtime; std::string distText, road, road2, lanes, exits; };
+struct Nav { int status, type, unit, type2, speedLimit, destUnit; long long angle, dist, etaSec; bool hasAngle; long mtime; std::string distText, road, road2, lanes, exits, etaText, destDist; };
 bool readNav(Nav& n) {
     struct stat st;
     if (stat(kNav, &st) != 0) return false;
     FILE* f = fopen(kNav, "r");
     if (!f) return false;
-    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = false; n.mtime = (long)st.st_mtime;
+    n = Nav(); n.status = n.type = n.unit = n.speedLimit = n.destUnit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.etaSec = -1; n.hasAngle = false; n.mtime = (long)st.st_mtime;
     char line[300];
     while (fgets(line, sizeof(line), f)) {
         size_t l = strlen(line);
@@ -1245,6 +1246,10 @@ bool readNav(Nav& n) {
         else if (!strncmp(line, "road2=", 6)) n.road2 = line + 6;
         else if (!strncmp(line, "lanes=", 6)) n.lanes = line + 6;
         else if (!strncmp(line, "exits=", 6)) n.exits = line + 6;
+        else if (!strncmp(line, "eta_text=", 9)) n.etaText = line + 9;
+        else if (!strncmp(line, "eta_sec=", 8)) n.etaSec = atoll(line + 8);
+        else if (!strncmp(line, "dest_dist=", 10)) n.destDist = line + 10;
+        else if (!strncmp(line, "dest_unit=", 10)) n.destUnit = atoi(line + 10);
     }
     fclose(f);
     return true;
@@ -1257,6 +1262,50 @@ bool aaRunning() {
 }
 std::string unitText(int u) {
     switch (u) { case 1: return "m"; case 2: case 3: return "km"; case 4: case 5: return "mi"; case 6: return "ft"; case 7: return "yd"; default: return ""; }
+}
+// Read HUD top-line display mode from /var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-top-mode:
+// 0 = Street name (default), 1 = ETA (min + arrival clock), 2 = ETA + remaining distance, 3 = Off
+int readHudTopMode() {
+    if (access(kHudStreetOff, F_OK) == 0) return 3;
+    FILE* f = fopen(kHudTopModeFile, "r");
+    if (!f) return 0;
+    char buf[32] = {0};
+    if (!fgets(buf, sizeof(buf), f)) buf[0] = 0;
+    fclose(f);
+    if (!strncmp(buf, "eta-dist", 8)) return 2;
+    if (!strncmp(buf, "eta", 3)) return 1;
+    if (!strncmp(buf, "off", 3)) return 3;
+    return 0;
+}
+std::string formatEtaMin(long long sec) {
+    if (sec < 0) return "";
+    if (sec < 60) return "<1 min";
+    const long long mins = (sec + 30) / 60;
+    char b[24];
+    if (mins >= 60) snprintf(b, sizeof(b), "%lldh %lldm", mins / 60, mins % 60);
+    else snprintf(b, sizeof(b), "%lld min", mins);
+    return b;
+}
+std::string formatHudTopLine(const Nav& n, int mode) {
+    if (mode == 3) return "";
+    if (mode == 1 || mode == 2) {
+        const std::string minStr = formatEtaMin(n.etaSec);
+        if (mode == 1) {
+            if (!minStr.empty() && !n.etaText.empty()) return minStr + "  " + n.etaText;
+            if (!minStr.empty()) return minStr;
+            if (!n.etaText.empty()) return n.etaText;
+        } else {
+            std::string dd = n.destDist;
+            for (size_t i = 0; i < dd.size(); ++i) if (dd[i] == ',') dd[i] = '.';
+            const std::string du = unitText(n.destUnit);
+            const std::string distStr = (!dd.empty() && !du.empty()) ? (dd + " " + du) : dd;
+            if (!minStr.empty() && !distStr.empty()) return minStr + "  " + distStr;
+            if (!minStr.empty()) return minStr;
+            if (!distStr.empty()) return distStr;
+            if (!n.etaText.empty()) return n.etaText;
+        }
+    }
+    return "";
 }
 struct SpeedInfo { int limit, alert; bool overspeed; };
 SpeedInfo readSpeedInfo() {
@@ -2254,12 +2303,22 @@ int main(int argc, char** argv) {
                     hudSubVisible(false);
                     barShown = false; lastBar = -1;
                 }
-                const bool streetEnabled = access(kHudStreetOff, F_OK) != 0;
-                std::string roadRaw = (wantNav && streetEnabled) ? preferStreetName(n.road) : "";
-                std::string sh = wantNav ? roadShield(roadRaw) : "";
-                if (!sh.empty()) {
-                    std::string stripped = withoutShield(roadRaw, sh);
-                    if (!stripped.empty()) roadRaw = stripped;
+                const int topMode = readHudTopMode();
+                std::string roadRaw;
+                if (wantNav) {
+                    if (topMode == 3) {
+                        roadRaw.clear();
+                    } else if (topMode == 1 || topMode == 2) {
+                        roadRaw = formatHudTopLine(n, topMode);
+                        if (roadRaw.empty()) roadRaw = preferStreetName(n.road);
+                    } else {
+                        roadRaw = preferStreetName(n.road);
+                        std::string sh = roadShield(roadRaw);
+                        if (!sh.empty()) {
+                            std::string stripped = withoutShield(roadRaw, sh);
+                            if (!stripped.empty()) roadRaw = stripped;
+                        }
+                    }
                 }
                 std::vector<unsigned> streetCps = fitHudStreet(ctext::codePoints(roadRaw), 22);
                 std::string streetKey = ctext::coded(streetCps);

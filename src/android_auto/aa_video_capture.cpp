@@ -74,12 +74,14 @@ struct NavInfo {
     int type;           // maneuver type of the next step
     int unit;           // display unit of dist_text (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
     int type2;          // maneuver type of the step after (-1 = none)
+    int dest_unit;      // display unit of dest_dist (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
     long long dist_m;   // distance to the next maneuver in metres (-1 = unknown)
+    long long eta_sec;  // remaining seconds to destination (-1 = unknown)
     long long exit_angle;
     bool has_angle;
-    std::string road, dist_text, road2, lanes; // lanes: "4h,1o,1o" (see nav_status)
+    std::string road, dist_text, road2, lanes, eta_text, dest_dist; // lanes: "4h,1o,1o" (see nav_status)
     unsigned seq;       // incremented on every write
-    NavInfo() : status(0), type(0), unit(0), type2(-1), dist_m(-1), exit_angle(0), has_angle(false), seq(0) {}
+    NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), has_angle(false), seq(0) {}
 };
 NavInfo g_nav;
 
@@ -238,14 +240,16 @@ std::string step_road_with_cue(const uint8_t* st, size_t sn)
 
 void nav_write()
 {
-    char buf[512];
+    char buf[768];
     ++g_nav.seq;
     int n = snprintf(buf, sizeof(buf),
                      "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
-                     "type2=%d\nroad2=%s\nlanes=%s\n",
+                     "type2=%d\nroad2=%s\nlanes=%s\neta_text=%s\neta_sec=%lld\ndest_dist=%s\ndest_unit=%d\n",
                      g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.dist_m,
                      g_nav.dist_text.c_str(), g_nav.unit, g_nav.road.substr(0, 120).c_str(), g_nav.type2,
-                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str());
+                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str(),
+                     g_nav.eta_text.substr(0, 32).c_str(), g_nav.eta_sec,
+                     g_nav.dest_dist.substr(0, 16).c_str(), g_nav.dest_unit);
     if (n <= 0)
         return;
     int fd = open("/fs/ram3/nbt-aa-native/nav.state.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -264,8 +268,15 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
     const uint8_t* d;
     size_t n;
     if (id == kNavStatus) {
-        if (pb_int(b, len, 1, &x))
+        if (pb_int(b, len, 1, &x)) {
             g_nav.status = (int)x;
+            if (g_nav.status == 2) {
+                g_nav.eta_text.clear();
+                g_nav.dest_dist.clear();
+                g_nav.eta_sec = -1;
+                g_nav.dest_unit = 0;
+            }
+        }
     } else if (id == kNavState) {
         // first step = the next maneuver
         const uint8_t* st;
@@ -334,6 +345,21 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
             g_nav.dist_text = pb_str(d, n, 2);
             if (pb_int(d, n, 3, &x))
                 g_nav.unit = (int)x;
+        }
+        // destination_distances[0]: {1 distance {1 meters, 2 display_value, 3 display_units}, 2 estimated_time_at_arrival, 3 time_to_arrival_seconds}
+        const uint8_t* dd;
+        size_t ddn;
+        if (pb_sub(b, len, 2, &dd, &ddn)) {
+            if (pb_sub(dd, ddn, 1, &d, &n)) {
+                g_nav.dest_dist = pb_str(d, n, 2);
+                if (pb_int(d, n, 3, &x))
+                    g_nav.dest_unit = (int)x;
+            }
+            std::string eta = pb_str(dd, ddn, 2);
+            if (!eta.empty())
+                g_nav.eta_text = eta;
+            if (pb_int(dd, ddn, 3, &x))
+                g_nav.eta_sec = x;
         }
     } else if (id == kNextTurnEvent) {
         // old event numbers -> maneuver type for a left / right turn: {event, type if left, type if right}

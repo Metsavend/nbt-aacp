@@ -265,13 +265,13 @@ const unsigned kFavFirstButton=845;   // greyed out while "Always maintain telep
 enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
-            kFlagResumeBackOff, kFlagPromptsMute, kFlagCarGps, kFlagHudLanesOff, kFlagHudSpeedOff, kFlagHudStreetOff, kFlags };
+            kFlagResumeBackOff, kFlagPromptsMute, kFlagCarGps, kFlagHudLanesOff, kFlagHudSpeedOff, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
-                                     "prompts-mute","car-gps-on","hud-lanes-off","hud-speed-off","hud-street-off"};
+                                     "prompts-mute","car-gps-on","hud-lanes-off","hud-speed-off"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -307,8 +307,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
                     {1115,1116,kFlagPromptsMute,true},{2010,2011,kFlagCarGps,true},
-                    {2013,2014,kFlagHudLanesOff,false},{2016,2017,kFlagHudSpeedOff,false},
-                    {2023,2024,kFlagHudStreetOff,false}};
+                    {2013,2014,kFlagHudLanesOff,false},{2016,2017,kFlagHudSpeedOff,false}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
@@ -1020,6 +1019,7 @@ public:
     void start() { if(!active&&app){active=true;app->post(this,0);} }
     void run();
 };
+void syncHudTopLabel();
 struct BoxSlot { Entry* e; int i; };
 struct ChoiceSlot { Entry* e; int c, i; };
 class Entry : public bmw::Runnable {
@@ -1425,7 +1425,10 @@ public:
         pkgPath(kGain.file,path,sizeof(path));unlink(path);
         unlink(kGainLive);
         pkgPath("cluster-layout",path,sizeof(path));unlink(path);
+        pkgPath("hud-top-mode",path,sizeof(path));unlink(path);
+        pkgPath("hud-street-off",path,sizeof(path));unlink(path);
         syncClusterLabel();
+        syncHudTopLabel();
         const Choice dpi=dpiChoice();
         const int dpiBefore=choiceGet(dpi);
         pkgPath(kDpi.file,path,sizeof(path));unlink(path);
@@ -2393,6 +2396,48 @@ bool hudDemoAction(void*, const bmw::Parcel&) {
         g_hudDemoPoll.start();
         plog("hud demo started (30 s)", g_clusterIdx);
     }
+    return true;
+}
+
+// --- HUD top line selector (Advanced -> HUD top line: Street name / ETA / ETA + distance / Off) ---
+const unsigned kHudTopAction = 2023, kHudTopModel = 2024;
+const char* const kHudTopFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-top-mode";
+const char* const kHudTopVals[4] = { "street", "eta", "eta-dist", "off" };
+const char* const kHudTopLabels[4] = {
+    "HUD top line: Street name",
+    "HUD top line: ETA (min + time)",
+    "HUD top line: ETA + distance",
+    "HUD top line: Off"
+};
+int g_hudTopIdx = 0;
+
+void syncHudTopLabel() {
+    g_hudTopIdx = 0;
+    FILE* f = fopen(kHudTopFile, "r");
+    if (f) {
+        char buf[32] = {0};
+        if (fgets(buf, sizeof(buf), f)) {
+            for (int i = 0; i < 4; ++i)
+                if (!strncmp(buf, kHudTopVals[i], strlen(kHudTopVals[i]))) { g_hudTopIdx = i; break; }
+        }
+        fclose(f);
+    }
+    if (g_clusterApp)
+        g_clusterApp->updateModel(kHudTopModel, kHudTopLabels[g_hudTopIdx]);
+}
+
+bool hudTopAction(void*, const bmw::Parcel&) {
+    g_hudTopIdx = (g_hudTopIdx + 1) % 4;
+    if (g_hudTopIdx == 0) {
+        unlink(kHudTopFile);
+    } else {
+        FILE* f = fopen(kHudTopFile, "w");
+        if (f) { fprintf(f, "%s\n", kHudTopVals[g_hudTopIdx]); fclose(f); }
+    }
+    unlink("/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-street-off");
+    if (g_clusterApp)
+        g_clusterApp->updateModel(kHudTopModel, kHudTopLabels[g_hudTopIdx]);
+    plog("hud top line mode changed", g_hudTopIdx);
     return true;
 }
 
@@ -3759,10 +3804,13 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     g_clusterApp=app;
     g_hudDemoRunning=false;
     syncClusterLabel();
+    syncHudTopLabel();
     bmw::ActionDelegate onCluster={&g_sysHandlerObject,&clusterAction};
     app->addHandler(kClusterAction,onCluster);
     bmw::ActionDelegate onHudDemo={&g_sysHandlerObject,&hudDemoAction};
     app->addHandler(kHudDemoAction,onHudDemo);
+    bmw::ActionDelegate onHudTop={&g_sysHandlerObject,&hudTopAction};
+    app->addHandler(kHudTopAction,onHudTop);
     g_scanApp=app;
     g_scanRunning=false;
     g_scanView.init(app,kScanFirstAction,kScanFirstModel,kScanFirstComp,&startHudScan);
