@@ -144,6 +144,7 @@
       <raAction id="2016"/>
       <raAction id="2020"/>
       <raAction id="2023"/>
+      <raAction id="2026"/>
       <!-- Fault codes (page 60): 30 scrollable rows -->
       <raAction id="2100"/><raAction id="2101"/><raAction id="2102"/><raAction id="2103"/><raAction id="2104"/>
       <raAction id="2105"/><raAction id="2106"/><raAction id="2107"/><raAction id="2108"/><raAction id="2109"/>
@@ -286,6 +287,8 @@
       <raBoolModel id="2017"/>
       <raDataModel id="2024"/>
       <raDataModel id="2021"/>
+      <raBoolModel id="2027"/>
+      <raDataModel id="2029"/>
       <!-- Fault codes (page 60): 30 scrollable row models -->
       <raDataModel id="2200"/><raDataModel id="2201"/><raDataModel id="2202"/><raDataModel id="2203"/><raDataModel id="2204"/>
       <raDataModel id="2205"/><raDataModel id="2206"/><raDataModel id="2207"/><raDataModel id="2208"/><raDataModel id="2209"/>
@@ -406,6 +409,9 @@
           <checkbox id="2015" action="2013" model="2014" text="Show lane guidance on HUD"/>
           <checkbox id="2018" action="2016" model="2017" text="Show Waze/Maps speed limit on HUD"/>
           <button id="2025" action="2023" model="2024" text="HUD top line: Street name"/>
+          <!-- Wireless Android Auto toggle (flag wifi-aa, live) + live Wi-Fi SSID & password from nbt_wifi -->
+          <checkbox id="2028" action="2026" model="2027" text="Wireless Android Auto (instead of CarPlay)"/>
+          <label id="2030" model="2029" text="Wi-Fi: (not active)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <!-- a gauge (user 2026-12-08): Android Auto's DPI, 100 .. 200 in 10 DPI steps, 150 (the default) at the centre;
                its text by the value (plugin); right above Reset and Reboot (user 2026-12-08) -->
           <gauge action="1105" id="1104" model="1107" textModel="1106"/>
