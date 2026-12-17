@@ -333,10 +333,21 @@ LWIP = ["core/init.c", "core/def.c", "core/inet_chksum.c", "core/ip.c", "core/me
         "core/pbuf.c", "core/sys.c", "core/tcp.c", "core/tcp_in.c", "core/tcp_out.c", "core/timeouts.c", "core/udp.c",
         "core/ipv6/ethip6.c", "core/ipv6/icmp6.c", "core/ipv6/inet6.c", "core/ipv6/ip6.c", "core/ipv6/ip6_addr.c",
         "core/ipv6/ip6_frag.c", "core/ipv6/mld6.c", "core/ipv6/nd6.c", "api/api_lib.c", "api/api_msg.c", "api/err.c",
-        "api/netbuf.c", "api/sockets.c", "api/tcpip.c", "netif/ethernet.c"]
+        "api/netbuf.c", "api/sockets.c", "api/tcpip.c", "netif/ethernet.c",
+        # IPv4 (2026-12-14, local wireless mode: 192.168.105.1 on the USB Wi-Fi stick's network)
+        "core/ipv4/etharp.c", "core/ipv4/icmp.c", "core/ipv4/ip4.c", "core/ipv4/ip4_addr.c", "core/ipv4/ip4_frag.c"]
 CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2", "cp_ncm", "cp_net_lwip", "cp_bplist",
            "cp_crypto", "cp_airplay", "cp_screen", "cp_audio", "cp_codec", "cp_mic", "cp_input", "cp_tel",
-           "cp_callplan", "lwip_port/sys_arch"]
+           "cp_callplan", "lwip_port/sys_arch", "cp_location", "cp_dr", "cp_loc_feed",
+           # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md)
+           "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "../wifi/wifi_link"]
+# nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD,
+# rtw88/ Linux's driver of the RTL8812BU with our glue (rtw88_glue.c)
+WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf"]
+# rtw88 and its glue as the kernel compiles them (its Makefile's KBUILD_CFLAGS: char unsigned, no strict aliasing, no
+# strict overflow, null pointer checks kept)
+RTW88_CFLAGS = ["-O2", "-Wc,-std=gnu99", "-Wc,-funsigned-char", "-Wc,-fno-strict-aliasing", "-Wc,-fno-strict-overflow",
+                "-Wc,-fno-delete-null-pointer-checks", "-Irtw88", "-Irtw88/stub"]
 
 
 def carplay(b, tlsinc, tlslibs):
@@ -377,8 +388,30 @@ def carplay(b, tlsinc, tlslibs):
     ok = all(b.run_all(jobs))
     # relative object names: one command line for a few hundred objects stays short
     link = sorted("carplay-obj/" + p.name for p in objects.glob("*.o"))
-    if not (ok and b.run(b.cc(*link, *tlslibs, "-lusbdi", "-lm", "-o", (b.out / "nbt_carplay").as_posix()), w)):
+    # -lsocket: the AF_UNIX socket to nbt_wifi (cp_wifi.c)
+    if not (ok and b.run(b.cc(*link, *tlslibs, "-lusbdi", "-lsocket", "-lm", "-o", (b.out / "nbt_carplay").as_posix()),
+                         w)):
         b.say("SKIPPED: nbt_carplay did not compile (see build.log)")
+
+
+def wifi(b, tlsinc, tlslibs):
+    """nbt_wifi: our code with all warnings; the FreeBSD port (rtwn/rtwn_r21au.c) with -Wall (it keeps FreeBSD's
+    signed / unsigned comparisons as they are); Linux's rtw88 unchanged, without warnings (wifi_deps.py)."""
+    w = b.work
+    objects = w / "wifi-obj"
+    objects.mkdir(exist_ok=True)
+    src = w / "src" / "wifi"
+    jobs = [(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I.", *tlsinc, "-c", c + ".c",
+                  "-o", (objects / (c + ".o")).as_posix()), src) for c in WIFI]
+    jobs.append((b.cc("-O2", "-Wall", "-Wc,-std=gnu99", "-I.", "-c", "rtwn/rtwn_r21au.c",
+                      "-o", (objects / "rtwn_r21au.o").as_posix()), src))
+    jobs += [(b.cc(*RTW88_CFLAGS, *(["-Wall", "-Wextra"] if c.name == "rtw88_glue.c" else ["-w"]), "-c",
+                   "rtw88/" + c.name, "-o", (objects / ("rtw88-" + c.stem + ".o")).as_posix()), src)
+             for c in sorted((src / "rtw88").glob("*.c")) if not c.name.startswith("test_")]
+    ok = all(b.run_all(jobs))
+    link = sorted("wifi-obj/" + p.name for p in objects.glob("*.o"))
+    if not (ok and b.run(b.cc(*link, tlslibs[-1], "-lusbdi", "-lsocket", "-o", (b.out / "nbt_wifi").as_posix()), w)):
+        b.say("SKIPPED: nbt_wifi did not compile (see build.log)")
 
 
 def build(work, out, hmi_libs, log_path, jobs=None):
@@ -418,11 +451,36 @@ def compile_all(b, work, out, hmi_libs):
     b.must([b.ar, "rcs", "libnbt_aa_core.a", *core_objects], w)
 
     b.section("oneplus_native (USB/AOA + TLS + Android Auto session)")
-    b.must(b.cc("-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", "-c", "oneplus_aoa.c",
+    aa_wifi_objs = []
+    aa_wifi_defs = []
+    if (w / "lwip" / "src").is_dir():
+        lw_obj = w / "aa-lwip-obj"
+        lw_obj.mkdir(exist_ok=True)
+        lw_inc = ["-I" + p.as_posix() for p in (w / "src/carplay", w / "src/carplay/lwip_port", w / "lwip/src/include")]
+        lw_jobs = [(b.cc("-O2", "-w", "-Wc,-std=gnu99", *lw_inc, "-c", (w / "lwip/src" / name).as_posix(),
+                         "-o", (lw_obj / (Path(name).stem + ".o")).as_posix()), w) for name in LWIP]
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
+                             (w / "src/carplay/lwip_port/sys_arch.c").as_posix(),
+                             "-o", (lw_obj / "sys_arch.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I" + (w / "src/wifi").as_posix(), "-c",
+                             (w / "src/wifi/wifi_link.c").as_posix(),
+                             "-o", (lw_obj / "wifi_link.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-I" + a.as_posix(), "-c",
+                             (a / "aa_wifi.c").as_posix(),
+                             "-o", (lw_obj / "aa_wifi.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
+                             (a / "aa_wifi_tcp.c").as_posix(),
+                             "-o", (lw_obj / "aa_wifi_tcp.o").as_posix()), w))
+        b.must_all(lw_jobs, quiet=True)
+        b.must([b.ar, "rcs", (w / "libaa_lwip.a").as_posix(),
+                *[p.as_posix() for p in sorted(lw_obj.glob("*.o"))]], w, quiet=True)
+        aa_wifi_objs = [(w / "libaa_lwip.a").as_posix()]
+        aa_wifi_defs = ["-DNBT_AA_WIFI"]
+    b.must(b.cc("-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", *aa_wifi_defs, "-c", "oneplus_aoa.c",
                 "-o", (w / "oneplus_aoa.o").as_posix()), a)
     b.must(b.cxx(*aainc, "aa_video_capture.cpp", "aa_media_out.cpp", "aa_mic.cpp", "tls_usb_probe.cpp",
                  (w / "oneplus_aoa.o").as_posix(), (w / "core/aa_cryptor.o").as_posix(),
-                 (w / "libnbt_aa_core.a").as_posix(), *tlslibs, "-lsocket", "-lm", "-lusbdi",
+                 (w / "libnbt_aa_core.a").as_posix(), *aa_wifi_objs, *tlslibs, "-lsocket", "-lm", "-lusbdi",
                  "-o", o("oneplus_native")), a)
 
     b.section("native_service, decode_runner, fifo_http, accessory_window")
@@ -483,6 +541,14 @@ def compile_all(b, work, out, hmi_libs):
     if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *tlsinc, "nbt_carplay_probe.c", *tlslibs,
                       "-lusbdi", "-o", o("nbt_carplay_probe")), w / "src/carplay"):
         b.say("SKIPPED: nbt_carplay_probe did not compile (see above)")
+
+    b.section("nbt_wifi (the access point on a USB Wi-Fi stick; docs/WIRELESS-LOCAL-WIFI.md)")
+    wifi(b, tlsinc, tlslibs)
+
+    b.section("nbt_iapgate (keeps iDrive's iPod handler off /dev/IAP1 in local wireless mode)")
+    if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "nbt_iapgate.c", "-o", o("nbt_iapgate")),
+                 w / "src/carplay"):
+        b.say("SKIPPED: nbt_iapgate did not compile (see above)")
 
     b.section("nbt_carplay (CarPlay: lwIP, Monocypher, Mbed TLS, libopus, FAAD2; docs/CARPLAY.md)")
     if not all((w / d).is_dir() for d in ("lwip/src", "monocypher/src", "opus/celt", "faad2/libfaad")):

@@ -1,7 +1,8 @@
 // Host test of cluster_text.hpp: the street for the 6WB cluster's top line.
 //   - every street Latin-1 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
 //     2026-12-10, copied below);
-//   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????".
+//   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????";
+//   - with nav-street-name, the street name a road with its cue offers over its road number (preferStreet).
 //   g++ -std=gnu++0x -Wall -Wextra -I. test_cluster_text_host.cpp -o /tmp/tc && /tmp/tc
 #include "cluster_text.hpp"
 #include <stdio.h>
@@ -121,8 +122,32 @@ int main() {
     check("cut-off CJK at the end", ctext::street("\xe4\xb8\xad\xe5\xb1"), bytes("00 4e 2d 00 00"));
     check("stray continuation byte", ctext::street("A\x80" "B"), bytes("01 41 42 00"));
     check("emoji", ctext::street("Caf\xc3\xa9 \xf0\x9f\x98\x80"), bytes("01 43 61 66 e9 20 3f 00"));
+    // the colour HUD's street line, 22 columns (Rainer's F11, discussion 56): cut on a word, "Richtung " dropped first
+    check("22 columns: cut on a word", ctext::coded(ctext::fitStreet(ctext::codePoints("Zum G\xc3\xbcterbahnhof der Deutschen Bahn AG"), 22)),
+          bytes("01 5a 75 6d 20 47 fc 74 65 72 62 61 68 6e 68 6f 66 20 64 65 72 00"));
+    check("22 columns: Richtung dropped", ctext::coded(ctext::fitStreet(ctext::codePoints("Richtung Frankfurt am Main Flughafen"), 22)),
+          bytes("01 46 72 61 6e 6b 66 75 72 74 20 61 6d 20 4d 61 69 6e 00"));
+    check("22 columns: 22 stay", ctext::coded(ctext::fitStreet(ctext::codePoints("Konstitucijos pr. 7A-1"), 22)),
+          bytes("01 4b 6f 6e 73 74 69 74 75 63 69 6a 6f 73 20 70 72 2e 20 37 41 2d 31 00"));
+    // nav-street-name (Rainer Tok's, discussion 56): the first part that is more than a road number, as Android Auto's
+    // road with its cue appended reads ("road / cue", aa_video_capture.cpp); road numbers alone stay as they were
+    const char* const prefer[][2] = {
+        { "Road 45 / P\xc3\xa4rnu mnt", "P\xc3\xa4rnu mnt" }, { "E263 / Tartu mnt", "Tartu mnt" },
+        { "45 - P\xc3\xa4rnu mnt (E67)", "P\xc3\xa4rnu mnt" }, { "Tee 15; DN1", "Tee 15" }, { "B 40-2 / Route 2a", "B 40-2" },
+        { "Road 45", "Road 45" }, { "A 66 Frankfurt", "A 66 Frankfurt" }, { "Hauptstr.", "Hauptstr." }, { "", "" } };
+    for (size_t i = 0; i < sizeof(prefer) / sizeof(prefer[0]); ++i)
+        check(prefer[i][0], ctext::preferStreet(prefer[i][0]), prefer[i][1]);
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
                     (ctext::wide(ctext::street("Hauptstr.")) ? "1" : "0"), "10");
+
+    // the 6WA HUD's top line holds 21 (car 2026-12-13, #53): same cutting, wider
+    const std::string mlk = "Martin Luther King Jr Blvd";   // 26
+    check("26 characters, 15 columns", ctext::street(mlk), std::string("\x01") + "Martin Luther" + std::string(1, '\0'));
+    check("26 characters, 21 columns", ctext::street(mlk, 21), std::string("\x01") + "Martin Luther King Jr" + std::string(1, '\0'));
+    check("19 characters fit 21", ctext::street("Pennsylvania Avenue", 21),
+          std::string("\x01") + "Pennsylvania Avenue" + std::string(1, '\0'));
+    check("one long word, 21 columns: hard cut at 20", ctext::street("Abcdefghijklmnopqrstuvwxyz", 21),
+          std::string("\x01") + "Abcdefghijklmnopqrst" + std::string(1, '\0'));
 
     printf("%d of %d checks failed\n", g_fail, g_n);
     return g_fail != 0;

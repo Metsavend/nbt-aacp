@@ -96,6 +96,9 @@ nbt_knob first changes the phone and none was seen. At every start that selectio
 1 min, "Maintain Bluetooth" after 20 s) unless a CarPlay session comes or a phone is the car's telephone by then; after
 every give-back the phone is connected (BTDConnectAs) if no phone is the car's telephone 5 s later. A CarPlay session
 drops it again as before. The device list is only logged now.
+A selection from iDrive that is the one nbt_knob holds during CarPlay is not kept (car 2026-12-16: a 00 sent by iDrive
+during CarPlay was, and the iPhone was never connected again); a real "nothing ticked" is written `00 own`, and a plain
+`00` from an older version counts as 03 (`src/android_auto/knob/bt_user.hpp`).
 
 ### CarPlay calls in the car's call audio
 
@@ -167,8 +170,9 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
   instead of `01`, so the car builds no Bluetooth call for it; afterwards the phone's own selection comes back as above
   (`[BT] ... Audio off, telephone off (selection 00 ...)` in knob.log). Car 2026-12-03: the iPhone stayed connected
   with `00` alone, so it is also disconnected the way iDrive's device menu does it (`BTDDisconnectAs 03`, 54/00 fkt
-  C12, read from HmiMain3D) and connected again after the session (`BTDConnectAs`, C11, with its telephone / audio
-  bits): [CAR_INPUTS.md](CAR_INPUTS.md#bt-sel-00-reconnect). Car 2026-12-03 again: still connected. Also, `/info`
+  C12, read from HmiMain3D) and connected again after the session (`BTDConnectAs`, C11: profile 3 for its audio, as
+  iDrive's own reconnect sends, then its telephone, 1 or 2 for telephone 2; one value, not the selection's bits, car 2026-12-15):
+  [CAR_INPUTS.md](CAR_INPUTS.md#bt-sel-00-reconnect). Car 2026-12-03 again: still connected. Also, `/info`
   lists the car's own Bluetooth address in `bluetoothIDs` (after the bridge board's / ours; nbt_knob reads it from 204C,
   54/00 fkt 201 BD_Address, into `/fs/ram3/nbt-bt-own-addr`), so the iPhone takes the car's Bluetooth for this CarPlay
   car, as with built-in CarPlay; the package file `carplay.no-car-btid` leaves it out
@@ -265,6 +269,100 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
   file `cp-tel.off` (boot.sh sets it): Maintain Bluetooth off then behaves as on, only without the shim (it was not
   linked at boot). Not car-tested.
 
+## The car's GPS
+
+Features > "Use the car's GPS in CarPlay / Android Auto" (`car-gps-on`, off by default, after a reboot; one switch for
+both). On, the iPhone is offered the car's position over iAP2 LocationInformation; whether and what it takes is the
+iPhone's decision. Off, nbt_carplay sends the same bytes as before the feature (host-tested on every kind of link), and
+there is no new file, log line or subscription.
+
+**Car 2026-12-15** (manual gearbox, iPhone): the car gives the position, speed, wheel counters, direction and yaw rate; the
+iPhone accepted the identification with all four kinds and asked for all of them (components 1, 2, 4, 5). Driving, the GPS
+gives one line a second, parked none at all (4 minutes seen). **iOS uses the position:** with the test offset below (300 m,
+only while standing) the map jumped away whenever the car stood and was back on the road when it drove. The heading is 1 to
+2 degrees off on average against the way driven, reverse is recognized, dead reckoning learned in one drive and is 6 m off
+after 500 m. CarPlay works with it over the cable and wirelessly. Not tested yet: a real tunnel.
+
+**Where it comes from** (nothing new is asked of the car's GPS: no DSI client, no tap on `/dev/nav/gps`)
+
+| File in `/fs/ram3` | Written by | Content |
+| --- | --- | --- |
+| `nbt-aa-gps` | the plugin, at each change of the car's GPS | the line Android Auto uses: latitude, longitude x 1e7, speed mm/s (-1 unknown), heading x 1e6, has heading, altitude cm, has altitude |
+| `nbt-aa-vehicle` | the plugin, at each change (`src/idrive/vehicle_feed.hpp`) | one record a line, times are CLOCK_MONOTONIC ms: `p <ms>` the GPS line was written, `g <ms> <P/R/N/D/?>` the gear (`driving.gear`), `s <ms> <mm/s>` the last 16 changes of `driving.speedActual`. A file of its own, so Android Auto's line stays as it is |
+| `nbt-aa-motion` | nbt_knob, 5 times a second while nbt_carplay runs (`src/android_auto/knob/motion_feed.hpp`) | the last 1.5 s heard on the MOST bus (and the last direction), at most 25 a second of each: `f` / `r <ms> <left> <right>` wheel counters front / rear, `d <ms> <1 forward, 2 reverse>`, `y <ms> <millidegrees/s>` the yaw rate |
+| `nbt-aa-location-status` | nbt_carplay, every 10 s | what was found and what is sent, never a position; also in nbt_carplay's log once a minute |
+
+The MOST messages are FBlock 05/00 Status CA1, CA2, 626, 22C and 624, from 3002 (the test car: the wheels and the yaw
+rate 10 times a second each, 626 only when it changes, no 22C). The wheel counters are two
+big endian u16 (left, right), the yaw rate is (raw - 32768) x 5 millidegrees a second. nbt_knob only listens (nothing is
+sent) and logs after 30 s which of them this car has
+(`[Motion] MOST 05/00: ...`). The plugin logs after 30 s which of the CDS properties answered. No CDS property with a
+yaw rate is known.
+
+**Identification:** LocationInformation (`fffb`) in the sent list, Start / Stop (`fffa`, `fffc`) in the taken list, and the
+group 22 with GGA (17), RMC (18), the speed (20) and the yaw rate (21) only when the car gives them at that moment
+(a yaw rate only together with the speed). An iPhone that rejects it gets the identification again without speed and yaw,
+then without the position, only then without the cluster's lists as before. When it says what it refuses and the position is not
+among it, the cluster's lists go first and the position stays.
+
+**One link per session** names it: iOS binds an accessory's location to the first iAP2 link that offers it and does not
+move it when that link closes. Offered over Bluetooth and again over Wi-Fi, the iPhone refused every position on Wi-Fi
+(DiPlay PR #157, from an iPhone's `accessoryd` log; fixed there by leaving it out of the Bluetooth identification, then
+accepted on iOS 27.0.1). So it is offered on the link that stays:
+
+| Mode | Link |
+| --- | --- |
+| cable | the only one (`iap2`) |
+| local wireless (USB Wi-Fi stick) | the AirPlay tunnel (`iap2-tunnel`); the Bluetooth identification is as without the feature. No tunnel in a session: no position in it |
+| bridge board | Bluetooth (`iap2-bt`), where the iPhone kept iAP2 in every session so far; a tunnel, should one come, does not offer it |
+
+**Sentences**, one `fffb` each, on the link the iPhone asked on (`fffa`) and on no other, once a second until `fffc`:
+
+| State | When | What goes out |
+| --- | --- | --- |
+| valid | a GPS line at most 5 s old | `$GPGGA` quality 1, `$GPRMC` A |
+| valid, hardly moved | no new line, but by its speed the car drove at most 15 m since the last one, for up to 5 min; standing, as long as the wheel counters do not move either | the same position: a car's GPS that reports changes only may be silent at a red light |
+| dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, marked so (GGA quality 6, RMC mode E), see below |
+| lost | older | the last valid position with quality 0 / V |
+
+`$PASCD` (the speed, component 4) and `$PAGCD` (the yaw rate, component 5) go out whenever asked for and known, also
+without a fix. The speed comes from the car when it changes: without a change it counts as the same for 10 s while
+driving and without limit at 0. A gear not known is sent as R while the wheels turn backwards (626), else as D:
+a manual gearbox says 15 in every gear (car 2026-12-15). **Heading:** iDrive 4 counts it 0..255 for a whole turn, counter-clockwise (BimmerGestalt, `CarLocationProvider.kt`). The
+plugin's line takes the number as degrees (Android Auto's behaviour, left as it is), up to 105 degrees wrong; nbt_carplay
+takes the number back out and scales it. It checks that against the way driven (straight pieces of 25 m, forwards) and
+changes to degrees or clockwise when those fit clearly better, or to the way driven when nothing fits; the status file's
+`heading:` line says which, and how far off it is. A heading or speed that is not known is left empty in the
+RMC. Satellites, HDOP and the age are not in the car's data
+(08, 1.0). The time is the head unit's clock; the log says so when that is not set.
+
+**Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
+steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the GPS course) and its zero (while standing).
+It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
+`updates=`. That file is written when it was learned and when it changed (more than 2 % from what is kept, after 20 new
+stretches more than 1 %), never for a date alone; every drive measures it again, and the last confirmation is only in
+`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Advanced >
+Dead reckoning; "Reset dead reckoning learning" there makes it forget everything (`/fs/ram3/nbt-aa-dr-reset`). Positions from it are sent only while the GPS is stale **and** both inputs are there
+**and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
+constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,
+then compared with the GPS (`dr accuracy:` in the status, the median of the last 16 with the same calibration; the GPS's own few metres are in it;
+nothing of it goes to the iPhone). When the GPS was really gone, the log and the status say how far off the estimate was
+when it came back. A simulated good car: about 4 m after 500 m, 13 m after a tunnel of 1.2 km with a bend.
+
+**On the car:** `cat /fs/ram3/nbt-aa-location-status`; in nbt_carplay's log `location:` lines (offered, asked with which
+components, the first sentence of each kind, stale and valid again), in nbt_knob's `[Motion]`. `NBT_LOCATION_TRACE=1` in
+the service's environment writes every sentence to `/fs/ram3/nbt-aa-location-sent.log`: it holds positions, so it is for
+debugging only and not for posting.
+
+**Does the iPhone use it?** Parked, with CarPlay connected and Apple Maps open: `echo 300 >
+/fs/ram3/nbt-aa-location-offset`. From then on the iPhone gets a position 300 m north of the car; a map that moves there
+is using ours, for every app, as iOS takes one position for all. `rm /fs/ram3/nbt-aa-location-offset` ends it, a reboot
+too. **Dead reckoning without a tunnel:** `echo > /fs/ram3/nbt-aa-location-nogps` while driving: the car's GPS is ignored, so
+after 5 s the iPhone gets the estimated positions only. `rm` ends it (so does a reboot, and it ends by itself after 5
+minutes); then the log and iDrive's page say how far off it was. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
+`flip`) leaves the yaw rate out (or turns it round), to see what it does to the map. The offset only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
+`TEST`. Not with Waze reports: they would be 300 m off.
+
 ## The car's authentication chip
 
 `dev-i2c` (`/opt/sys/etc/i2c-conf_x86.cfg`) has it on I2C bus 0 as slave `acp`, address 0x20, node
@@ -272,7 +370,9 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
 firmware 1, protocol 2.0 (RSA-1024 with SHA-1). Its certificate (908 bytes, PKCS#7) was issued by "Apple iPod
 Accessories Certification Authority" and expired in 2021. The iPhone accepts both the old chip and the expired
 certificate for CarPlay. A signature takes about 1.5 s. The chip answers when its register number is written first
-and the read follows after a pause.
+and the read follows after a pause. nbt_carplay reads the version at its start and the certificate only at the
+iPhone's first request (aa00): at the start BMW's iPod driver may be reading the chip too, and the two mixed up the
+certificate once (JayJay #165, 2026-12-15: aa04; host test `test_acp_host.c`).
 
 ## Parts of nbt_carplay
 
@@ -284,6 +384,8 @@ the keys come from nbt_knob's `input.fifo`, as for Android Auto. One run = one i
 | `cp_usb.c` | The CarPlay configuration (vendor request 0x52 if needed), the multiplexor's pipes, the NCM function's data interface (alternate 1) and its MAC address. If the USB stack does not report the new interfaces within 3 s, it connects again. An iPhone plugged in at boot is taken by the car's iPod handlers (`io-fs-media` / `io-audio -dipod`, started by `vdev-medialaunch`); when an interface is held ("Resource busy"), the handlers of the device that said so are ended. An iPhone that keeps re-connecting is waited for (2 s without a change) and its removed instances are skipped, so a gone device number no longer counts as held (reported in PR #5, bench NBT_L15184A; not car-tested); the same wait after the vendor request when it came back more than once (JayJay3071/nbt-android-auto #82, a bench, and #21, cars: all 26 such requests failed; not car-tested) |
 | `cp_lockdown.c` | Multiplexor, lockdown, pairing (the record is kept; an iPhone that forgot it is paired again), TLS session (its contexts freed after a failed handshake, before a session is started again and at the end), `com.apple.carkit.service` |
 | `cp_iap2.c`, `cp_acp.c` | iAP2 link, identification, authentication with the chip, power, subscriptions, HID media remote, CarPlayStartSession for each CarPlayAvailability; NowPlaying -> `/fs/ram3/nbt-aa-media`; CallStateUpdate -> the call state (an update with an empty or unknown status is ignored, the state stays: 2026-12-03, not car-tested) |
+| `cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` | The car's position for the iPhone ([above](#the-cars-gps)): the sentences and the state, dead reckoning, the files and the log. Host tests `test_location_host.c`, `test_iap2_location_host.c` |
+| `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`, `cp_mdns_msg.c` | Local wireless mode (`--wireless-local`, [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)): the lwIP interface over nbt_wifi's socket (192.168.105.1/24), iAP2 over the car's Bluetooth (`/dev/IAP1`), mDNS and the connect request. Host tests `test_mdns_host.c`, `test_wifi_link_host.c`; car-tested 2026-12-15 (needs `BTAS_IAP` coded) |
 | `cp_ncm.c`, `cp_net_lwip.c`, `lwip_port/` | NTB16 blocks <-> Ethernet frames <-> lwIP 2.2.1 inside the process (the car's network is not touched), IPv6 link-local address from the MAC. Frames out go through a queue of 128 and a sender thread of their own, so a slow USB write never holds lwIP's thread (a full queue drops the frame, TCP sends it again; 2026-12-03, host-tested with `test_ncm_host.c`, not car-tested) |
 | `cp_airplay.c`, `cp_bplist.c`, `cp_crypto.c` | AirPlay: /info (1280x480, knob, no touch), pair-setup (SRP, PIN 3939, Ed25519 with Monocypher; the iPhone's proof compared in constant time, the SRP secrets and the session's keys wiped after use), pair-verify (X25519), encrypted control connection, auth-setup (the chip), SETUP, event connection, timing, feedback. The screen, sound and microphone belong to the last connection that finished pair-verify: an older one's SETUP of streams is refused (403), its TEARDOWN and its end leave them alone (2026-12-03, not car-tested) |
 | `cp_screen.c` | Screen stream (type 110) decrypted, AVCC -> Annex B with an access unit delimiter after each frame. On a still screen the iPhone sends no frames, so after 3 s without one it is asked for a key frame (nbt_decoder hides its window after 5 s without a picture) |
@@ -315,6 +417,12 @@ encrypted control, auth-setup, SETUP, screen frames, audio packets, event connec
 than the data, references that expand without end); the build line is in its header.
 `src/carplay/test_input_host.c` checks the knob reports made from the key lines (a tilt: the end of the axis, rest
 80 ms later, nothing on the release; turns, push and BACK as before); the build line is in its header.
+`src/carplay/test_location_host.c` checks the car's position: the files, every sentence and its checksum, the states, the
+timing, dead reckoning on simulated drives. `src/carplay/test_iap2_location_host.c` plays the iPhone on each kind of iAP2
+link: with the setting off every byte as before the feature, with it on the identification, requests, stops, one link
+apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.c` drives the files with a simulated car and counts the writes to the storage.
+`src/idrive/test_dr_page_host.cpp` checks the page's lines. `src/idrive/test_vehicle_feed_host.cpp` and
+`src/android_auto/knob/test_motion_feed_host.cpp` check the two files' writers.
 
 ## Notes
 

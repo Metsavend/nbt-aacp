@@ -36,9 +36,10 @@ inline int carNumber(const char* text)
 }
 
 // iDrive opening the parking assistant's display: the picture has to go now, before the camera's picture starts
-inline bool parkDisplayOpening(int macroApp, bool open)
+// (parkDisplayApp is 10 on newer NBT builds and 12 on older builds such as B13322A; resolved dynamically from HmiMain3D)
+inline bool parkDisplayOpening(int macroApp, bool open, int parkDisplayApp = kParkDisplayApp)
 {
-    return open && macroApp == kParkDisplayApp;
+    return open && macroApp == parkDisplayApp;
 }
 
 // our page got the focus while the parking assistant counts as on: over when the gear is not R (gear -1 = not known

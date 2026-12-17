@@ -13,6 +13,11 @@
  *   audio, microphone     the car's audio manager (cp_audio.c, cp_mic.c)
  *   keys                  nbt_knob's key lines -> knob / media HID, Siri (cp_input.c)
  *
+ * Local wireless (--wireless-local, docs/WIRELESS-LOCAL-WIFI.md): no board. nbt_wifi makes the access point on a USB
+ * Wi-Fi stick and carries our network frames over its socket (cp_wifi.c: lwIP, 192.168.105.1/24); iAP2 runs over the
+ * car's own Bluetooth (/dev/IAP1, cp_bt.c; nbt_iapgate keeps iDrive's iPod handler away from it); mDNS and the
+ * connect request are ours (cp_mdns.c). Otherwise as with the board: one phone session per run, the same session end.
+ *
  * Wireless (--wireless, docs/WIRELESS-BRIDGE.md): the bridge board (USB gadget 1d6b:0104) instead of the iPhone.
  * Its NCM function carries our lwIP link, bridged on the board to its Wi-Fi access point; the board's relay connects
  * to our port 7100, tells us its Bluetooth and Wi-Fi (text lines), gets what it publishes over mDNS for us, then
@@ -22,15 +27,19 @@
  * the screen stream is silent for 10 s (the iPhone went out of range: its connections just go quiet); native_service
  * starts the next run and the board reconnects when the iPhone is back.
  *
- * usage: nbt_carplay [--wireless] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] [--dump FILE]
+ * usage: nbt_carplay [--wireless | --wireless-local] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] [--dump FILE]
  *                    [--audio-dump DIR] [--no-audio] [--no-mic] [--fps N] [--knob-invert] [--state DIR]
- *                    [--fifo PATH|none] [--input PATH]
+ *                    [--fifo PATH|none] [--input PATH] [--hold FILE]
+ *   --hold         native_service, an iPhone plugged in while iDrive boots: the USB part now, the rest (the chip,
+ *                  AirPlay, the sound, iAP2) once FILE is there (native_service creates it after nbt_decoder's start)
  *   --stop-after   end N seconds (default 15) after that step worked: usb = configuration and pipes, iap2 =
  *                  CarPlayStartSession sent, net = the iPhone connected to us over NCM, airplay = pairing and the
  *                  screen stream set up, video = 60 frames written
  * Environment (native_service): NBT_AA_MEDIA_OUT (default input_multich_0, f3's input; input_stereo_1 for f6 until
  * 2026-12-06), NBT_AA_PROMPT_OUT (prompts while another source plays, e.g. input_stereo_3), NBT_AUX_SOURCE (our main
  * source, default f3), NBT_KNOB_INVERT=1,
+ * NBT_CAR_GPS=1 (boot.sh, "Use the car's GPS in CarPlay / Android Auto": the car's position for the iPhone,
+ * cp_loc_feed.c; not set: nothing of it), NBT_LOCATION_TRACE=1 (debugging: its sentences to a file),
  * NBT_AA_BG_FOCUS=1 (no frames to nbt_decoder while the page is not on screen, cp_screen.c), NBT_DRIVE_SIDE=right
  * (right-hand drive: the dock on the right, /info rightHandDrive; native_service decides it).
  * Exit status: 0 after a session, 1 when it could not start, 2 wrong arguments.
@@ -46,14 +55,18 @@
 #include "psa/crypto.h"
 #include "cp.h"
 #include "cp_lockdown.h"
+#include "cp_mdns.h"
 #include "cp_tel.h"
 #include "cp_usb.h"
+#include "../wifi/wifi_link.h"
 
 struct cp_options g_opt;
 volatile int g_stop;
 
 static volatile long long g_reached_at;
 static volatile int g_relay_up;   /* wireless: the board's relay is connected (an end of the AirPlay session ends us) */
+static volatile int g_local_armed;      /* local wireless: the access point was up when the session began ... */
+static volatile unsigned g_local_downs; /* ... and had gone down this often then (a change: the stick went) */
 
 void cp_reached(int step)
 {
@@ -75,8 +88,13 @@ static void* watch(void* arg)
         }
         if (usb_gone())
             g_stop = 1;
+        if (g_opt.wireless_local && g_local_armed && wifi_link_downs() != g_local_downs) {
+            say("nbt_carplay: the Wi-Fi stick's access point went down: session over");
+            g_stop = 1;
+        }
         airplay_night_poll();
         audio_gain_poll();
+        location_poll();
         if (g_opt.wireless && g_relay_up && airplay_active() && screen_last_message() &&
             ms_now() - screen_last_message() > 10000) {   /* over Wi-Fi a vanished iPhone closes nothing */
             say("nbt_carplay: nothing from the iPhone for 10 s (out of range?): session over");
@@ -357,6 +375,173 @@ static int wireless(struct iap2_carplay* cp)
     return 0;
 }
 
+/* ---- local wireless: the USB Wi-Fi stick (nbt_wifi) and the car's Bluetooth ---- */
+
+#define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* nbt_knob: connect the driver's phone until we have it */
+
+/* the access point (nbt_wifi), mDNS, iAP2 over /dev/IAP1, then (the iPhone moved to Wi-Fi) until the AirPlay session
+ * is over. 0 = an AirPlay session was. */
+static int wireless_local(struct iap2_carplay* cp)
+{
+    static struct wl_up up;
+    static char devid[18];
+    static struct mdns_info m;
+    struct iap2_io io = {bt_write, bt_read, 0};
+    unsigned char bt[6] = {0, 0, 0, 0, 0, 0};
+    const unsigned long long f = airplay_features();
+    long long until;
+    int r;
+    say("wireless: waiting for nbt_wifi's access point");
+    cp_step(STEP_BOARD, "Wireless: waiting for the Wi-Fi stick");
+    if (wifi_link_wait(&up, -1))
+        return 1;
+    g_local_downs = wifi_link_downs();
+    g_local_armed = 1;
+    snprintf(devid, sizeof(devid), "%02x:%02x:%02x:%02x:%02x:%02x", up.bssid[0], up.bssid[1], up.bssid[2],
+             up.bssid[3], up.bssid[4], up.bssid[5]);
+    snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", devid);
+    if (bt_head_unit_address(bt))
+        say("wireless: the head unit's Bluetooth address is not known: the identification names 00:00:00:00:00:00 "
+            "(NBT_BT_ADDRESS=aa:bb:cc:dd:ee:ff sets it)");
+    snprintf(g_opt.bt_id, sizeof(g_opt.bt_id), "%02x:%02x:%02x:%02x:%02x:%02x", bt[0], bt[1], bt[2], bt[3], bt[4],
+             bt[5]);
+    memcpy(cp->bt_mac, bt, 6);
+    cp->wireless = 1;
+    cp->ssid = up.ssid;
+    cp->passphrase = up.passphrase;
+    cp->channel = up.channel;
+    cp->security = up.security ? up.security : 2;
+    cp->mac = devid;
+    cp->address = wifi_link_address();
+    airplay_wireless(cp);
+    memset(&m, 0, sizeof(m));
+    snprintf(m.instance, sizeof(m.instance), "BMW NBT");
+    snprintf(m.host, sizeof(m.host), "NBT-CarPlay");
+    memcpy(m.ip, up.ip, 4);
+    m.port = cp->port;
+    snprintf(m.deviceid, sizeof(m.deviceid), "%s", devid);
+    snprintf(m.srcvers, sizeof(m.srcvers), "%s", cp->source_version);
+    /* the TXT keys the board publishes (radxa/nbt-bridge.py) */
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "deviceid=%s", devid);
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "features=0x%x,0x%x", (unsigned)(f & 0xffffffffu),
+             (unsigned)(f >> 32));
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "flags=0x4");
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "model=NBT");
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "srcvers=%s", cp->source_version);
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "protovers=1.1");
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "pi=%s", airplay_pairing_id());
+    snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "pk=%s", cp->public_key);
+    if (mdns_start(&m))
+        say("wireless: mDNS could not start (the iPhone may still connect by the address in CarPlayStartSession)");
+    cp_step(STEP_BOARD_READY, "Wireless: Wi-Fi \"%s\" ready", up.ssid);
+    cp_step(STEP_WAIT_PHONE, "Wireless: waiting for the iPhone over Bluetooth");
+    say("wireless: Wi-Fi \"%s\" (%s), channel %u, our address %s; head unit Bluetooth %s", up.ssid, devid,
+        cp->channel, cp->address, g_opt.bt_id);
+    /* the iPhone over the car's Bluetooth (iAP2 there first), or straight over Wi-Fi: an iPhone set up over the cable
+     * joins our network by itself and answers the connect request (cp_mdns.c); whichever comes first.
+     * BT_WAIT_FLAG while we wait: nbt_knob asks the car to connect the iPhone again and again (car 2026-12-15: after
+     * the iPhone went out of range, the car's one connect after the session was answered while it was still away,
+     * and nothing connected it when it came back) */
+    {
+        int busy_n = 0, busy_set = 0;
+        flag_set(BT_WAIT_FLAG, 0);
+        while (!g_stop && !airplay_sessions()) {
+            const int br = bt_open();
+            if (br == 0)
+                break;
+            if (br == -2) {
+                /* /dev/IAP1 exists but is held open (io-fs-media grabbed it before nbt_iapgate started): tell nbt_knob
+                 * to cycle Bluetooth audio (profile 3) so io-fs-media releases it and nbt_iapgate blocks the reopen */
+                if (++busy_n >= 2 && !busy_set) {
+                    flag_set(BT_WAIT_FLAG, "busy");
+                    busy_set = 1;
+                }
+            } else {
+                busy_n = 0;
+                if (busy_set) {
+                    flag_set(BT_WAIT_FLAG, 0);
+                    busy_set = 0;
+                }
+            }
+            if (wifi_link_downs() != g_local_downs) {
+                flag_clear(BT_WAIT_FLAG);
+                return 1;
+            }
+            sleep_ms(1000);
+        }
+        flag_clear(BT_WAIT_FLAG);
+    }
+    if (g_stop)
+        return 1;
+    g_relay_up = 1;   /* watch(): the wireless session end */
+    if (airplay_sessions())
+        say("wireless: the iPhone came over Wi-Fi (no Bluetooth link): iAP2 runs in the AirPlay tunnel");
+    else {
+        cp_step(STEP_PHONE_BT, "Wireless: iPhone on Bluetooth");
+        r = iap2_run(&io, cp, IAP2_BLUETOOTH);
+        if (r && !airplay_sessions())
+            return 1;
+    }
+    until = ms_now() + 30000;   /* the iPhone on its way over Wi-Fi */
+    while (!g_stop && !airplay_sessions() && ms_now() < until)
+        sleep_ms(200);
+    if (!airplay_sessions()) {
+        say("wireless: the iPhone did not come over Wi-Fi");
+        return 1;
+    }
+    while (!g_stop)   /* watch() ends us after the AirPlay session */
+        sleep_ms(200);
+    return 0;
+}
+
+/* wired, with the USB Wi-Fi stick's access point up (WIFI_AP_FILE, nbt_wifi): wireless CarPlay offered over the
+ * cable, so the iPhone keeps the network and later comes over Wi-Fi without Bluetooth (docs/WIRELESS-LOCAL-WIFI.md,
+ * "set up over the cable"). The AirPlay device ID is the stick's BSSID, as in the local wireless sessions. */
+static void wired_offer(struct iap2_carplay* cp)
+{
+    static char ssid[33], psk[64], bssid[18];
+    char text[512], line[128];
+    const char* p = text;
+    unsigned channel = 0;
+    /* the stick's access point now, else the one it had last (kept on flash: one USB port, so usually no stick
+     * during a wired session) */
+    int n = file_read(WIFI_AP_FILE, text, sizeof(text) - 1);
+    if (n <= 0)
+        n = file_read(WIFI_AP_KEPT, text, sizeof(text) - 1);
+    if (n <= 0 || g_opt.wireless || (getenv("NBT_WIFI_OFFER") && !strcmp(getenv("NBT_WIFI_OFFER"), "0")))
+        return;
+    text[n] = 0;
+    while (*p) {
+        const char* e = strchr(p, '\n');
+        const size_t k = e ? (size_t)(e - p) : strlen(p);
+        if (k < sizeof(line)) {
+            memcpy(line, p, k);
+            line[k] = 0;
+            if (!strncmp(line, "ssid ", 5))
+                snprintf(ssid, sizeof(ssid), "%s", line + 5);
+            else if (!strncmp(line, "passphrase ", 11))
+                snprintf(psk, sizeof(psk), "%s", line + 11);
+            else if (!strncmp(line, "channel ", 8))
+                channel = (unsigned)atoi(line + 8);
+            else if (!strncmp(line, "bssid ", 6))
+                snprintf(bssid, sizeof(bssid), "%s", line + 6);
+        }
+        p += k + (e ? 1 : 0);
+    }
+    if (!ssid[0] || !psk[0] || !channel || strlen(bssid) != 17)
+        return;
+    cp->wireless_offer = 1;
+    cp->ssid = ssid;
+    cp->passphrase = psk;
+    cp->channel = channel;
+    cp->security = 2;
+    cp->mac = bssid;
+    snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", bssid);
+    cp->bt_known = !bt_head_unit_address(cp->bt_mac);
+    say("wired: wireless CarPlay offered too: Wi-Fi \"%s\" (the USB Wi-Fi stick, %s), channel %u%s", ssid, bssid,
+        channel, cp->bt_known ? ", with the car's Bluetooth" : "");
+}
+
 static int carkit_write(void* ctx, const unsigned char* b, unsigned n)
 {
     return stream_write((struct stream*)ctx, b, n);
@@ -367,11 +552,30 @@ static int carkit_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
     return stream_read_some((struct stream*)ctx, b, n, ms);
 }
 
+/* --hold: the iPhone is in CarPlay mode with its NCM link up; the rest waits until iDrive is up (native_service creates
+ * the file after nbt_decoder's start). The chip is opened only now: BMW's iPod driver, ended in usb_open, used it
+ * while iDrive booted */
+static int hold(void)
+{
+    const long long t0 = ms_now();
+    say("hold: the USB part done, the rest once %s is there (iDrive starting)", g_opt.hold);
+    while (!g_stop && access(g_opt.hold, F_OK))
+        usleep(100000);
+    if (g_stop)
+        return -1;
+    say("hold: over after %lld ms", ms_now() - t0);
+    if (acp_open()) {
+        say("nbt_carplay: the authentication chip does not answer");
+        return -1;
+    }
+    return 0;
+}
+
 static int usage(void)
 {
-    fprintf(stderr, "usage: nbt_carplay [--wireless] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] "
+    fprintf(stderr, "usage: nbt_carplay [--wireless | --wireless-local] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] "
                     "[--dump FILE] [--audio-dump DIR] [--no-audio] [--no-mic] [--size WxH] [--fps N] [--knob-invert] "
-                    "[--state DIR] [--fifo PATH|none] [--input PATH]\n");
+                    "[--state DIR] [--fifo PATH|none] [--input PATH] [--hold FILE]\n");
     return 2;
 }
 
@@ -403,6 +607,11 @@ int main(int argc, char** argv)
     /* "Prefer rounded corners" (iDrive's Advanced page, 2026-12-03): read once per run, so it applies at the next
      * connection (cp_airplay.c, info_plist) */
     g_opt.rounded = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/carplay.rounded", F_OK) == 0;
+    /* "Enable MINI screen": not in split screen; the safe area is left out, the MINI's corners are in the black margins */
+    g_opt.mini = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0 &&
+                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/split800", F_OK) != 0;
+    if (g_opt.mini)
+        g_opt.rounded = 0;
     for (i = 1; i < argc; ++i) {
         const char* a = argv[i];
         const char* v = i + 1 < argc ? argv[i + 1] : 0;
@@ -445,6 +654,9 @@ int main(int argc, char** argv)
         } else if (!strcmp(a, "--fps") && v) {
             g_opt.fps = atoi(v);
             ++i;
+        } else if (!strcmp(a, "--hold") && v) {
+            g_opt.hold = v;
+            ++i;
         } else if (!strcmp(a, "--no-audio"))
             g_opt.audio = g_opt.mic = 0;
         else if (!strcmp(a, "--no-mic"))
@@ -453,6 +665,8 @@ int main(int argc, char** argv)
             g_opt.knob_invert = 1;
         else if (!strcmp(a, "--wireless"))
             g_opt.wireless = 1;
+        else if (!strcmp(a, "--wireless-local"))
+            g_opt.wireless = g_opt.wireless_local = 1;
         else
             return usage();
     }
@@ -467,7 +681,8 @@ int main(int argc, char** argv)
     signal(SIGPIPE, SIG_IGN);
     say("nbt_carplay: %dx%d (view %dx%d, %dx%d mm) at %d fps, state in %s%s%s%s", g_opt.width, g_opt.height,
         g_opt.width, g_opt.view_height, g_opt.width_mm, g_opt.height_mm, g_opt.fps, g_opt.state_dir,
-        g_opt.wireless ? ", wireless" : "", g_opt.stop_after ? ", stop after " : "",
+        g_opt.wireless_local ? ", wireless (USB Wi-Fi stick)" : g_opt.wireless ? ", wireless" : "",
+        g_opt.stop_after ? ", stop after " : "",
         g_opt.stop_after ? steps[g_opt.stop_after] : "");
     tel_init();   /* "Maintain Bluetooth" unticked: the CarPlay-only call mode (cp_tel.c); after the options (--wireless) */
     if (cp_random_init() || psa_crypto_init() != PSA_SUCCESS) {
@@ -475,24 +690,33 @@ int main(int argc, char** argv)
         return 1;
     }
     cp_step(STEP_CHIP, g_opt.wireless ? "CarPlay: checking the authentication chip" : "CarPlay: starting");
-    if (acp_open()) {
+    if (!g_opt.hold && acp_open()) {
         say("nbt_carplay: the authentication chip does not answer");
         return 1;
     }
     airplay_identity();
+    location_start();   /* before watch(), which polls it */
     if (pthread_create(&t, 0, watch, 0))
         return 1;
-    cp_step(STEP_USB, g_opt.wireless ? "Wireless: connecting to the bridge board"
-                                     : "CarPlay: waiting for the iPhone on USB");
-    if (usb_open(&g_usb, 60))
-        return 1;
-    if (g_opt.pcap)
-        ncm_pcap(g_opt.pcap);
-    if (net_init() || ncm_start(g_usb.mac, ncm_send, 0) || pthread_create(&t, 0, ncm_rx, 0))
-        return 1;
-    if (g_usb.have_int)
-        pthread_create(&t, 0, ncm_notify, 0);
+    if (g_opt.wireless_local) {   /* no USB of ours: the network comes over nbt_wifi's socket */
+        if (net_init() || wifi_link_start())
+            return 1;
+    } else {
+        cp_step(STEP_USB, g_opt.wireless ? "Wireless: connecting to the bridge board"
+                                         : "CarPlay: waiting for the iPhone on USB");
+        if (usb_open(&g_usb, 60))
+            return 1;
+        if (g_opt.pcap)
+            ncm_pcap(g_opt.pcap);
+        if (net_init() || ncm_start(g_usb.mac, ncm_send, 0) || pthread_create(&t, 0, ncm_rx, 0))
+            return 1;
+        if (g_usb.have_int)
+            pthread_create(&t, 0, ncm_notify, 0);
+    }
     cp_reached(STOP_USB);
+    r = -1;
+    if (g_opt.hold && hold())
+        goto over;
     if (airplay_start(AIRPLAY_PORT))
         return 1;
     if (g_opt.audio)
@@ -509,10 +733,16 @@ int main(int argc, char** argv)
     cp.public_key = airplay_public_hex();
     cp.source_version = SOURCE_VERSION;
     cp.ncm_interface = g_usb.ncm_ctrl;
-    r = -1;
-    if (!g_opt.wireless)
+    if (!g_opt.wireless) {
+        wired_offer(&cp);
         cp_step(STEP_PAIRING, "CarPlay: connecting to the iPhone");   /* the question itself: cp_lockdown.c */
-    if (g_opt.wireless) {
+    }
+    if (g_opt.wireless_local) {
+        r = g_stop ? 1 : wireless_local(&cp);
+        g_stop = 1;
+        mdns_stop();
+        bt_close();
+    } else if (g_opt.wireless) {
         r = g_stop ? 1 : wireless(&cp);
         g_stop = 1;
         net_close(g_relay.s);
@@ -521,10 +751,12 @@ int main(int argc, char** argv)
         io.ctx = carkit;
         r = iap2_run(&io, &cp, IAP2_WIRED);
     }
+over:
     g_stop = 1;
     carkit_close();
     tel_stop();
     audio_stop();
+    location_end();
     usb_close(&g_usb);
     say("nbt_carplay: over");
     return r ? 1 : 0;

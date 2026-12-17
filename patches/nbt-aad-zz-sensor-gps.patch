@@ -1,11 +1,15 @@
-NBT-AAD patch: advertise only implemented sensors on channel 1 (fixes Waze cold start); stream car GPS when NBT_CAR_GPS=1.
+NBT-AAD patch: the car's GPS for Android Auto, only with NBT_CAR_GPS=1 (boot.sh: Advanced "Use the car's GPS for
+Android Auto", car-gps-on). Channel 1 then declares LOCATION, NIGHT_MODE and DRIVING_STATUS and no other sensor,
+and AASession::postLocation (aa_video_capture.cpp, from the plugin's /fs/ram3/nbt-aa-gps) goes to the phone as a
+LOCATION event once it has started that sensor. Unset, the ServiceDiscoveryResponse, the sensor answers and events
+are as before. Rainer Tok's (Metsavend, discussion 56, 2026-12-14), here behind the flag.
 Upstream: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto commit 41975f2 (PolyForm Noncommercial 1.0.0).
 
 diff --git a/milestone-7/src/aa_session.cpp b/milestone-7/src/aa_session.cpp
-index 6436e80..ff48140 100644
+index 6541e94..b0142c7 100644
 --- a/milestone-7/src/aa_session.cpp
 +++ b/milestone-7/src/aa_session.cpp
-@@ -68,6 +68,9 @@ AASession::AASession()
+@@ -73,6 +73,9 @@ AASession::AASession()
      night_state_ = -1;
      night_started_ = false;
      pending_night_ = false;
@@ -15,7 +19,7 @@ index 6436e80..ff48140 100644
      focus_cb_ = NULL;
      focus_user_data_ = NULL;
      mic_cb_ = NULL;
-@@ -165,6 +168,27 @@ void AASession::postNightMode(bool night) {
+@@ -170,6 +173,27 @@ void AASession::postNightMode(bool night) {
      }
  }
  
@@ -43,7 +47,16 @@ index 6436e80..ff48140 100644
  void AASession::setMicRequestCallback(MicRequestCallback cb, void* user_data) {
      mic_cb_ = cb;
      mic_user_data_ = user_data;
-@@ -716,6 +740,8 @@ void AASession::drainTouch() {
+@@ -408,6 +432,8 @@ bool AASession::start(int client_fd) {
+     pending_bye_ = false;
+     night_started_ = false;
+     pending_night_ = false;
++    gps_started_ = false;
++    pending_gps_ = false;
+     mic_open_ = false;
+     mic_queue_.clear();
+     pthread_mutex_unlock(&touch_mutex_);
+@@ -721,6 +747,8 @@ void AASession::drainTouch() {
      pending_bye_ = false;
      bool night = pending_night_ && night_started_;
      pending_night_ = false;
@@ -52,7 +65,7 @@ index 6436e80..ff48140 100644
      std::vector<std::vector<uint8_t> > mic;
      mic.swap(mic_queue_);
      pthread_mutex_unlock(&touch_mutex_);
-@@ -733,6 +759,7 @@ void AASession::drainTouch() {
+@@ -738,6 +766,7 @@ void AASession::drainTouch() {
          printf("[AASession] ByeByeRequest -> phone: %s\n", ok ? "sent" : "not sent (no encrypted session)");
      }
      if (night && !sendSensorEvent(10)) printf("[AASession] NIGHT_MODE event: SEND FAILED\n");
@@ -60,7 +73,7 @@ index 6436e80..ff48140 100644
      if (focus) {
          bool ok = sendVideoFocusIndication(6, focus == 1, true);
          printf("[AASession] video focus -> phone: %s (unrequested) %s\n", focus == 1 ? "FOCUSED/projected" : "UNFOCUSED/native", ok ? "sent" : "SEND FAILED");
-@@ -838,6 +865,7 @@ bool AASession::sendServiceDiscoveryResponse() {
+@@ -843,6 +872,7 @@ bool AASession::sendServiceDiscoveryResponse() {
                 ident.btAdapterAddress.empty() ? "none" : ident.btAdapterAddress.c_str());
          patchMainVideo(sdr);
          patchTouchConfig(sdr);
@@ -68,7 +81,7 @@ index 6436e80..ff48140 100644
          dropSdrChannels(sdr);
          retypeGuidanceSink(sdr);
          addSystemAudioSink(sdr);
-@@ -847,6 +875,7 @@ bool AASession::sendServiceDiscoveryResponse() {
+@@ -852,6 +882,7 @@ bool AASession::sendServiceDiscoveryResponse() {
          std::vector<uint8_t> sdr(kDhuSdpProtobuf, kDhuSdpProtobuf + kDhuSdpProtobufLen);
          patchMainVideo(sdr);
          patchTouchConfig(sdr);
@@ -76,7 +89,7 @@ index 6436e80..ff48140 100644
          dropSdrChannels(sdr);
          retypeGuidanceSink(sdr);
          addSystemAudioSink(sdr);
-@@ -972,7 +1001,22 @@ bool AASession::sendSensorStartResponse(uint8_t channel, bool ok) {
+@@ -978,7 +1009,22 @@ bool AASession::sendSensorStartResponse(uint8_t channel, bool ok) {
  bool AASession::sendSensorEvent(uint32_t sensor_type) {
      std::vector<uint8_t> plain;
      plain.push_back(0x80); plain.push_back(0x03);
@@ -100,42 +113,27 @@ index 6436e80..ff48140 100644
          const char* e = getenv("NBT_NIGHT_MODE");
          uint8_t night;
          const char* src;
-@@ -1189,15 +1233,23 @@ void AASession::sessionLoop() {
- 
-             if (channel == 1 && msg_id == 0x8001) { // SensorStartRequest
-                 uint32_t st = pbFirstVarint(frame_data, 2, 1);
--                printf("[AASession] >>> SensorStartRequest (type=%u)\n", st);
--                sendSensorStartResponse(channel, true);
-+                const char* cg = getenv("NBT_CAR_GPS");
-+                const bool carGps = cg && strcmp(cg, "1") == 0;
-+                const bool supported = (st == 10 || st == 13 || (st == 1 && carGps));
-+                printf("[AASession] >>> SensorStartRequest (type=%u, supported=%d)\n", st, supported ? 1 : 0);
-+                sendSensorStartResponse(channel, supported);
-                 if (st == 10) {
-                     pthread_mutex_lock(&touch_mutex_);
+@@ -1203,6 +1249,11 @@ void AASession::sessionLoop() {
                      night_started_ = true;
                      pending_night_ = false;
                      pthread_mutex_unlock(&touch_mutex_);
-+                } else if (st == 1 && carGps) {
++                } else if (st == 1) {
 +                    pthread_mutex_lock(&touch_mutex_);
 +                    gps_started_ = true;
 +                    pending_gps_ = false;
 +                    pthread_mutex_unlock(&touch_mutex_);
                  }
--                if (st != 0xFFFFFFFFu) sendSensorEvent(st);
-+                if (supported && st != 0xFFFFFFFFu) sendSensorEvent(st);
+                 if (st != 0xFFFFFFFFu) sendSensorEvent(st);
              } else if (channel == 14 && msg_id == 0x8005) { // AVInputOpenRequest {open=1, anc=2, ec=3, max_unacked=4}
-                 uint32_t open = pbFirstVarint(frame_data, 2, 1);
-                 uint32_t maxu = pbFirstVarint(frame_data, 2, 4);
 diff --git a/milestone-7/src/aa_session.hpp b/milestone-7/src/aa_session.hpp
-index d6e4550..6125f19 100644
+index d6e4550..f0996da 100644
 --- a/milestone-7/src/aa_session.hpp
 +++ b/milestone-7/src/aa_session.hpp
 @@ -66,6 +66,9 @@ public:
      // sent to the phone as a NIGHT_MODE sensor event once it has started that sensor. NBT_NIGHT_MODE=0/1 overrides.
      // Thread-safe.
      void postNightMode(bool night);
-+    // Car GPS location (when "Use car GPS" is enabled): sent on ch 1 once the phone starts SENSOR_TYPE_LOCATION (1).
++    // The car's position (NBT_CAR_GPS=1): sent on ch 1 once the phone starts SENSOR_TYPE_LOCATION (1). Thread-safe.
 +    void postLocation(int32_t lat_e7, int32_t lon_e7, int32_t speed_e3, int32_t bearing_e6, bool has_bearing,
 +                      int32_t alt_e2, bool has_alt);
      // Car microphone PCM (16 kHz mono S16LE) for the phone. Thread-safe (capture thread); queued and sent on
@@ -157,17 +155,17 @@ index d6e4550..6125f19 100644
      void* focus_user_data_;
      MicRequestCallback mic_cb_;
 diff --git a/milestone-7/src/sdr_builder.cpp b/milestone-7/src/sdr_builder.cpp
-index 54b311a..d2f1089 100644
+index 54b311a..888905b 100644
 --- a/milestone-7/src/sdr_builder.cpp
 +++ b/milestone-7/src/sdr_builder.cpp
-@@ -798,6 +798,51 @@ bool patchTouchConfig(std::vector<uint8_t>& sdr) {
+@@ -798,6 +798,42 @@ bool patchTouchConfig(std::vector<uint8_t>& sdr) {
      return changed;
  }
  
 +bool patchSensorChannel(std::vector<uint8_t>& sdr) {
-+    if (sdr.empty()) return false;
-+    const char* cg = getenv("NBT_CAR_GPS");
-+    const bool carGps = cg && strcmp(cg, "1") == 0;
++    if (envFlag("NBT_CAR_GPS") != 1 || sdr.empty()) return false;
++    // SensorSourceService.sensors: LOCATION 1, NIGHT_MODE 10, DRIVING_STATUS 13
++    const uint8_t sc[12] = { 0x0A, 0x02, 0x08, 0x01, 0x0A, 0x02, 0x08, 0x0A, 0x0A, 0x02, 0x08, 0x0D };
 +    std::vector<uint8_t> out;
 +    size_t n = sdr.size(), pos = 0;
 +    bool changed = false;
@@ -182,18 +180,10 @@ index 54b311a..d2f1089 100644
 +            size_t q = valStart;
 +            uint64_t l = 0, cid = 0;
 +            if (getVarint(&sdr[0], n, q, l) && q + l == pos && firstVarintField(&sdr[0] + q, (size_t)l, 1, cid) && cid == 1) {
-+                std::vector<uint8_t> sc, desc;
-+                if (carGps) {
-+                    const uint8_t sLoc[4] = { 0x0A, 0x02, 0x08, 0x01 };
-+                    sc.insert(sc.end(), sLoc, sLoc + 4);
-+                }
-+                const uint8_t sNight[4] = { 0x0A, 0x02, 0x08, 0x0A };
-+                const uint8_t sDrive[4] = { 0x0A, 0x02, 0x08, 0x0D };
-+                sc.insert(sc.end(), sNight, sNight + 4);
-+                sc.insert(sc.end(), sDrive, sDrive + 4);
++                std::vector<uint8_t> desc;
 +                putVarint(desc, (1u << 3) | 0);
 +                putVarint(desc, 1);
-+                putLen(desc, 2, &sc[0], sc.size());
++                putLen(desc, 2, sc, sizeof(sc));
 +                putLen(out, 1, &desc[0], desc.size());
 +                changed = true;
 +                continue;
@@ -202,8 +192,7 @@ index 54b311a..d2f1089 100644
 +        out.insert(out.end(), &sdr[0] + start, &sdr[0] + pos);
 +    }
 +    if (changed) {
-+        printf("[SDR] sensor channel 1: NIGHT_MODE + DRIVING_STATUS%s\n",
-+               carGps ? " + LOCATION (car GPS enabled)" : " only (phone GPS)");
++        printf("[SDR] sensor channel 1: LOCATION (car GPS) + NIGHT_MODE + DRIVING_STATUS\n");
 +        sdr.swap(out);
 +    }
 +    return changed;
@@ -213,15 +202,15 @@ index 54b311a..d2f1089 100644
  
  // Calls fn(field, wire_type, value, data, len) for each field of a message; false on malformed input.
 diff --git a/milestone-7/src/sdr_builder.hpp b/milestone-7/src/sdr_builder.hpp
-index aa38e95..7bb83ae 100644
+index aa38e95..af38c6e 100644
 --- a/milestone-7/src/sdr_builder.hpp
 +++ b/milestone-7/src/sdr_builder.hpp
 @@ -36,6 +36,10 @@ bool patchMainVideo(std::vector<uint8_t>& sdr);
  // Declares the touchscreen (channel 7) as 1280 x NBT_TOUCH_CFG_H (default 720).
  bool patchTouchConfig(std::vector<uint8_t>& sdr);
  
-+// Strips unimplemented sensors from channel 1 (keeps NIGHT_MODE=10 and DRIVING_STATUS=13, plus LOCATION=1 when
-+// NBT_CAR_GPS=1), so Waze uses the phone's internal GPS instead of waiting for an empty head-unit GPS stream.
++// NBT_CAR_GPS=1 only: channel 1 declares LOCATION, NIGHT_MODE and DRIVING_STATUS and no other sensor, so the phone
++// takes the car's position (AASession::postLocation) and waits for no sensor nothing feeds. Unset: unchanged.
 +bool patchSensorChannel(std::vector<uint8_t>& sdr);
 +
  // Removes whole ChannelDescriptors (top-level field 1) by channel id. The list comes from

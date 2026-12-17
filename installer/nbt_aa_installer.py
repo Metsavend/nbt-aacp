@@ -640,6 +640,17 @@ def save_logs(nbt, log, target_zip, root=''):
         names = listing(nbt, NATIVE_DIR)
         for kind in ('carplay', 'nbt_decoder', 'capture'):
             sources += [NATIVE_DIR + '/' + name for name in newest_logs(names, kind)]
+    # after a restart (car 2026-12-15: "no signal", then a restart, none of it in the zip), what stays on flash: the
+    # watchdog's report (wd_err_*: CPU use and every thread) in /var/dump, whose cores overview.txt only lists, and the
+    # first and last snapshot of gpu-watch.sh's newest freeze folder (the graphics hang)
+    for folder in ('/var/dump', '/var/dump/save'):
+        sources += [folder + '/' + name for name in listing(nbt, folder) if name.endswith('.log')]
+    freezes = sorted(n for n in listing(nbt, root + RT_DIR) if n.startswith('freeze-'))
+    if freezes:
+        folder = root + RT_DIR + '/' + freezes[-1]
+        snaps = sorted(listing(nbt, folder))
+        for snap in sorted({snaps[0], snaps[-1]}) if snaps else []:
+            sources += [folder + '/' + snap + '/' + name for name in listing(nbt, folder + '/' + snap)]
     count = 0
     texts = {}
     with zipfile.ZipFile(target_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -657,8 +668,9 @@ def save_logs(nbt, log, target_zip, root=''):
         pending = None if root else pending_version(
             texts.get(SLOT_INFO, ''), texts.get(SLOT_FILE, ''), texts.get('/fs/ram3/nbt-aa-boot.log', ''),
             {s: texts.get(RT_DIR + '/slot-%s/version' % s, '') for s in 'ab'})
-        _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s; pidin 2>&1 | grep -e native_service -e nbt_ '
-                             '-e NmeCmdLine' % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
+        _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s /var/dump /var/dump/save; pidin 2>&1 | '
+                             'grep -e native_service -e nbt_ -e NmeCmdLine'
+                             % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
                              check=False)
         if pending:
             data = ('installed, not running yet: %s\n' % pending).encode() + data

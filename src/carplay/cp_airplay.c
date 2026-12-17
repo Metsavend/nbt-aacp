@@ -887,10 +887,11 @@ static struct bp* info_plist(void)
     area = bp_add(list, bp_dict());
     {
         const int vh = g_opt.view_height > 0 && g_opt.view_height <= g_opt.height ? g_opt.view_height : g_opt.height;
+        const int mini = g_opt.mini && g_opt.width == 1280 ? 40 : 0;   /* "Enable MINI screen": 1200 wide, 40 px in */
         bp_set(area, "viewAreaIndex", bp_int(0));
-        bp_set(area, "widthPixels", bp_int(g_opt.width));
+        bp_set(area, "widthPixels", bp_int(g_opt.width - 2 * mini));
         bp_set(area, "heightPixels", bp_int(vh));
-        bp_set(area, "originXPixels", bp_int(0));
+        bp_set(area, "originXPixels", bp_int(mini));
         bp_set(area, "originYPixels", bp_int(0));
         bp_set(area, "viewAreaTransitionControl", bp_int(0));
         bp_set(area, "viewAreaStatusBarEdge", bp_int(0));
@@ -1451,6 +1452,24 @@ void airplay_wireless(const struct iap2_carplay* cp)
     g_wireless = cp;
 }
 
+/* ---- the car's Bluetooth off for the iPhone (disableBluetooth) ---- */
+
+#define BT_OFF_FLAG "/fs/ram3/nbt-aa-bt-off"   /* nbt_knob: the NBT's Bluetooth off for this address */
+static int g_cmd_link;   /* iAP2 over iAPSendMessage commands runs (below; g_tun.m) */
+
+static void bt_off(const char* id)
+{
+    char text[40];
+    snprintf(text, sizeof(text), "%s\n", id);
+    flag_set(BT_OFF_FLAG, text);
+}
+
+/* cp_iap2.c: the tunnel's iAP2 is authenticated (local wireless: iAP2 now runs over Wi-Fi) */
+void airplay_tunnel_ready(void)
+{
+    say("airplay: iAP2 runs over AirPlay (%s)", g_cmd_link ? "iAPSendMessage commands" : "stream 130");
+}
+
 /* ---- wireless: the iAP2 tunnel (stream 130) ---- */
 
 static struct {
@@ -1503,6 +1522,67 @@ static void* tunnel_link(void* arg)
     say("airplay: iAP2 over the tunnel starts");
     iap2_run(&TUNNEL_IO, g_wireless, IAP2_TUNNEL);
     return 0;
+}
+
+/* iAP2 over AirPlay commands, without stream 130 (local wireless). An iPhone that can carry iAP2 in stream 130 says
+ * so with iAPChannel in its SETUP features (OpenXPlay-DiPlay PR #8); this one does not (car 2026-12-15, build 21H221:
+ * no stream 130, with Bluetooth kept or not). Factory head units with an older AirPlay (Honda Display Audio 320.17.4,
+ * harbour-sailplay PR #1; Audi MH2p 320.17.1, MHI2-wirelessCarPlay issue #2) carry iAP2 as iAPSendMessage in both
+ * directions: ours on the event connection (tunnel_write, as for stream 130), the iPhone's as POST /command
+ * iAPSendMessage {data}, which goes into the same queue tunnel_read takes from. Started on disableBluetooth when the
+ * iPhone did not offer iAPChannel, or by the iPhone's first iAPSendMessage. Not car-tested. */
+static int g_iphone_iap_channel;  /* the iPhone offered iAPChannel in its first SETUP */
+
+static void command_link_start(const char* why)
+{
+    pthread_t t;
+    pthread_mutex_lock(&g_tun.m);
+    if (g_cmd_link || g_tun.on) {
+        pthread_mutex_unlock(&g_tun.m);
+        return;
+    }
+    if (!g_tun.c_made) {
+        cond_init_mono(&g_tun.c);
+        g_tun.c_made = 1;
+    }
+    g_tun.qn = 0;
+    g_tun.ended = 0;
+    g_cmd_link = 1;
+    pthread_mutex_unlock(&g_tun.m);
+    say("airplay: iAP2 over iAPSendMessage commands (no stream 130): %s", why);
+    if (pthread_create(&t, 0, tunnel_link, 0)) {
+        say("airplay: iAP2 over commands: no thread");
+        pthread_mutex_lock(&g_tun.m);
+        g_cmd_link = 0;
+        pthread_mutex_unlock(&g_tun.m);
+    } else
+        pthread_detach(t);
+}
+
+/* POST /command iAPSendMessage {data}: the iPhone's iAP2 bytes */
+static void command_link_input(const struct bp* params)
+{
+    static unsigned logged;
+    const struct bp* d = params ? bp_get(params, "data") : 0;
+    if (!d || d->type != BP_DATA || !d->n)
+        return;
+    if (logged < 3) {
+        ++logged;
+        say("airplay: iAPSendMessage from the iPhone (%u bytes)", d->n);
+    }
+    if (!g_cmd_link && !g_tun.on) {
+        if (!g_opt.wireless_local)
+            return;
+        command_link_start("the iPhone sent iAP2 first");
+    }
+    pthread_mutex_lock(&g_tun.m);
+    if (g_tun.qn + d->n <= sizeof(g_tun.q)) {
+        memcpy(g_tun.q + g_tun.qn, d->d, d->n);
+        g_tun.qn += d->n;
+    } else
+        say("airplay: iAP2 over commands: queue full, %u bytes dropped", d->n);
+    pthread_cond_signal(&g_tun.c);
+    pthread_mutex_unlock(&g_tun.m);
 }
 
 /* the packages' "comm" bodies into the queue for tunnel_read; -1 = broken */
@@ -1799,10 +1879,21 @@ static void setup_session(struct session* s, const struct bp* d, struct response
         bp_set(answer, "keepAlivePort", bp_int(kp));
     }
     features = bp_set(answer, "enabledFeatures", bp_array());
+    /* local wireless: iAP2 moves into this session (stream 130) when we enable iAPChannel, which the iPhone does not
+     * propose itself (car 2026-12-15: without it no stream 130 came, and iAP2 stayed on the car's Bluetooth); as
+     * ChairPlay (GPL-3.0, read as the reference) does. The board keeps iAP2 on its own Bluetooth, as tested. */
+    if (g_opt.wireless_local)
+        bp_add(features, bp_str("iAPChannel"));
     if (asked && asked->type == BP_ARRAY)
-        for (i = 0; i < asked->n; ++i)
+        for (i = 0; i < asked->n; ++i) {
             if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "viewAreas"))
                 bp_add(features, bp_str("viewAreas"));
+            if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "iAPChannel"))
+                g_iphone_iap_channel = 1;
+        }
+    if (g_opt.wireless_local)
+        say("airplay: the iPhone %s iAPChannel (iAP2 in stream 130)%s", g_iphone_iap_channel ? "offers" : "does not offer",
+            g_iphone_iap_channel ? "" : ": iAP2 over iAPSendMessage commands after disableBluetooth");
     log_plist("SETUP answer", answer);
     plist_answer(a, answer);
 }
@@ -1871,7 +1962,7 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
                 s->mic_call = audio_type && !strcmp(audio_type, "telephony");
                 s->mic_pending = 1;
             }
-        } else if (type == 130 && g_wireless && bp_text(st, "clientTypeUUID") &&
+        } else if (type == 130 && g_wireless && !g_cmd_link && bp_text(st, "clientTypeUUID") &&
                    !strcasecmp(bp_text(st, "clientTypeUUID"), IAP_STREAM_UUID)) {
             const struct bp* sv = bp_get(st, "seed");
             unsigned short port = 0;
@@ -1941,6 +2032,10 @@ static void handle_command(struct session* s, const struct bp* body)
     (void)s;
     if (!type)
         return;
+    if (!strcmp(type, "iAPSendMessage")) {   /* iAP2 bytes, not logged one by one */
+        command_link_input(params);
+        return;
+    }
     log_plist("command", body);
     if (!strcmp(type, "modesChanged") && params) {
         const struct bp* states = bp_get(params, "appStates");
@@ -1962,12 +2057,20 @@ static void handle_command(struct session* s, const struct bp* body)
                     audio_main_audio_active();
     } else if (!strcmp(type, "disableBluetooth") && params) {
         /* the iPhone's own Bluetooth address: nbt_knob turns the NBT's Bluetooth audio off for it while the file
-         * exists (native_service removes it when the session ends), so after a call the music stays with CarPlay */
+         * exists (native_service removes it when the session ends), so after a call the music stays with CarPlay.
+         * Local wireless: this also ends iAP2 over the car's Bluetooth (/dev/IAP1, car 2026-12-15: closed 0.4 s
+         * after nbt_knob's selection 00), so iAP2 has to come back in the tunnel (iAPChannel in the SETUP answer).
+         * Car 2026-12-15: with iAPChannel and Bluetooth kept, this iPhone opened no tunnel; DiPlay #1178 saw the
+         * tunnel come after the Bluetooth link had closed, so Bluetooth goes at once here too. */
         const char* id = bp_text(params, "deviceID");
-        char text[40];
         if (id && strlen(id) == 17) {
-            snprintf(text, sizeof(text), "%s\n", id);
-            flag_set("/fs/ram3/nbt-aa-bt-off", text);
+            bt_off(id);
+            if (g_opt.wireless_local) {
+                say("airplay: disableBluetooth for %s: the car's Bluetooth off now; iAP2 has to come back over "
+                    "AirPlay", id);
+                if (!g_iphone_iap_channel)
+                    command_link_start("the iPhone offered no iAPChannel");
+            }
         }
     } else if (!strcmp(type, "requestUI")) {   /* the car's icon pressed (oem_icon): the car's action, nbt_knob */
         const char* url = params ? bp_text(params, "url") : 0;

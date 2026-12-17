@@ -82,6 +82,38 @@ void sha1_of(unsigned char out[20], const unsigned char* a, unsigned an, const u
     mbedtls_sha1_free(&c);
 }
 
+int acp_signature_fits(const unsigned char* cert, unsigned certn, const unsigned char* dg, unsigned dn,
+                       const unsigned char* sig, unsigned sn)
+{
+    /* the key as X.509 carries it: RSAPublicKey 30 81 89, the modulus 02 81 81 00 <128 bytes>, the exponent 02 <n> */
+    static const unsigned char key[] = {0x30, 0x81, 0x89, 0x02, 0x81, 0x81, 0x00};
+    const unsigned char* k = 0;
+    unsigned char em[128], h[20];
+    unsigned i;
+    for (i = 0; !k && i + sizeof(key) + 134 <= certn; ++i)
+        if (!memcmp(cert + i, key, sizeof(key)))
+            k = cert + i + sizeof(key);
+    if (!k || k[128] != 0x02 || k[129] < 1 || k[129] > 4)
+        return -1;
+    mbedtls_mpi n, e, s, m;
+    int r = 0;
+    mbedtls_mpi_init(&n);
+    mbedtls_mpi_init(&e);
+    mbedtls_mpi_init(&s);
+    mbedtls_mpi_init(&m);
+    if (sn == 128 && dn <= 64 && !mbedtls_mpi_read_binary(&n, k, 128) && !mbedtls_mpi_read_binary(&e, k + 130, k[129]) &&
+        !mbedtls_mpi_read_binary(&s, sig, sn) && !mbedtls_mpi_exp_mod(&m, &s, &e, &n, 0) &&
+        !mbedtls_mpi_write_binary(&m, em, sizeof(em))) {
+        sha1_of(h, dg, dn, 0, 0);
+        r = em[0] == 0 && em[1] == 1 && (!memcmp(em + sizeof(em) - dn, dg, dn) || !memcmp(em + sizeof(em) - 20, h, 20));
+    }
+    mbedtls_mpi_free(&n);
+    mbedtls_mpi_free(&e);
+    mbedtls_mpi_free(&s);
+    mbedtls_mpi_free(&m);
+    return r;
+}
+
 void sha256_of(unsigned char out[32], const unsigned char* a, unsigned an, const unsigned char* b, unsigned bn)
 {
     mbedtls_sha256_context c;

@@ -5,7 +5,8 @@
  * Car 2026-11-23 (nbt_carplay_probe acp): registers are read by writing the register number and reading after a
  * pause (an immediate read fails with EIO while the chip wakes up); version 03 = 2.0B, protocol 2.0, RSA-1024 /
  * SHA-1, certificate 908 bytes; a signature takes about 1.5 s. Used by iAP2 (authentication) and AirPlay
- * (auth-setup), one at a time.
+ * (auth-setup), one at a time. BMW's iPod driver (io-fs-media) uses the chip too, under a lock of its own
+ * (ipod_i2c_lock): at the start in configuration 2, and when the iPhone opens Bluetooth iAP (acp_sign).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "cp.h"
+#include "cp_crypto.h"
 
 #ifndef ACP_NODE
 #define ACP_NODE "/dev/i2c/i2c_0/acp"
@@ -24,6 +26,7 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static unsigned char g_cert[1280];
 static unsigned g_certn;
 static unsigned char g_version[4];
+static int g_nocheck;   /* the certificate check never fits this chip's signatures: off (acp_sign) */
 
 static int raw_write(const unsigned char* data, unsigned n)
 {
@@ -66,8 +69,6 @@ static int reg_write(unsigned reg, const unsigned char* data, unsigned n)
 
 int acp_open(void)
 {
-    unsigned char n[2];
-    unsigned i;
     int tries;
     pthread_mutex_lock(&g_m);
     if (g_fd >= 0) {
@@ -88,26 +89,6 @@ int acp_open(void)
     say("acp: version 0x%02x (%s), protocol %u.%u", g_version[0],
         g_version[0] == 0x03 ? "2.0B" : g_version[0] == 0x05 ? "2.0C" : g_version[0] == 0x07 ? "3.0" : "?",
         g_version[2], g_version[3]);
-    if (reg_read(0x30, n, 2))
-        goto fail;
-    g_certn = get16(n);
-    if (!g_certn || g_certn > sizeof(g_cert)) {
-        say("acp: certificate length %u", g_certn);
-        goto fail;
-    }
-    for (i = 0; i * 128 < g_certn; ++i)
-        if (reg_read(0x31 + i, g_cert + i * 128, g_certn - i * 128 < 128 ? g_certn - i * 128 : 128))
-            goto fail;
-    {
-        /* A fingerprint for the log (FNV-1a): the chip's certificate never changes, so every run of one car prints the
-         * same value. An iPhone that answers the certificate (aa01) with aa04 on the first try after a re-plug, with
-         * BMW's iPod driver using the chip in the same second, may have been sent a wrongly read one: a run whose
-         * value differs proves that, the same value rules it out. */
-        unsigned h = 2166136261u;
-        for (i = 0; i < g_certn; ++i)
-            h = (h ^ g_cert[i]) * 16777619u;
-        say("acp: certificate %u bytes, check %08x", g_certn, h);
-    }
     pthread_mutex_unlock(&g_m);
     return 0;
 fail:
@@ -118,13 +99,42 @@ fail:
     return -1;
 }
 
+/* The certificate is read at the iPhone's first request (aa00), not at the start: nbt_carplay starts while the iPhone
+ * is in configuration 2, where BMW's iPod driver (io-fs-media) reads the chip too, and its reads land between our
+ * pointer write and our read. JayJay #165 (car 2026-12-15): slog 00:06:24-25 shows the two interleaved, the
+ * certificate read then took 810 ms instead of about 250, its check (FNV-1a below) was 632372c4 against ca549663 in
+ * the good run right after, and the iPhone answered aa01 with aa04. By aa00 usb_open has ended BMW's driver, and in
+ * configuration 6 it does not start again. */
 int acp_cert(const unsigned char** cert, unsigned* n)
 {
+    unsigned char b[2];
+    unsigned i, len, h = 2166136261u;
+    int r = -1;
     if (acp_open())
         return -1;
+    pthread_mutex_lock(&g_m);
+    if (!g_certn) {
+        if (reg_read(0x30, b, 2))
+            goto out;
+        len = get16(b);
+        if (!len || len > sizeof(g_cert)) {
+            say("acp: certificate length %u", len);
+            goto out;
+        }
+        for (i = 0; i * 128 < len; ++i)
+            if (reg_read(0x31 + i, g_cert + i * 128, len - i * 128 < 128 ? len - i * 128 : 128))
+                goto out;
+        for (i = 0; i < len; ++i)   /* the chip's certificate never changes: one car prints one value */
+            h = (h ^ g_cert[i]) * 16777619u;
+        say("acp: certificate %u bytes, check %08x", len, h);
+        g_certn = len;
+    }
     *cert = g_cert;
     *n = g_certn;
-    return 0;
+    r = 0;
+out:
+    pthread_mutex_unlock(&g_m);
+    return r;
 }
 
 int acp_major(void)
@@ -133,21 +143,17 @@ int acp_major(void)
 }
 
 /* challenge length, challenge, start; the status polled until "signature ready" (0x10), up to 5 s */
-int acp_sign(const unsigned char* challenge, unsigned clen, unsigned char* sig, unsigned* slen)
+static int sign_once(const unsigned char* challenge, unsigned clen, unsigned char* sig, unsigned* slen, unsigned* reads)
 {
     unsigned char b[2];
     unsigned i, status = 0, n;
     const long long t0 = ms_now();
-    int r = -1;
-    if (clen == 0 || clen > 128 || acp_open())
-        return -1;
-    pthread_mutex_lock(&g_m);
     put16(b, clen);
     if (reg_write(0x20, b, 2) || reg_write(0x21, challenge, clen))
-        goto out;
+        return -1;
     b[0] = 1;
     if (reg_write(0x10, b, 1))
-        goto out;
+        return -1;
     for (i = 0; i < 250; ++i) {
         usleep(20000);
         if (reg_read(0x10, b, 1) == 0) {
@@ -156,21 +162,54 @@ int acp_sign(const unsigned char* challenge, unsigned clen, unsigned char* sig, 
                 break;
         }
     }
+    *reads += i + 1;   /* 20 ms each if none blocks */
     if ((status & 0x70) != 0x10) {
         say("acp: signing ended with status 0x%02x after %lld ms", status, ms_now() - t0);
         if (reg_read(0x05, b, 1) == 0)
             say("acp: error code 0x%02x", b[0]);
-        goto out;
+        return -1;
     }
     if (reg_read(0x11, b, 2))
-        goto out;
+        return -1;
     n = get16(b);
     if (n == 0 || n > 128 || reg_read(0x12, sig, n))
-        goto out;
+        return -1;
     *slen = n;
-    say("acp: signed %u bytes in %lld ms", clen, ms_now() - t0);
-    r = 0;
-out:
+    return 0;
+}
+
+/* BMW's driver signs when the iPhone opens Bluetooth iAP, about 2.4 s after pair-verify, and can write its challenge
+ * after our start (car 2026-12-15, iOS 27.3, slog: ACP_EXCLUSIVE, Send:23 after our Send:2): the chip then signs
+ * BMW's, our signing took 2.6 s instead of 1.6, and the iPhone refused auth-setup ("accessory not supported"); on the
+ * replug ours landed last and BMW's failed. So each signature is checked against the certificate (cp_crypto.c) and
+ * the chip signs again when it does not fit, at most three times; the same signature twice that does not fit means
+ * the check is wrong for this chip, and it stays off. */
+int acp_sign(const unsigned char* challenge, unsigned clen, unsigned char* sig, unsigned* slen)
+{
+    unsigned char prev[128];
+    unsigned prevn = 0, reads = 0, tries;
+    const long long t0 = ms_now();
+    int r = -1, fit = -1;
+    if (clen == 0 || clen > 128 || acp_open())
+        return -1;
+    pthread_mutex_lock(&g_m);
+    for (tries = 1; tries <= 3; ++tries) {
+        if ((r = sign_once(challenge, clen, sig, slen, &reads)) != 0)
+            break;
+        fit = g_nocheck || !g_certn ? -1 : acp_signature_fits(g_cert, g_certn, challenge, clen, sig, *slen);
+        if (fit)
+            break;
+        if (*slen == prevn && !memcmp(prev, sig, prevn)) {
+            g_nocheck = 1;
+            say("acp: the same signature twice and it does not fit the certificate: not checked from now on");
+            break;
+        }
+        say("acp: signature %u does not fit the certificate (BMW's iPod driver on the chip?): signing again", tries);
+        memcpy(prev, sig, prevn = *slen);
+    }
+    if (!r)
+        say("acp: signed %u bytes in %lld ms, %u status reads, %s", clen, ms_now() - t0, reads,
+            fit > 0 ? "checked" : fit < 0 ? "not checked" : "does not fit");
     pthread_mutex_unlock(&g_m);
     return r;
 }

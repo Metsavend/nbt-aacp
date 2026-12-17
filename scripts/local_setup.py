@@ -8,10 +8,13 @@
   pem/cert.pem, pem/key.pem, pem/ca.pem   Android Auto TLS identity for the payload
   password.txt                   the car's SSH password (first line, usually ts&SK412), for --install
 
-Fetched by the build itself: NBT-AAD, Mbed TLS, FFmpeg, the CarPlay libraries (build_all.py), and on Windows MinGit
-(Git for Windows' portable build, for every git call of the build), pinned and SHA-256 checked, into
-local/mingit-<version>/; nothing is installed.
+Fetched by the build itself into local/ (pinned and SHA-256 checked): NBT-AAD, Mbed TLS, FFmpeg, the CarPlay
+libraries, FreeBSD rtwn headers, Linux rtw88, Realtek Wi-Fi firmwares and their licences into local/wifi/
+(rtl8821aufw.bin for Archer T2U Nano, rtw8822b_fw.bin for Archer T3U; docs/WIRELESS-LOCAL-WIFI.md), and on Windows
+MinGit (Git for Windows' portable build, for every git call of the build) into local/mingit-<version>/; nothing is
+installed.
 """
+import binascii
 import hashlib
 import os
 import shutil
@@ -27,6 +30,94 @@ LOCAL = ROOT / "local"
 HMI_LIBS = LOCAL / "hmi-libs"
 AA_PEM = LOCAL / "pem"
 PASSWORD = LOCAL / "password.txt"   # optional: the head unit's root password for build_all.py --install
+# nbt_wifi's firmware (Realtek's binaries, redistributable unmodified with their licences; never committed, fetched
+# into local/wifi/ on demand and verified by size and SHA-256)
+WIFI = LOCAL / "wifi"
+WIFI_FIRMWARE = WIFI / "rtl8821aufw.bin"
+WIFI_LICENCE = WIFI / "rtl8821aufw.bin.licence.txt"
+WIFI_FIRMWARE_SIZE = 27804
+WIFI_FIRMWARE_SHA256 = "3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3"
+WIFI_FIRMWARE_URL = ("https://raw.githubusercontent.com/freebsd/freebsd-src/"
+                     "c87fbaa73f684022d4b0f3cce09442ff9634bf1b/sys/contrib/dev/rtwn/rtwn-rtl8821aufw.fw.uu")
+WIFI_LICENCE_URL = ("https://raw.githubusercontent.com/freebsd/freebsd-src/"
+                    "c87fbaa73f684022d4b0f3cce09442ff9634bf1b/sys/contrib/dev/rtwn/LICENSE")
+WIFI_LICENCE_SHA256 = "05aaa95b79e64dd245d41147bca02bc01db43e5350fdb9b9708ca4dbd041a283"
+# the RTL8812BU / RTL8822BU firmware (TP-Link Archer T3U / Mercusys MA30N, Linux's rtw88, from linux-firmware)
+WIFI_FIRMWARE_8822B = WIFI / "rtw8822b_fw.bin"
+WIFI_LICENCE_8822B = WIFI / "rtw8822b_fw.bin.licence.txt"
+WIFI_FIRMWARE_8822B_SIZE = 161240
+WIFI_FIRMWARE_8822B_SHA256 = "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418"
+WIFI_FIRMWARE_8822B_URL = ("https://gitlab.com/kernel-firmware/linux-firmware/-/raw/"
+                           "6d3be873e5c197af52f8622d0cb38ece2587e8c1/rtw88/rtw8822b_fw.bin")
+WIFI_LICENCE_8822B_URL = ("https://gitlab.com/kernel-firmware/linux-firmware/-/raw/"
+                          "6d3be873e5c197af52f8622d0cb38ece2587e8c1/LICENSES/LICENCE.rtlwifi-firmware.txt")
+WIFI_LICENCE_8822B_SHA256 = "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e"
+
+WIFI_FIRMWARES = (
+    (WIFI_FIRMWARE, WIFI_FIRMWARE_URL, True, WIFI_FIRMWARE_SIZE, WIFI_FIRMWARE_SHA256,
+     WIFI_LICENCE, WIFI_LICENCE_URL, WIFI_LICENCE_SHA256),
+    (WIFI_FIRMWARE_8822B, WIFI_FIRMWARE_8822B_URL, False, WIFI_FIRMWARE_8822B_SIZE, WIFI_FIRMWARE_8822B_SHA256,
+     WIFI_LICENCE_8822B, WIFI_LICENCE_8822B_URL, WIFI_LICENCE_8822B_SHA256),
+)
+
+
+def wifi_firmware_ok(path=WIFI_FIRMWARE, size=WIFI_FIRMWARE_SIZE, sha256=WIFI_FIRMWARE_SHA256):
+    """local/wifi/<firmware> is there, of the expected size and SHA-256, with its licence text <name>.licence.txt."""
+    if not (path.is_file() and path.with_name(path.name + ".licence.txt").is_file()):
+        return False
+    data = path.read_bytes()
+    return len(data) == size and hashlib.sha256(data).hexdigest() == sha256
+
+
+def uudecode(raw):
+    """Decode a FreeBSD .fw.uu file (begin ... end) into raw firmware bytes."""
+    out = bytearray()
+    in_body = False
+    ended = False
+    for line in raw.decode("ascii").splitlines():
+        if not in_body:
+            if line.startswith("begin "):
+                in_body = True
+            continue
+        if line == "end":
+            ended = True
+            break
+        if line:
+            out.extend(binascii.a2b_uu(line))
+    if not (in_body and ended):
+        raise ValueError("incomplete uuencoded stream")
+    return bytes(out)
+
+
+def _fetch_bytes(url):
+    print("downloading", url, flush=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "nbt-aacp-build/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return response.read()
+
+
+def fetch_wifi_firmware():
+    """Ensure both Realtek Wi-Fi firmwares and their licences are cached in local/wifi/ and verified."""
+    WIFI.mkdir(parents=True, exist_ok=True)
+    for fw_path, fw_url, is_uu, fw_size, fw_sha, lic_path, lic_url, lic_sha in WIFI_FIRMWARES:
+        if not fw_path.is_file():
+            raw = _fetch_bytes(fw_url)
+            data = uudecode(raw) if is_uu else raw
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) != fw_size or digest != fw_sha:
+                raise SystemExit("%s: downloaded size/SHA-256 mismatch (%d bytes, %s)" % (fw_path, len(data), digest))
+            fw_path.write_bytes(data)
+        else:
+            data = fw_path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) != fw_size or digest != fw_sha:
+                raise SystemExit("%s: not the expected file (%d bytes, SHA-256 %s)" % (fw_path, fw_size, fw_sha))
+        if not lic_path.is_file():
+            lic = _fetch_bytes(lic_url)
+            digest = hashlib.sha256(lic).hexdigest()
+            if digest != lic_sha:
+                raise SystemExit("%s: downloaded SHA-256 mismatch (%s)" % (lic_path, digest))
+            lic_path.write_bytes(lic)
 # MinGit (Git for Windows without the shell and GUI): git for the build on Windows, which has none by default
 MINGIT_VERSION = "2.56.1"
 MINGIT_URL = ("https://github.com/git-for-windows/git/releases/download/v%s.windows.1/MinGit-%s-64-bit.zip"
@@ -109,6 +200,6 @@ def checklist():
     print("Build: files in local; %s there, %s missing" % (there_mark, missing_mark))
     for there, what in items:
         print("  %s %s" % (there_mark if there else missing_mark, what.replace("/", "\\") if windows else what))
-    print("  fetched by the build: NBT-AAD, Mbed TLS, FFmpeg, the CarPlay libraries" +
+    print("  fetched by the build: NBT-AAD, Mbed TLS, FFmpeg, the CarPlay libraries, Wi-Fi firmware" +
           (", MinGit %s" % MINGIT_VERSION if windows else ""), flush=True)
     return False

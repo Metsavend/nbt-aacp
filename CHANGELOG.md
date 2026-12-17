@@ -6,6 +6,99 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
+  and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
+  from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`
+  automatically so they no longer need to be placed in `local/wifi/` or `local.7z` by hand.
+- **Waze turn-card / speed-limit reader from the car's decoded surface (opt-in `decoder.snreadback`, car-tested 2026-12-16):**
+  on the default hardware-decoder path (`nbt_decoder --hw`), creating `/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback`
+  lets the screen-nav reader thread read straight from the car's decoded NVVA surface at `sn_gap_ms()` cadence (250 ms
+  confirming, 350 ms under 1 km, 500 ms with no card, 1000 ms otherwise; without it the rate stays as it was) instead of asking the iPhone for a key frame every second
+  (`nbt_carplay`) and CPU-decoding it with FFmpeg. Turn-card-only samples copy only the top half of the luma fields
+  via `nvvaMemfetch2D` (~300 KB, ~21 ms on car); speed-limit samples (`decoder.speedlimit`) run every 2.0 s (or
+  immediately when confirming a new sign) via `NVVAVideoSurfaceGetBits` mode 0 (NV12, ~58 ms) + cached host
+  de-interleave; an 8x8-px signature skips redundant `sn_read()` work when the card is unchanged. The GPU channel
+  mutex (`g_nv_lock`) is gated strictly on active readback (zero overhead when off). Automatic fallback to the
+  key-frame path (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if unavailable or failing; default off until fully
+  car-validated. Host-tested (`src/android_auto/decoder/test_sn_readback_host.c`, `test_sn_gap_host.c`);
+  [docs/DECODER.md](docs/DECODER.md).
+- **Local wireless CarPlay recovery (car-tested 2026-12-16):**
+  - `nbt_wifi` (`wifi_usb.c`, `wifi_health.h`, `nbt_wifi.c`): mark the stick wedged if a bulk-out abort times out instead
+    of leaving `p->pending = 1` dropping outgoing frames; reset on initial beacon failure or 5 consecutive beacon
+    failures (`rtwn_r21au_beacon` error 260); exit cleanly after unplug/wedge/leaked URBs so QNX `io-usb` releases all
+    handles and `native_service` spawns a fresh process.
+  - `nbt_carplay` (`cp_mdns.c`, `cp_wifi.c`, `cp_iap2.c`): actually re-announce `_airplay._tcp` over mDNS when the
+    iPhone joins Wi-Fi or receives a DHCP lease; on Bluetooth iAP2, re-send `CarPlayStartSession` 3 s after a post-start
+    DHCP lease (and every 10 s up to 3 retries), timing out cleanly at 45 s instead of hanging indefinitely in
+    `"Wireless: iPhone joining the Wi-Fi"`.
+  - `nbt_carplay` + `nbt_knob` (`cp_bt.c`, `nbt_carplay.c`, `bt_start.hpp`, `nbt_knob.cpp`): if `/dev/IAP1` returns
+    `EBUSY` (held by BMW's `io-fs-media` when Bluetooth connected before `nbt_iapgate` started, e.g. replugging the
+    stick after Bluetooth reconnected or plugging the stick in after boot), write `"busy"` to `/fs/ram3/nbt-cp-bt-wait`
+    so `nbt_knob` cycles Bluetooth audio (`BTDDisconnectAs` / `BTDConnectAs` profile 3) and `nbt_iapgate` blocks
+    `io-fs-media` on reconnect.
+  - `nbt_knob` (`bt_start.hpp`, `nbt_knob.cpp`): `Open when connected` and `Resume playback` now wait until
+    `/fs/ram3/nbt-aa-step` reports `"ready"` (first picture arrived) instead of firing as soon as `state=running`
+    appears while wireless CarPlay is still waiting for a phone.
+- **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
+  `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
+  stops it.
+- **Bluetooth after wireless CarPlay (PR #86, car-tested 2026-12-16 with local wireless, the bridge board not):** with
+  "Maintain Bluetooth" off, the 00 that iDrive sends back for the iPhone during a session is no longer kept as the
+  driver's own choice, so the iPhone is connected again after the session. A selection counts as the plug-in's own only
+  while `bt-audio-restore` names that phone, so an untick in iDrive right after a start stays the driver's. While local
+  wireless CarPlay waits for the iPhone, its selection is given back at once instead of after a minute; the bridge board
+  and the cable keep the minute.
+- **The car's GPS in CarPlay, review fixes (PR #87, host-tested):** a refused identification drops the position only
+  when the iPhone refuses the position itself; an unknown heading or speed is left empty in the RMC, and 359.995 and up
+  goes out as 0.00; dead reckoning's positions are marked as estimated (GGA quality 6, RMC mode E; whether iOS uses them
+  is not known yet); a wheel calibration more than 2 % off is saved after 10 stretches instead of 20; the test switch
+  `/fs/ram3/nbt-aa-location-nogps` ignores the car's GPS for 5 minutes, to try dead reckoning without a tunnel.
+- **Waze reader (PR #88, host-tested):** a card whose distance does not count down while the car drives on is dropped
+  (Waze hung on the iPhone and the cluster showed 480 m for 5 minutes); a street number with "Str." or "Rd." is no longer
+  read as feet; iOS's "not guiding" updates no longer clear the guidance the reader wrote.
+- **Online Entertainment row on the older HmiMain3D B13322A (PR #91, host-tested on both binaries, needs a car):** the
+  plug-in finds its page through `CHmiDescription`, and the remote application ids' offset and the park display's
+  macro ids (10-12, or 12-14 on B13322A) are read from `HmiMain3D` itself (`oe_probe.hpp`), with the old values as the
+  fallback.
+- **The car's GPS in CarPlay (car-tested 2026-12-15, cable and wireless; a real tunnel not yet):** Features > "Use the car's GPS in CarPlay / Android Auto" (was "... for
+  Android Auto", the same flag `car-gps-on`, still off by default, after a reboot) now also offers the iPhone the car's
+  position over iAP2, wired and wireless (on one link of a session only, as iOS binds it to the first that offers it,
+  DiPlay PR #157): GGA and RMC once a second, the car's speed (`$PASCD`), and, where the car's
+  MOST bus has wheel counters and a yaw rate, `$PAGCD` and dead reckoning while the GPS is lost. Whatever the car does not
+  give is left out; `/fs/ram3/nbt-aa-location-status` says what was found. Advanced > Dead reckoning shows the learning, its
+  dates and how far off it is, and resets it. Off: CarPlay's bytes as before. Android Auto's
+  part is unchanged. Host-tested (`src/carplay/test_location_host.c`, `src/carplay/test_iap2_location_host.c`,
+  `src/idrive/test_vehicle_feed_host.cpp`, `src/android_auto/knob/test_motion_feed_host.cpp`);
+  [docs/CARPLAY.md](docs/CARPLAY.md#the-cars-gps).
+- **Wireless CarPlay with a USB Wi-Fi stick, no board (car-tested 2026-12-15):** with a TP-Link Archer T2U AC600
+  (USB ID 2357:011e, RTL8821AU; the only stick supported so far, others need their driver ported) on the NBT's USB
+  port, `nbt_wifi` makes the access point (5 GHz, channel 36, WPA2) and the iPhone, paired with the car's own
+  Bluetooth, gets CarPlay over it: `nbt_carplay --wireless-local` runs iAP2 over the car's Bluetooth (`/dev/IAP1`),
+  mDNS and the connect request itself. **Needs the head unit coded `BTAS_IAP` = `aktiv`** (iAP over Bluetooth; not
+  coded: iDrive shows no cover art for an iPhone's music over Bluetooth), then the iPhone's Bluetooth connection
+  redone from iDrive; `scripts/nbt_read_coding.py` reads the coding over ENET. The stick works when plugged in at boot
+  or later; unplugging it ends the session, the bridge board and a phone on the cable come first (these mode changes
+  are not car-tested yet). Settings in `wifi.conf` (`wifi.conf.default`), off with `wifi.off`. The firmware
+  (Realtek's, not in the repository) comes from `local\wifi\` into the package. Host-tested
+  (`src/wifi/test_wifi_host.c`, `src/carplay/test_mdns_host.c`, `src/carplay/test_wifi_link_host.c`);
+  [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md).
+- **Local wireless: CarPlay back when the iPhone returns after going out of range (car-tested 2026-12-15).** Before,
+  the car connected the iPhone once after the session, while it was still away, and the screen stayed at "Wireless:
+  waiting for the iPhone over Bluetooth". Now nbt_knob asks the car to connect it while nbt_carplay waits (15 s after a
+  session, then every 15 s). The connect asks for the right thing: BTDConnectAs takes one profile value (3 audio, as
+  iDrive's own reconnect sends; 1 telephone; 2 telephone 2), not the selection's bits, so audio only (selection 02)
+  had connected the iPhone as "telephone 2" without audio and the car opened no iAP for it. A connected telephone no
+  longer stops the audio request while nbt_carplay waits, and when the telephone comes back first the audio is asked
+  for 5 s later. When the audio comes back first and the iPhone does not start CarPlay, its telephone is connected
+  30 s later (not car-tested). Car 2026-12-15: back about 5 s after the iPhone returned.
+- **Audio source F6 — Online Entertainment row, MEDIA button and PDC return:** F6 is BMW's Online Entertainment 2
+  (`OE_2`), which `HmiMain3D` already classifies as an Online Entertainment multimedia source (`cmdId 4`), only omitting
+  it from `CHmiBestStateService` on the front head unit (zone 1 registers only `OE_1` / F3). The plugin now keeps the
+  Online Entertainment row takeover and PDC return hook active when `Audio source: F6` is selected, dynamically decodes
+  `OE_2` from `HmiMain3D` (`src/idrive/oe_audio_probe.hpp`), and registers it with `CHmiBestStateService` via
+  `CBestStateProviderAbstract::registerForAudioSource` (slot 9), so leaving PDC, pressing `MEDIA`, and the Multimedia
+  checkmark behave identically to F3 without switching MOST to F3. Host-tested (`src/idrive/test_oe_audio_probe_host.cpp`
+  against both newer `HmiMain3D` and `HmiMain3D_B13322A`); needs car verification.
 - **Log:** the iPhone's power update (`ae01`) is logged when it changes, for the sessions where the iPhone leaves USB
   right after authentication (JayJay #157). No change in behaviour.
 - **Coming back to the phone's picture after more than 5 s** (from a menu, the radio, the camera): the picture is there
@@ -13,6 +106,9 @@ Settings > About shows it for each slot.
   return after a little under 5 s could show the picture, take it away and show it again. nbt_decoder counted the time
   the page was away as "the phone sends no picture" (`nbt_picture_stale.h`). Seen 29 times in the logs of 11 cars.
   Host-tested (`src/android_auto/decoder/test_picture_stale_host.c`, with two timelines from a car's log); not driven yet.
+- **6WA: a larger, clearer speed limit sign, and quicker.** Radius 26 on the 6WA (11 before), 16 on its HUD, 18 on the
+  colour HUD; the cluster program looks for a new turn or limit every 100 ms (250 before) and sends to the 6WA with
+  tx 0, as to the HUD. [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md).
 - **Distance bar in the 6WB is a countdown now:** it appears full 300 m before the maneuver and is empty at it. Further
   out there is no bar, only the number. Before, it ran over the last kilometre: a fifth full at 200 m and all but empty
   for the whole approach, which told the driver nothing. Host-tested (`test_cluster_arrows_host.cpp`); not driven yet.

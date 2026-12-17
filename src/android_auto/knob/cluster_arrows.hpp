@@ -26,13 +26,18 @@ struct Style {
     double shaft;            // half the shaft width, design units
     double head;             // arrow head size, 1 = 24 long and 20 to each side
     bool filled;             // filled arrows (6WA) or outlines (6WB)
+    bool fillOnly;           // lines do not show: the roundabout's other exits as thin filled bands (colour HUD)
 };
 // 6WB, plane 0x1F (221 x 158, all of it visible). Left and right edges keep the arrow, with its line width of 6, clear
 // of the distance bar, which covers the plane from x 193 on down to y 90; the box is centred on the plane's x 116,
 // which is the middle of the navigation area.
-inline Style style6wb() { Style s = { 50, 8, 182, 148, 1.25, 1.12, 8, 1.0, false }; return s; }
+inline Style style6wb() { Style s = { 50, 8, 182, 148, 1.25, 1.12, 8, 1.0, false, false }; return s; }
 // 6WA, buffers 0x05/0x06: the box BMW's own arrows use there (x 48..124, y 37..107).
-inline Style style6wa() { Style s = { 48, 37, 124, 107, 0.70, 1.0, 10, 1.3, true }; return s; }
+inline Style style6wa() { Style s = { 48, 37, 124, 107, 0.70, 1.0, 10, 1.3, true, false }; return s; }
+// The colour windscreen HUD of a 6WA (F11 / F15 generation), buffers 0x04/0x05: the 6WA's box, which SFGtoha's F15
+// drew whole (PR 10) and which lies inside the part Rainer's F11 shows (x 25..144, y 0..120); only filled polygons show
+// there (Rainer's F11, discussion 56, 2026-12-14).
+inline Style styleColourHud() { Style s = style6wa(); s.fillOnly = true; return s; }
 
 struct V { double x, y; };
 struct Shape { int type; std::vector<V> p; };
@@ -44,14 +49,11 @@ inline V norm(V a) { const double l = sqrt(a.x * a.x + a.y * a.y); return mk(l >
 // from o, len in the direction angDeg: 0 = up (ahead), 90 = right
 inline V at(V o, double angDeg, double len) { const double a = angDeg * kPi / 180; return mk(o.x + sin(a) * len, o.y - cos(a) * len); }
 
-// The outline of a thick path that ends in an arrow head. path: the centre line, from the car to the base of the head.
-// At a joint the inner side meets in the miter point; the outer side is bevelled when the turn is sharp (car
-// 2026-11-08: a 135 degree miter shot far out and drew a big triangle).
-inline Shape arrow(const std::vector<V>& path, double half, double headLen, double headHalf, int type) {
-    Shape out; out.type = type;
+// The two sides of a thick path (at least 2 points), A = +normal side, B = -normal side. At a joint the inner side meets
+// in the miter point; the outer side is bevelled when the turn is sharp (car 2026-11-08: a 135 degree miter shot far
+// out and drew a big triangle).
+inline void sides(const std::vector<V>& path, double half, std::vector<V>& sideA, std::vector<V>& sideB) {
     const size_t n = path.size();
-    if (n < 2) return out;
-    std::vector<V> sideA, sideB;                         // A = +normal side, B = -normal side
     for (size_t i = 0; i < n; ++i) {
         const V d1 = i > 0 ? norm(mk(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y))
                            : norm(mk(path[1].x - path[0].x, path[1].y - path[0].y));
@@ -68,6 +70,14 @@ inline Shape arrow(const std::vector<V>& path, double half, double headLen, doub
         if (cross > 0) { sideA.push_back(mA); sideB.push_back(b1); sideB.push_back(b2); }     // B is the outer side
         else { sideA.push_back(a1); sideA.push_back(a2); sideB.push_back(mB); }                // A is the outer side
     }
+}
+// The outline of a thick path that ends in an arrow head. path: the centre line, from the car to the base of the head.
+inline Shape arrow(const std::vector<V>& path, double half, double headLen, double headHalf, int type) {
+    Shape out; out.type = type;
+    const size_t n = path.size();
+    if (n < 2) return out;
+    std::vector<V> sideA, sideB;
+    sides(path, half, sideA, sideB);
     const V d = norm(mk(path[n - 1].x - path[n - 2].x, path[n - 1].y - path[n - 2].y)), nn = mk(-d.y, d.x);
     for (size_t i = 0; i < sideA.size(); ++i) out.p.push_back(sideA[i]);
     out.p.push_back(mk(path[n - 1].x + nn.x * headHalf, path[n - 1].y + nn.y * headHalf));
@@ -77,7 +87,23 @@ inline Shape arrow(const std::vector<V>& path, double half, double headLen, doub
     if (type == 2) out.p.push_back(out.p[0]);            // a line is closed by hand; a filled polygon closes itself
     return out;
 }
+// A thick path as one filled polygon, its ends cut square (the speed sign's digits and the alert's triangle, nbt_cluster)
+inline Shape ribbon(const std::vector<V>& path, double half) {
+    Shape out; out.type = 3;
+    if (path.size() < 2) return out;
+    std::vector<V> sideB;
+    sides(path, half, out.p, sideB);
+    for (size_t i = sideB.size(); i-- > 0;) out.p.push_back(sideB[i]);
+    return out;
+}
 inline Shape line(V a, V b) { Shape s; s.type = 2; s.p.push_back(a); s.p.push_back(b); return s; }
+inline Shape band(V a, V b, double half) {           // a line as a thin filled polygon
+    const V d = norm(mk(b.x - a.x, b.y - a.y)), n = mk(-d.y * half, d.x * half);
+    Shape s; s.type = 3;
+    s.p.push_back(mk(a.x + n.x, a.y + n.y)); s.p.push_back(mk(b.x + n.x, b.y + n.y));
+    s.p.push_back(mk(b.x - n.x, b.y - n.y)); s.p.push_back(mk(a.x - n.x, a.y - n.y));
+    return s;
+}
 
 // ---- the shapes, in design units: x 0 = the car's line, y 0 = where the car comes in, y grows downwards ---------------
 inline void turn(Shapes& o, const Style& s, double angDeg) {
@@ -139,7 +165,8 @@ inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::str
         double d = 180.0 - atof(others.c_str() + i);
         while (d > 180) d -= 360;
         while (d <= -180) d += 360;
-        if (fabs(d - exitDeg) > 25 && fabs(d) < 150) o.push_back(line(at(c, d, R), at(c, d, R + 9)));   // not under the arrow, not on the way in
+        if (fabs(d - exitDeg) > 25 && fabs(d) < 150)       // not under the arrow, not on the way in
+            o.push_back(s.fillOnly ? band(at(c, d, R), at(c, d, R + 9), 2) : line(at(c, d, R), at(c, d, R + 9)));
         const size_t e = others.find(',', i);
         if (e == std::string::npos) break;
         i = e + 1;
@@ -173,7 +200,7 @@ inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string
         case 12: uTurn(o, s, false); break;
         case 13: case 15: case 17: case 19: case 21: case 23: case 25: case 27: turn(o, s, -35); break;   // ramps, fork, merge left
         case 14: case 16: case 18: case 20: case 22: case 24: case 26: case 28: turn(o, s, 35); break;    // ... right
-        case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 43: case 44: case 45: case 46: {
+        case 32: case 33: case 34: case 35: case 43: case 44: case 45: case 46: {   // 29: merge (Rainer, PR #73)
             // counter-clockwise (right-hand traffic): the exit angle is counted counter-clockwise from the way in
             const bool cw = type == 32 || type == 33 || type == 43 || type == 44;
             const double exitDeg = !hasAngle ? 0.0 : cw ? (double)angle - 180.0 : 180.0 - (double)angle;

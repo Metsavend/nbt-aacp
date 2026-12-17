@@ -26,6 +26,9 @@
 #include <dlfcn.h>
 #ifdef NBT_AA_CAPTURE
 #include "aa_video_capture.h"
+#ifdef NBT_AA_WIFI
+#include "aa_wifi.h"
+#endif
 #endif
 #ifdef NBT_AA_TLS_HANDSHAKE
 #include "tls_usb_probe.h"
@@ -357,6 +360,13 @@ int main(int argc, char** argv) {
         hello[5] = 2; if (valid_hello(hello, 44)) return 1;
         puts("AA_VERSION_PARSER_OK truncated refused incompatible oversized completion-wait timeout"); return 0;
     }
+#if defined(NBT_AA_CAPTURE) && defined(NBT_AA_WIFI)
+    if (argc >= 2 && !strcmp(argv[1], "--wireless-local")) {
+        const char* sock_path = (argc >= 4 && !strcmp(argv[2], "--socket")) ? argv[3] : NULL;
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        return nbt_aa_wifi_run(sock_path, getenv("NBT_AA_CAPTURE_PREFIX"));
+    }
+#endif
     if (argc != 4 || ((switching = !strcmp(argv[1], "--switch-aa")) == 0 &&
 #ifdef NBT_AA_CAPTURE
         (inspecting = !strcmp(argv[1], "--capture-video") ? 4 : 0) == 0 &&

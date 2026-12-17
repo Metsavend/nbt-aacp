@@ -26,9 +26,18 @@ static void timeout(int s, int ms)
     g_timeout[s] = ms + 1;
 }
 
+/* an IPv6 address, or an IPv4 one as IPv4-mapped IPv6 (::ffff:a.b.c.d): lwip_accept() gives IPv4 peers of a dual-stack
+ * socket as AF_INET (local wireless mode, 2026-12-14); sending to the mapped address reaches them (lwip_sendto unmaps) */
 static void from_sockaddr(const struct sockaddr_in6* a, struct net_addr* out)
 {
     memset(out, 0, sizeof(*out));
+    if (a->sin6_family == AF_INET) {
+        const struct sockaddr_in* a4 = (const struct sockaddr_in*)(const void*)a;
+        out->ip[10] = out->ip[11] = 0xff;
+        memcpy(out->ip + 12, &a4->sin_addr, 4);
+        out->port = lwip_ntohs(a4->sin_port);
+        return;
+    }
     memcpy(out->ip, &a->sin6_addr, 16);
     out->port = lwip_ntohs(a->sin6_port);
 }
@@ -207,4 +216,49 @@ const char* net_text(const struct net_addr* a, char* buf, unsigned size)
         strcpy(ip, "?");
     snprintf(buf, size, "[%s]:%u", ip, a->port);
     return buf;
+}
+
+void net_addr_v4(struct net_addr* a, const unsigned char ip[4], unsigned short port)
+{
+    memset(a, 0, sizeof(*a));
+    a->ip[10] = a->ip[11] = 0xff;   /* IPv4-mapped: the dual-stack sockets reach it (lwip_sendto unmaps) */
+    memcpy(a->ip + 12, ip, 4);
+    a->port = port;
+}
+
+int net_addr_get_v4(const struct net_addr* a, unsigned char ip[4])
+{
+    static const unsigned char MAPPED[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (memcmp(a->ip, MAPPED, 12))
+        return -1;
+    memcpy(ip, a->ip + 12, 4);
+    return 0;
+}
+
+void net_set_ttl(int s, int ttl)
+{
+    lwip_setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
+}
+
+int net_tcp_connect(const struct net_addr* to, int timeout_ms)
+{
+    struct sockaddr_in6 a;
+    struct timeval tv;
+    const int s = lwip_socket(AF_INET6, SOCK_STREAM, 0);
+    if (s < 0)
+        return -1;
+    if (s >= MAX_SOCKETS) {
+        lwip_close(s);
+        return -1;
+    }
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    lwip_setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    to_sockaddr(to, &a);
+    if (lwip_connect(s, (struct sockaddr*)&a, sizeof(a)) < 0) {
+        lwip_close(s);
+        return -1;
+    }
+    g_timeout[s] = 0;
+    return s;
 }

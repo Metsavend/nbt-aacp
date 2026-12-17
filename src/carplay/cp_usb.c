@@ -6,8 +6,8 @@
  * 2. if no configuration has both the USB multiplexor (ff/fe/02) and CDC NCM (02/0d): vendor request 0x52 (IN, value
  *    0, index 4, 1 byte); the iPhone re-connects with more configurations (iPhone 15 Pro Max: 6; the 6th = PTP +
  *    Apple Mobile Device + Apple USB Ethernet + NCM)
- * 3. select that configuration. The USB stack reported its interfaces only to the next connection on the car (the
- *    probe had to be run again): when they do not come within 3 s, connect to the USB stack again
+ * 3. select that configuration. The USB stack reports its interfaces only to a new connection (the probe had to be
+ *    run again): connect again at once, and again each second while they are not there (4 times)
  * 4. attach to the multiplexor's interface and open its pipes there (through another interface's attachment every
  *    transfer failed with ENOENT); attach to the first NCM function's data interface, select its alternate setting 1
  *    and open its bulk pipes; the MAC address: the NCM function's iMACAddress string
@@ -186,6 +186,26 @@ static void settle(unsigned quiet_ms, unsigned max_s)
     say("usb: the iPhone kept re-connecting for %u s", max_s);
 }
 
+/* the CarPlay configuration's multiplexor and both NCM interfaces all reported, within ms */
+static int reported(const struct usb* u, unsigned ms)
+{
+    const long long end = mono_ms() + ms;
+    for (;;) {
+        unsigned i, have = 0;
+        pthread_mutex_lock(&g_m);
+        for (i = 0; i < g_count; ++i)
+            if (!g_removed[i] && g_inst[i].config == u->cfg)
+                have |= (g_inst[i].iface == u->mux_ifc) | (g_inst[i].iface == u->ncm_ctrl) << 1 |
+                        (g_inst[i].iface == u->ncm_data) << 2;
+        pthread_mutex_unlock(&g_m);
+        if (have == 7)
+            return 1;
+        if (g_stop || mono_ms() >= end)
+            return 0;
+        usleep(20000);
+    }
+}
+
 /* the first instance (from `first` on) matching cfg / ifc (any: ~0u) we can attach to; removed ones are skipped. An
  * EBUSY refusal is noted in g_busy / g_busy_inst. */
 static struct usbd_device* attach(struct usb* u, unsigned first, unsigned cfg, unsigned ifc, usbd_device_instance_t* used)
@@ -250,7 +270,9 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
         kill((pid_t)pid, SIGTERM);
     }
     pclose(f);
-    for (t = 0; t < 30 && n; ++t) {   /* up to 3 s, then SIGKILL */
+    /* up to 1 s, then SIGKILL. Car logs to 2026-12-14 (5 cars): io-fs-media never ended on SIGTERM (17 of 17, the
+     * whole 3 s that were waited before); io-audio ended by itself within 0.82 s whenever it did */
+    for (t = 0; t < 10 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
@@ -644,15 +666,25 @@ int usb_open(struct usb* u, unsigned wait_s)
         u->ncm_ctrl, u->ncm_data);
     read_mac(u, dev);
     if (used.config != u->cfg) {
-        before = count();
         rc = usbd_select_config(dev, (unsigned char)u->cfg);   /* dev stays attached, as in the probe */
         say("usb: select configuration %u: %s", u->cfg, rc == EOK ? "OK" : strerror(rc));
-        if (wait_for(before, 3)) {   /* not reported to this connection: a new one */
-            say("usb: the new interfaces were not reported: connecting to the USB stack again");
+        /* io-usb reports the new configuration's interfaces only to a new connection (car logs to 2026-12-14: none
+         * came to this one in 3 s, 22 of 22 sessions), so a new one at once; again while it does not have them, the
+         * 4th about 3 s after the select, when the old single new connection always had them */
+        dev = 0;
+        for (tries = 0; tries < 4; ++tries) {
+            say("usb: connecting to the USB stack again for configuration %u", u->cfg);
             usbd_disconnect(u->conn);
-            dev = 0;
-            if (connect_stack(u) || wait_for(0, 5))
+            if (connect_stack(u))
                 return -1;
+            if (reported(u, 1000))
+                break;
+            if (g_stop)
+                return -1;
+        }
+        if (tries == 4) {
+            say("usb: configuration %u's interfaces were not reported", u->cfg);
+            return -1;
         }
     }
     /* the first attachment is kept; if it is already one of the interfaces we need, it is used for it */

@@ -2,7 +2,8 @@
 //   - what went wrong before, each seen in the car (owner's photos 2026-12-13/14): a roundabout exit straight ahead ran
 //     its head past the top of the 6WB's plane (a "fork" was left), sharp turns ran out at the bottom, a right turn ended
 //     on the distance bar, and an exit back towards the car lay on the way in;
-//   - every maneuver number, every roundabout angle and exit list, on the 6WB and on the 6WA: all points in the box;
+//   - every maneuver number, every roundabout angle and exit list, on the 6WB, the 6WA and the colour HUD: all points in
+//     the box; on the colour HUD only filled polygons (lines do not show there: Rainer's F11, discussion 56);
 //   - left and right are mirror images, and an arrow is not shrunk to nothing.
 //   g++ -std=gnu++0x -Wall -Wextra -Isrc/android_auto/knob src/android_auto/knob/test_cluster_arrows_host.cpp -o /tmp/tca && /tmp/tca
 #include "cluster_arrows.hpp"
@@ -34,9 +35,19 @@ static bool inside(const std::vector<carrow::Poly>& v, const carrow::Style& s) {
     return true;
 }
 
+static bool same(const carrow::Shapes& a, const carrow::Shapes& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].type != b[i].type || a[i].p.size() != b[i].p.size()) return false;
+        for (size_t k = 0; k < a[i].p.size(); ++k)
+            if (a[i].p[k].x != b[i].p[k].x || a[i].p[k].y != b[i].p[k].y) return false;
+    }
+    return true;
+}
+
 int main() {
-    const carrow::Style styles[2] = { carrow::style6wb(), carrow::style6wa() };
-    const char* const names[2] = { "6WB", "6WA" };
+    const carrow::Style styles[3] = { carrow::style6wb(), carrow::style6wa(), carrow::styleColourHud() };
+    const char* const names[3] = { "6WB", "6WA", "colour HUD" };
     const char* const exits[] = { "", "90,180,270", "45,135,225,315", "60,120,240,300", "0", "360,720,-90", "x,,9999999,180" };
     char what[160];
 
@@ -46,7 +57,7 @@ int main() {
     check("6WB box centred on the plane's x 116", styles[0].x0 + styles[0].x1 == 232);
     check("6WA box is BMW's arrow box", styles[1].x0 == 48 && styles[1].y0 == 37 && styles[1].x1 == 124 && styles[1].y1 == 107);
 
-    for (int si = 0; si < 2; ++si) {
+    for (int si = 0; si < 3; ++si) {
         const carrow::Style& s = styles[si];
         // every maneuver number (and some that do not exist), with and without an angle
         for (int type = -3; type <= 70; ++type)
@@ -56,11 +67,16 @@ int main() {
                     for (size_t e = 0; e < sizeof(exits) / sizeof(exits[0]); ++e) {
                         if (e && !(type >= 29 && type <= 46)) continue;
                         snprintf(what, sizeof(what), "%s type %d angle %d (%d) exits '%s': in the box", names[si], type, a, ha, exits[e]);
-                        check(what, inside(carrow::maneuver(type, ha != 0, a, exits[e], s), s));
+                        const std::vector<carrow::Poly> v = carrow::maneuver(type, ha != 0, a, exits[e], s);
+                        check(what, inside(v, s));
+                        for (size_t k = 0; s.fillOnly && k < v.size(); ++k) {
+                            snprintf(what, sizeof(what), "%s type %d angle %d exits '%s': filled only", names[si], type, a, exits[e]);
+                            check(what, v[k].type == 3);
+                        }
                     }
                 }
         // the cases from the car
-        Box b = boxOf(carrow::maneuver(29, true, 180, "", s));              // roundabout, exit straight ahead: the "fork"
+        Box b = boxOf(carrow::maneuver(34, true, 180, "", s));              // roundabout, exit straight ahead: the "fork"
         snprintf(what, sizeof(what), "%s roundabout straight ahead: the head is inside the top edge", names[si]);
         check(what, b.y0 >= s.y0 && b.y1 <= s.y1);
         b = boxOf(carrow::maneuver(10, false, 0, "", s));                   // sharp right: ran out at the bottom
@@ -97,6 +113,16 @@ int main() {
             snprintf(what, sizeof(what), "%s type %d: the head is clear of the way in", names[si], type);
             check(what, clear);
         }
+        // Android's maneuver list (androidx Maneuver.java): 29 is TYPE_MERGE_SIDE_UNSPECIFIED and 30 / 31 are none;
+        // the roundabouts are 32..35 and 43..46. 29..31 draw the straight arrow, not a ring (Rainer, PR #73)
+        for (int type = 29; type <= 31; ++type) {
+            snprintf(what, sizeof(what), "%s type %d: the straight arrow, no roundabout", names[si], type);
+            check(what, same(carrow::shapes(type, true, 90, "90,180", s), carrow::shapes(36, false, 0, "", s)));
+        }
+        for (int type = 32; type <= 46; type += type == 35 ? 8 : 1) {
+            snprintf(what, sizeof(what), "%s type %d: a roundabout", names[si], type);
+            check(what, carrow::shapes(type, true, 90, "", s).size() > 1);
+        }
         const Box st = boxOf(carrow::maneuver(0, false, 0, "", s));
         snprintf(what, sizeof(what), "%s straight: at least 85 %% of the box high, and on its centre line", names[si]);
         check(what, (st.y1 - st.y0) * 100 >= (int)(s.y1 - s.y0) * 85 && abs(st.x0 + st.x1 - (int)(s.x0 + s.x1)) <= 1);
@@ -104,7 +130,7 @@ int main() {
         // shape) comes nearer to the car's line than the way in is wide, plus a line's width
         for (int a = 0; a < 360; a += 5)
             for (int cw = 0; cw < 2; ++cw) {
-                const carrow::Shapes sh = carrow::shapes(cw ? 32 : 29, true, a, "", s);
+                const carrow::Shapes sh = carrow::shapes(cw ? 32 : 34, true, a, "", s);
                 const carrow::Shape& ex = sh.back();
                 bool clear = true;
                 for (size_t k = 0; k < ex.p.size(); ++k)
@@ -113,9 +139,36 @@ int main() {
                 check(what, clear);
             }
         // straight back: on the left when the traffic runs counter-clockwise, on the right when clockwise
-        const carrow::Shapes ccw = carrow::shapes(29, true, 0, "", s), cwS = carrow::shapes(32, true, 0, "", s);
+        const carrow::Shapes ccw = carrow::shapes(34, true, 0, "", s), cwS = carrow::shapes(32, true, 0, "", s);
         snprintf(what, sizeof(what), "%s roundabout, back: left of the way in (counter-clockwise), right (clockwise)", names[si]);
         check(what, ccw.back().p[ccw.back().p.size() / 2].x < 0 && cwS.back().p[cwS.back().p.size() / 2].x > 0);
+    }
+    // 6WA and colour HUD arrow boxes narrowed to clear the enlarged speed-limit sign / alert badges
+    carrow::Style badgeBoxes[3] = { carrow::style6wa(), carrow::styleColourHud(), carrow::styleColourHud() };
+    badgeBoxes[0].x1 = 90;
+    badgeBoxes[1].x0 = 58;
+    badgeBoxes[1].y1 = 96 - 7 - 2;   // colour HUD with lanes (kHudBadgeLaneRow: yTop 96, head 7)
+    badgeBoxes[2].y1 = 79;
+    const char* const badgeNames[3] = { "6WA+badge", "colourHUD+lanes+badge", "colourHUD+badge" };
+    for (int bi = 0; bi < 3; ++bi) {
+        const carrow::Style& s = badgeBoxes[bi];
+        for (int type = 0; type <= 46; ++type) {
+            const std::vector<carrow::Poly> v = carrow::maneuver(type, true, 90, "90,180,270", s);
+            snprintf(what, sizeof(what), "%s type %d: inside narrowed box", badgeNames[bi], type);
+            check(what, inside(v, s));
+            const Box t = boxOf(v);
+            snprintf(what, sizeof(what), "%s type %d: legible height (>= 40%% box)", badgeNames[bi], type);
+            check(what, (t.y1 - t.y0) * 10 >= (int)(s.y1 - s.y0) * 4);
+        }
+    }
+    // colour HUD with 5..9 lanes (kHudBadgeLaneRow: cx 100.5, span 73, headHalf 6.0): leftmost straight lane must stay
+    // clear of the speed-limit sign (cx 40.5, r 14 -> x 26.5..54.5) and alert (cx 40.5, r 13.5 -> x <= 53.46)
+    for (int n = 5; n <= 9; ++n) {
+        const double step = 73.0 / (n - 1);
+        const double x0 = 100.5 - step * (n - 1) / 2.0;
+        const double laneLeft = x0 - 6.0;
+        snprintf(what, sizeof(what), "colourHUD %d lanes: leftmost straight lane clear of sign and alert", n);
+        check(what, laneLeft >= 40.5 + 14.0 + 2.0 && laneLeft >= 40.5 + 13.5 * 0.96 + 2.0);
     }
     // the distance bar: a countdown over the last 300 m, full at 300 and empty at the maneuver, no bar further out
     check("bar: none beyond 300 m", carrow::barValue(301) < 0 && carrow::barValue(1000) < 0 && carrow::barValue(999999999999LL) < 0);

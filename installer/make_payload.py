@@ -147,6 +147,44 @@ def main():
     if icon.is_file():
         files = list(files) + [(icon, 'rt/carplay.oem-icon.png', RT + '/carplay.oem-icon.png', '644')]
         print('including', icon, "(CarPlay's car icon)")
+    # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md): nbt_wifi, nbt_iapgate, the example settings and Realtek's
+    # firmware with its licence text, from local/wifi/ (not committed; checked as scripts/local_setup.py lists it),
+    # shared by both slots like the settings
+    wifi = args.built.resolve() / 'programs' / 'nbt_wifi' if args.built else None
+    if wifi and wifi.is_file():
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import local_setup
+        if not local_setup.WIFI_FIRMWARE.is_file():
+            try:
+                local_setup.fetch_wifi_firmware()
+            except OSError as error:   # offline clone without local/wifi/: leave local wireless out
+                print('leaving out', wifi, '(local wireless mode): could not fetch firmware:', error)
+                wifi = None
+        if wifi and not local_setup.wifi_firmware_ok():
+            sys.exit('nbt_wifi needs %s (%d bytes, SHA-256 %s) and %s next to it: see docs/WIRELESS-LOCAL-WIFI.md'
+                     % (local_setup.WIFI_FIRMWARE, local_setup.WIFI_FIRMWARE_SIZE, local_setup.WIFI_FIRMWARE_SHA256,
+                        local_setup.WIFI_LICENCE.name))
+    if wifi:
+        files = list(files) + [
+            (wifi, 'slot/nbt_wifi', SLOT + '/nbt_wifi', '700'),
+            (args.built.resolve() / 'programs' / 'nbt_iapgate', 'slot/nbt_iapgate', SLOT + '/nbt_iapgate', '700'),
+            (REPO / 'src' / 'wifi' / 'wifi.conf.default', 'rt/wifi.conf.default', RT + '/wifi.conf.default', '644'),
+            (local_setup.WIFI_FIRMWARE, 'rt/wifi-firmware/rtl8821aufw.bin',
+             RT + '/wifi-firmware/rtl8821aufw.bin', '644'),
+            (local_setup.WIFI_LICENCE, 'rt/wifi-firmware/rtl8821aufw.bin.licence.txt',
+             RT + '/wifi-firmware/rtl8821aufw.bin.licence.txt', '644')]
+        print('including', wifi, '(local wireless mode, with the firmware from local/wifi/)')
+        # the RTL8812BU's (TP-Link Archer T3U), when it is in local/wifi/ too
+        t3u = local_setup.WIFI_FIRMWARE_8822B
+        if t3u.is_file():
+            if not local_setup.wifi_firmware_ok(t3u, local_setup.WIFI_FIRMWARE_8822B_SIZE,
+                                                local_setup.WIFI_FIRMWARE_8822B_SHA256):
+                sys.exit('%s: not %d bytes, SHA-256 %s, or %s.licence.txt missing: see docs/WIRELESS-LOCAL-WIFI.md'
+                         % (t3u, local_setup.WIFI_FIRMWARE_8822B_SIZE, local_setup.WIFI_FIRMWARE_8822B_SHA256, t3u.name))
+            files += [(t3u, 'rt/wifi-firmware/' + t3u.name, RT + '/wifi-firmware/' + t3u.name, '644'),
+                      (t3u.with_name(t3u.name + '.licence.txt'), 'rt/wifi-firmware/' + t3u.name + '.licence.txt',
+                       RT + '/wifi-firmware/' + t3u.name + '.licence.txt', '644')]
+            print('including', t3u, '(the Archer T3U\'s firmware)')
     shim = args.built.resolve() / 'programs' / 'libnbt_a2i_shim.so' if args.built else None
     if shim and shim.is_file():
         files = list(files) + [(shim, 'slot/libnbt_a2i_shim.so', SLOT + '/libnbt_a2i_shim.so', '755')]

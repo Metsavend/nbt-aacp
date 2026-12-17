@@ -43,6 +43,8 @@ settings, and the slots `slot-a/` and `slot-b/`, each a complete version) and `/
 | `nbt_cluster` | `android_auto/knob/nbt_cluster.cpp` + `knob/ref/` | Background: [docs/CLUSTER-HUDTERMINAL.md](../docs/CLUSTER-HUDTERMINAL.md). |
 | `libNbtAndroidAutoMain.so` | `idrive/aa_entry_plugin.cpp`, `idrive/nbt_image_abi.hpp`, `idrive/NbtAndroidAuto.xml`, `idrive/make_aa_entry_resources.py` | The plugin, in a slot. Links against two libraries from the head unit (see DEVELOPMENT.md). |
 | `libNbtAndroidAuto.so` | `idrive/aa_loader.c`, `idrive/NbtAndroidAuto.manifest` | The loader iDrive loads: picks the slot, the USB stick, the broken mark; no library named. |
+| `nbt_wifi` | `wifi/nbt_wifi.c` (main), `wifi/wifi_usb.c` (the stick), `wifi/wifi_ap.c` (access point, WPA2), `wifi/wifi_crypto.c`, `wifi/wifi_dhcp.c`, `wifi/wifi_link.c`, `wifi/wifi_conf.c`, `wifi/rtwn/` (the RTL8821AU code ported from FreeBSD, ISC / BSD-2-Clause; its headers downloaded by the build, `scripts/wifi_deps.py`), `wifi/rtw88/` (the RTL8812BU: Linux's rtw88 downloaded unchanged by the build, with `kcompat.h` and `rtw88_glue.c`; GPL-2.0 OR BSD-3-Clause) | Local wireless mode: [docs/WIRELESS-LOCAL-WIFI.md](../docs/WIRELESS-LOCAL-WIFI.md). Host tests `wifi/test_wifi_host.c`, `wifi/rtw88/test_kcompat_host.c`. |
+| `nbt_iapgate` | `carplay/nbt_iapgate.c` | Local wireless mode: keeps BMW's iPod driver (`io-fs-media`) off `/dev/IAP1`. |
 
 `android_auto/knob/ref/` is the MOST/DSI client and iDrive controller decoder from NBT-AAD (PolyForm Noncommercial,
 notices kept in every file), adapted to this NBT.
@@ -62,6 +64,9 @@ The protocol itself (version exchange, TLS, service discovery, channels) is **NB
 - [patches/nbt-aad-sdr_builder-driver-position.patch](../patches/) sends the driver's position (left / right) from
   `NBT_DRIVER_POSITION` (native_service: the car's driving side).
 - [patches/nbt-aad-aa_session-video-acks.patch](../patches/) acknowledges video frames once the decoder took them (flow control).
+- [patches/nbt-aad-zz-sensor-gps.patch](../patches/), only with `NBT_CAR_GPS=1` (Features "Use the car's GPS in CarPlay /
+  Android Auto"): the sensor channel declares LOCATION, NIGHT_MODE and DRIVING_STATUS, and `postLocation` sends the
+  car's position (Rainer Tok's).
 
 `scripts/build_all.py` applies all of this automatically and builds every program (see DEVELOPMENT.md).
 - `scripts/mbedtls_legacy_time.py` patches Mbed TLS to accept the old UTCTime format of some phone certificates.

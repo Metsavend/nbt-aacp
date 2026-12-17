@@ -25,7 +25,8 @@ checkbox is "Favourites before Recent calls" now (`favourites-first`).
 
 - a push shows the playing title between next (top) and previous (bottom), with the focus on the title;
 - in the list, turns move the focus and a push acts on it: next, play / pause, previous;
-- it closes 10 s after the last action (a track change can take a while over the network);
+- it closes with the HMI's media list, 3-4 s after the last action, and at the latest 10 s after it (2026-12-15:
+  sent again after the HMI's close, it blinked back on F15 6WA clusters; SFGtoha and jacksonattwood, discussion 58);
 - with no list open a turn shows the list with the focus on that direction's arrow (up: next, down: previous) and
   does not skip: a glance at the title; a push on the arrow skips (2026-12-04; until then the turn skipped at once).
 
@@ -44,7 +45,7 @@ menu (a long push) works with both.
 
 A long push again closes it. The overlay's second page is called "Vehicle" now (was "Car").
 
-**Every list** closes 5 s after the last action (the track list 10 s, the call screens see above).
+**Every list** closes 5 s after the last action (the track list and the call screens: see above).
 
 Without a list from the iPhone the phone list holds "Redial" (iAP2 InitiateCall, redial; car-tested 2026-12-03) and
 "Phone app" (CarPlay's Phone app, as the TEL option) and says the list is not available; with a list they are not
@@ -66,7 +67,8 @@ Favourites are shown as "★ name", so the list in front is clear at a glance.
 - The HMI still sends its own list for the same keys, about 100 ms after them: "Connect telephone / before using" on
   PHONE, its media list ("CD/DVD not available" with CarPlay's source) on the roller, and closes it 3–4 s later.
   The cluster shows the last list it got, so nbt_knob sends its own again 40 ms after each of the HMI's (it
-  subscribes to the HMI's FBlock CA for that). The HMI's list may flash for a moment.
+  subscribes to the HMI's FBlock CA for that). The HMI's list may flash for a moment. The track list is not sent again
+  after the HMI's close: it closes with it.
 - The roller still reaches the HMI too. With the radio as the source the roller and the overlay menu are iDrive's
   (as the media keys always were); the phone lists and call screens work with any source.
 - The text is cut at 25 characters, as the HMI does.

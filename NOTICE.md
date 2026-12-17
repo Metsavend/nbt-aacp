@@ -104,6 +104,13 @@ The CarPlay protocol knowledge in `src/carplay/` (USB, iAP2, AirPlay messages, k
 bits) follows xcertplay (<https://github.com/shilapi/xcertplay>, GPL-3.0), which was read as the reference; no Kotlin
 code is included.
 
+## ChairPlay, DiPlay, BimmerGestalt
+
+Facts used for the car's position in CarPlay (`src/carplay/cp_location.c`, `cp_iap2.c`), read as documentation; no code was
+copied. ChairPlay (GPL-3.0): the form of the location sentences. DiPlay (<https://github.com/shihabal3amri/DiPlay>), pull
+request 157: iOS takes an accessory's location on one iAP2 link only. BimmerGestalt
+(<https://github.com/BimmerGestalt/AndroidAutoIdrive>): iDrive 4 counts the heading 0 to 255, counter-clockwise.
+
 ## DejaVu fonts
 
 `src/android_auto/decoder/nbt_panel_font.h` and `src/android_auto/decoder/nbt_notice.font` hold glyph bitmaps
@@ -116,6 +123,40 @@ to permit persons to whom the Font Software is furnished to do so, subject to th
 Fonts license (<https://dejavu-fonts.github.io/License.html>), whose copyright and trademark notices are reproduced
 here.
 
+## Roboto
+
+The second set of digit templates in `src/android_auto/decoder/nbt_sli.h` (`kSliTpl[1]`, 8 x 12 ink grids) is
+drawn from Roboto Bold (<https://github.com/googlefonts/roboto>), Copyright 2011 Google Inc., licensed under the
+Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>).
+
+## FreeBSD rtwn
+
+`src/wifi/rtwn/` (in `nbt_wifi`) is the RTL8821AU part of FreeBSD's rtwn(4) driver (`sys/dev/rtwn`, freebsd-src
+commit `c87fbaa7`, 2026-12-14), ported to a user program: functions extracted unchanged apart from marked lines, a
+compatibility header and glue of our own under the same terms. The register, descriptor, firmware and ROM headers it
+includes are not in this repository: the build downloads them from that commit (`scripts/wifi_deps.py`) and applies
+`patches/freebsd-rtwn-headers.patch` (includes for one folder; in four headers the parts that need FreeBSD's kernel and
+net80211 left out). Copyright (c) 2010 Damien Bergamini, (c) 2014 Kevin Lo, (c) 2015-2016 Andriy Voskoboinyk; the
+rtl8192c and if_rtwn parts under the ISC license, the others under the BSD 2-Clause license; the full notices are at
+the top of each file.
+
+## Linux rtw88
+
+`nbt_wifi` contains Linux's rtw88 driver (`drivers/net/wireless/realtek/rtw88`, Copyright Realtek Corporation),
+unmodified: the build downloads it from microsoft/WSL2-Linux-Kernel commit `a989171929be` (Linux 6.18,
+`scripts/wifi_deps.py`). It is dual-licensed GPL-2.0 OR BSD-3-Clause and used here under the BSD-3-Clause terms; the
+notices are at the top of each file. `src/wifi/rtw88/` (its kernel compatibility header and glue) is under the same
+dual license.
+
+## Realtek firmware
+
+The release payload carries Realtek's RTL8821AU firmware `rtl8821aufw.bin`, unmodified, with its licence text
+(`wifi-firmware/rtl8821aufw.bin.licence.txt`: redistribution in binary form without modification, with the copyright
+notice and disclaimer). It is not in this repository; the build takes it from `local/wifi/`
+([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md#firmware)). The same holds for the RTL8822B firmware
+`rtw8822b_fw.bin` (TP-Link Archer T3U) from linux-firmware, under the same licence text
+(`wifi-firmware/rtw8822b_fw.bin.licence.txt`), when the build has it.
+
 ## Installer
 
 The installer app bundles Python, Tcl/Tk and paramiko (LGPL-2.1, <https://www.paramiko.org/>) with its dependencies
@@ -124,7 +165,8 @@ exception). Their licenses ship inside the packaged app; the Python version uses
 
 ## Not included
 
-No BMW, Harman, NVIDIA, Cinemo or QNX software is included in this repository or its releases. The programs use the
+No BMW, Harman, NVIDIA, Cinemo or QNX software is included in this repository or its releases (Realtek's Wi-Fi
+firmware, above, only in the releases). The programs use the
 libraries that are already installed on the head unit at run time. Building requires the QNX Software Development
 Platform 6.5, which you have to obtain under its own license.
 
@@ -144,7 +186,16 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - its stability notice: `src/android_auto/decoder/nbt_notice.h`, `src/android_auto/decoder/nbt_boot_picture.h`, the
   generator `scripts/gen_notice_font.py` (the glyphs in `nbt_notice.font` stay under the DejaVu / Bitstream Vera
   font license, see [DejaVu fonts](#dejavu-fonts)) and the emulator's `scripts/emulator/notice_emu.c`
+- its speed limit sign reader `src/android_auto/decoder/nbt_sli.h`, Copyright (C) 2026 Rainer Tok, who also offers it
+  under the MIT license (`GPL-3.0-only OR MIT`); its Roboto digit templates, see [Roboto](#roboto)
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
+- the car's position for CarPlay: `src/idrive/vehicle_feed.hpp`, `src/idrive/dr_page.hpp`, `src/android_auto/knob/motion_feed.hpp` and their tests
+  (`cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` as all of `src/carplay/`)
+- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/`,
+  `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)) and `src/wifi/rtw88/` (see
+  [Linux rtw88](#linux-rtw88)), `scripts/wifi_deps.py`, and
+  `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
+  `cp_mdns_msg.c` with their tests (as all of `src/carplay/`)
 - `scripts/nbt-gpu-watch.sh` (records iDrive's graphics hang)
 - the CarPlay work: everything in `src/carplay/` (`nbt_carplay`, its parts and host tests, `lwip_port/`, the probe),
   `docs/CARPLAY.md`, `scripts/mbedtls_empty_name.py`, `scripts/carplay_deps.py`, `scripts/carplay_test.py`,

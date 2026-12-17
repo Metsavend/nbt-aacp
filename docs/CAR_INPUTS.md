@@ -98,11 +98,12 @@ or a photo of the screen with the box at a known width.
 audio unticked) while CarPlay runs, instead of `01` (`nbt_knob.cpp`, `g_btSelOff`). Car 2026-12-03: 204C takes `00`
 (`handle ...: done`), but the iPhone stayed connected. So nbt_knob now also disconnects it as iDrive's device menu does
 (`BTDDisconnectAs`, 54/00 fkt C12, profiles 03; read from HmiMain3D, where it sits next to the car-proven selection
-C13), and connects it again after the session (`BTDConnectAs`, C11, with the phone's telephone / audio bits). Not
+C13), and connects it again after the session (`BTDConnectAs`, C11: profile 3 audio, then the telephone it was: 1, or 2 for telephone 2; 2026-12-15 the
+profile turned out to be one value, not the selection's bits: 02 connected the iPhone as telephone 2). Not
 known: whether 204C takes our C11 / C12, whether the iPhone stays disconnected or connects again by itself, and whether
 it comes back afterwards. If it connects again, the car builds its own Bluetooth call next to ours.
 
-**In the car** (iDrive: Settings > Advanced: untick "Maintain Bluetooth *", reboot, plug in the iPhone):
+**In the car** (iDrive: Settings > Compatibility: untick "Maintain Bluetooth *", reboot, plug in the iPhone):
 
 1. The mode of this boot:
 ```
@@ -356,7 +357,7 @@ Automatic, from the headlights (as Android Auto's).
 
 **In the car** (CarPlay connected, Apple Maps open in CarPlay):
 
-1. Advanced > Color scheme > Night. Within a second CarPlay should turn dark. Then:
+1. Features > Color scheme > Night. Within a second CarPlay should turn dark. Then:
 ```
 %CAR% "grep 'night mode' /fs/ram3/nbt-aa-native/carplay-*.log"
 ```

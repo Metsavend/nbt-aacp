@@ -16,6 +16,10 @@ int aead_open(const unsigned char key[32], const unsigned char nonce[12], const 
 void nonce_label(unsigned char nonce[12], const char* label);          /* 4 zero bytes, 8 ASCII bytes */
 void nonce_counter(unsigned char nonce[12], unsigned long long counter);   /* 4 zero bytes, 8 bytes LE */
 
+/* the authentication chip's signature against its certificate (2.0B: RSA-1024, PKCS #1 v1.5 over a SHA-1 digest):
+ * 1 it signs dg (as the digest itself or hashed once more), 0 it does not, -1 no RSA-1024 key in the certificate */
+int acp_signature_fits(const unsigned char* cert, unsigned certn, const unsigned char* dg, unsigned dn,
+                       const unsigned char* sig, unsigned sn);
 void sha1_of(unsigned char out[20], const unsigned char* a, unsigned an, const unsigned char* b, unsigned bn);
 void sha256_of(unsigned char out[32], const unsigned char* a, unsigned an, const unsigned char* b, unsigned bn);
 void sha512_of(unsigned char out[64], const unsigned char* a, unsigned an, const unsigned char* b, unsigned bn);

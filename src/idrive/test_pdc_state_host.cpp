@@ -45,6 +45,9 @@ int main()
     check(parkDisplayOpening(10, true) && !parkDisplayOpening(10, false), "the park display (app 10) opening counts, closing not");
     check(!parkDisplayOpening(11, true) && !parkDisplayOpening(12, true) && !parkDisplayOpening(1, true),
           "other macro applications (side view 11, night vision 12, multimedia 1) change nothing");
+    check(parkDisplayOpening(12, true, 12) && !parkDisplayOpening(12, false, 12) &&
+          !parkDisplayOpening(10, true, 12) && !parkDisplayOpening(13, true, 12),
+          "older firmware (B13322A): park display app 12 opens, app 10 / 13 do not");
 
     // first reverse, plugin log 3041.631 ff.: N, the park display opens, then R, then PDCStatus 1 after 1.1 s
     for (int fixed = 0; fixed <= 1; ++fixed) {

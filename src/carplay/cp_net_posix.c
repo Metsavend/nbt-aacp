@@ -182,3 +182,46 @@ const char* net_text(const struct net_addr* a, char* buf, unsigned size)
     snprintf(buf, size, "%s:%u", ip, a->port);
     return buf;
 }
+
+void net_addr_v4(struct net_addr* a, const unsigned char ip[4], unsigned short port)
+{
+    memset(a, 0, sizeof(*a));
+    memcpy(a->ip, ip, 4);
+    a->v4 = 1;
+    a->port = port;
+}
+
+int net_addr_get_v4(const struct net_addr* a, unsigned char ip[4])
+{
+    if (!a->v4)
+        return -1;
+    memcpy(ip, a->ip, 4);
+    return 0;
+}
+
+void net_set_ttl(int s, int ttl)
+{
+    setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
+    setsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
+}
+
+int net_tcp_connect(const struct net_addr* to, int timeout_ms)
+{
+    struct sockaddr_in a;
+    struct timeval tv;
+    const int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0)
+        return -1;
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(to->port);
+    memcpy(&a.sin_addr, to->ip, 4);
+    if (connect(s, (struct sockaddr*)&a, sizeof(a)) < 0) {
+        close(s);
+        return -1;
+    }
+    return s;
+}

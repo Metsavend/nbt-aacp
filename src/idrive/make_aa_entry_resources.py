@@ -91,7 +91,7 @@ GERMAN = {
     79: 'Einstellungen.',
     # Advanced (2026-12-06): the note, the selection rows (by the choice), the TEL and voice rows (by the phone), the
     # selection pages' titles (aa_entry_plugin.cpp kChoices, kTxtTel*, kTxtVoice*)
-    80: 'Optionen mit * gelten nach Neustart (unten)',
+    80: 'Optionen mit * gelten nach Erweitert > Neustart',
     81: 'Bei Verbindung oeffnen: Nie',
     82: 'Bei Verbindung oeffnen: Beim Start',
     83: 'Bei Verbindung oeffnen: Immer',
@@ -119,6 +119,16 @@ GERMAN = {
     193: 'Audioquelle *: F6 (wie 2026.12.04)',
     194: 'Audioquelle',
     195: 'CarPlay / Android Auto als Quelle abspielen',
+    196: 'Funktionen',
+    197: 'Kompatibilitaet',
+    # where the phone map's speed limit shows (Features, 2026-12-15): the row by the choice (aa_entry_plugin.cpp
+    # kChoices), its page's title and grey question
+    198: 'Tempolimit der Handykarte: Aus',
+    199: 'Tempolimit der Handykarte: Kombi und HUD',
+    200: 'Tempolimit der Handykarte: Nur Kombi',
+    201: 'Tempolimit der Handykarte: Nur HUD',
+    202: 'Tempolimit',
+    203: 'Tempolimit der Handykarte (kann vom Fahrzeug abweichen)',
     # About (Settings, user 2026-12-06)
     144: 'Info',
     145: 'NBT AACP, CarPlay und Android Auto fuer BMW NBT',
@@ -132,6 +142,9 @@ GERMAN = {
     # Logging (Advanced, page 56, user 2026-12-07): the row and title, the note on the * (the checkbox's text is in the XML)
     162: 'Protokollierung',
     163: '* Gilt nach einem Neustart',
+    204: 'Koppelnavigation',
+    205: 'Koppelnavigation neu anlernen',
+    206: 'Koppelnavigation neu anlernen?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -199,7 +212,7 @@ ENGLISH = {
     69: 'Settings.',
     79: 'Settings.',
     # Advanced (2026-12-06): see the German texts above
-    80: 'Options marked * apply after a reboot (last entry)',
+    80: 'Options marked * apply after Advanced > Reboot',
     81: 'Open when connected: Never',
     82: 'Open when connected: At startup',
     83: 'Open when connected: Always',
@@ -224,6 +237,14 @@ ENGLISH = {
     193: 'Audio source *: F6 (as in 2026.12.04)',
     194: 'Audio source',
     195: 'Play CarPlay / Android Auto sound as source',
+    196: 'Features',
+    197: 'Compatibility',
+    198: 'Phone map speed limit: Off',
+    199: 'Phone map speed limit: Cluster and HUD',
+    200: 'Phone map speed limit: Cluster only',
+    201: 'Phone map speed limit: HUD only',
+    202: 'Speed limit',
+    203: "Phone map speed limit (may differ from car's sign)",
     # About (Settings, user 2026-12-06; 145..148 the user's words, 2026-12-07)
     144: 'About',
     145: 'NBT AACP, CarPlay and Android Auto for BMW NBT',
@@ -237,6 +258,10 @@ ENGLISH = {
     # Logging (Advanced, page 56, user 2026-12-07): the row and title, the note on the * (the checkbox's text is in the XML)
     162: 'Logging',
     163: '* Applies after a reboot',
+    # Dead reckoning (Advanced, pages 61 and 62, user 2026-12-15)
+    204: 'Dead reckoning',
+    205: 'Reset dead reckoning learning',
+    206: 'Reset dead reckoning learning?',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122

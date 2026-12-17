@@ -72,7 +72,8 @@ if test -e $R/service.lock; then
   esac
   if kill -0 $pid 2>/dev/null; then echo "service already running (lock, pid $pid)"; exit 0; fi
   echo "service.lock left by native_service pid $pid, which is gone: its programs stopped, the lock removed"
-  slay -f -Q oneplus_native nbt_carplay nbt_knob nbt_hwvideo decode_runner fifo_http accessory_window 2>/dev/null
+  slay -f -Q oneplus_native nbt_carplay nbt_knob nbt_hwvideo decode_runner fifo_http accessory_window nbt_wifi \
+    nbt_iapgate 2>/dev/null
   sleep 1
   rm -f $R/service.lock
 fi
@@ -125,6 +126,16 @@ rm -f $R/nbt_carplay
 if test -f $S/nbt_carplay -a ! -e $P/carplay.off -a -e $R/decoder.mode; then
   cp $S/nbt_carplay $R/nbt_carplay && chmod 700 $R/nbt_carplay && echo "CarPlay: nbt_carplay"
 fi
+# Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): with CarPlay on, a USB Wi-Fi stick 2357:011e makes the
+# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel). touch
+# $P/wifi.off = sticks left alone. An nbt_wifi or nbt_iapgate left by a native_service that was killed (restart.sh) is
+# ended first: one of each, the new service starts them again.
+slay -f -Q nbt_wifi nbt_iapgate 2>/dev/null
+rm -f $R/nbt_wifi $R/nbt_iapgate $R/wifi.sock
+if test -f $R/nbt_carplay -a -f $S/nbt_wifi -a -f $S/nbt_iapgate -a ! -e $P/wifi.off; then
+  cp $S/nbt_wifi $R/nbt_wifi && chmod 700 $R/nbt_wifi && cp $S/nbt_iapgate $R/nbt_iapgate && chmod 700 $R/nbt_iapgate &&
+    echo "local wireless: nbt_wifi (USB Wi-Fi stick 2357:011e)"
+fi
 DPI=140
 if test -f $P/vid.dpi; then DPI=`sed 1q $P/vid.dpi`; fi
 # picture mode (car-tested 2026-11-08), one flag file in $P, none = classic 800x300 stretched to the whole display:
@@ -136,6 +147,8 @@ if test -f $P/vid.dpi; then DPI=`sed 1q $P/vid.dpi`; fi
 # Default without any flag: anamorph ("Breitbild" in the Android Auto page, which writes split800 or anamorph);
 # $P/classic restores the old 800x300 picture.
 rm -f $R/center800 $R/anamorph $R/split800
+# "Enable MINI screen" wins over split screen: the flag goes, so "Full screen display" shows ticked too
+test -e $P/mini-screen && rm -f $P/split800
 MODE=anamorph
 for m in split800 center800 anamorph classic; do
   if test -e $P/$m; then MODE=$m; break; fi
@@ -172,6 +185,11 @@ else
   rm -f /fs/ram3/nbt-aa-logging
 fi
 export NBT_AA_VERSION="${V:-unknown}" NBT_AA_SLOT="${S##*/}"
+# Features > "Use the car's GPS in CarPlay / Android Auto" (car-gps-on; Rainer Tok's): nbt_carplay offers the iPhone the
+# car's position (docs/CARPLAY.md), nbt_knob listens for the wheels; the Android Auto session declares the LOCATION sensor
+# and sends the car's position (patches/nbt-aad-zz-sensor-gps.patch); decided at boot, as the plugin subscribes to the
+# car's GPS only at its start
+if test -e $P/car-gps-on; then export NBT_CAR_GPS=1; echo "car GPS for CarPlay / Android Auto: on"; fi
 cd $R
 NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >$NL 2>&1 &
 echo "native_service started pid=$!"
@@ -197,6 +215,10 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
     HA=--6wa-hud
     read HG < $P/hud-6wa
   fi
+  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Features, file cluster-f15-hud);
+  # on a 6WB nbt_cluster leaves it unused
+  F15=
+  test -e $P/cluster-f15-hud && F15=--f15-hud
   if test -n "$HG"; then
     (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster --layout $CL $CLX --hud "$HG" </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   else

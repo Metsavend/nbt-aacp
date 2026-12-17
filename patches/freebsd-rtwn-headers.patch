@@ -1,0 +1,410 @@
+FreeBSD sys/dev/rtwn headers (commit c87fbaa73f68) for nbt_wifi (src/wifi/rtwn/rtwn_r21au.c, rtwn_port.h):
+the includes as the flat src/wifi/rtwn folder has them; in if_rtwn_ridx.h, r12a.h, r12a_var.h and r21a.h the
+parts that need FreeBSD's kernel and net80211 left out. Applied by scripts/wifi_deps.py (build_all.py) to a copy.
+BSD-2-Clause, as the files (NOTICE.md, FreeBSD rtwn).
+
+diff --git a/sys/dev/rtwn/if_rtwn_ridx.h b/sys/dev/rtwn/if_rtwn_ridx.h
+--- a/sys/dev/rtwn/if_rtwn_ridx.h
++++ b/sys/dev/rtwn/if_rtwn_ridx.h
+@@ -71,62 +71,6 @@
+ #define RTWN_RATE_IS_VHT(rate) \
+ 	((rate) >= RTWN_RIDX_VHT_MCS_SHIFT && (rate) <= RTWN_RIDX_COUNT)
+ 
+-static const uint8_t ridx2rate[] =
+-	{ 2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108 };
+-
+-static __inline uint8_t
+-rate2ridx(uint8_t rate)
+-{
+-	if (rate & IEEE80211_RATE_MCS) {
+-		return ((rate & 0xf) + RTWN_RIDX_HT_MCS_SHIFT);
+-	}
+-	switch (rate) {
+-	/* 11g */
+-	case 12:	return (RTWN_RIDX_OFDM6);
+-	case 18:	return (RTWN_RIDX_OFDM9);
+-	case 24:	return (RTWN_RIDX_OFDM12);
+-	case 36:	return (RTWN_RIDX_OFDM18);
+-	case 48:	return (RTWN_RIDX_OFDM24);
+-	case 72:	return (RTWN_RIDX_OFDM36);
+-	case 96:	return (RTWN_RIDX_OFDM48);
+-	case 108:	return (RTWN_RIDX_OFDM54);
+-	/* 11b */
+-	case 2:		return (RTWN_RIDX_CCK1);
+-	case 4:		return (RTWN_RIDX_CCK2);
+-	case 11:	return (RTWN_RIDX_CCK55);
+-	case 22:	return (RTWN_RIDX_CCK11);
+-	default:
+-		printf("%s: called; unknown rate (%d)\n", __func__, rate);
+-		return (RTWN_RIDX_UNKNOWN);
+-	}
+-}
+-
+-/* XXX move to net80211 */
+-static __inline__ uint8_t
+-rtwn_ctl_mcsrate(const struct ieee80211_rate_table *rt, uint8_t ridx)
+-{
+-	uint8_t cix, rate;
+-
+-	/* Check if we are using MCS rate. */
+-	KASSERT(RTWN_RATE_IS_HT(ridx), ("bad mcs rate index %d", ridx));
+-
+-	rate = RTWN_RIDX_TO_MCS(ridx) | IEEE80211_RATE_MCS;
+-	cix = rt->info[rt->rateCodeToIndex[rate]].ctlRateIndex;
+-	KASSERT(cix != (uint8_t)-1, ("rate %d (%d) has no info", rate, ridx));
+-	return (rt->info[cix].dot11Rate);
+-}
+-
+-/* VHT version of rtwn_ctl_mcsrate */
+-/* XXX TODO: also should move this to net80211 */
+-static __inline__ uint8_t
+-rtwn_ctl_vhtrate(const struct ieee80211_rate_table *rt, uint8_t ridx)
+-{
+-
+-	/* Check if we are using VHT MCS rate. */
+-	KASSERT(RTWN_RATE_IS_VHT(ridx), ("bad mcs rate index %d", ridx));
+-
+-	/* TODO: there's no VHT tables, so for now just stick to OFDM12 */
+-	return (24);
+-}
++/* nbt_wifi (2026-12-14): ridx2rate, rate2ridx and the net80211 rate-table helpers removed. */
+ 
+ #endif	/* IF_RTWN_RIDX_H */
+diff --git a/sys/dev/rtwn/rtl8812a/r12a.h b/sys/dev/rtwn/rtl8812a/r12a.h
+--- a/sys/dev/rtwn/rtl8812a/r12a.h
++++ b/sys/dev/rtwn/rtl8812a/r12a.h
+@@ -23,6 +23,8 @@
+  * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+  * SUCH DAMAGE.
+  */
++
++/* nbt_wifi (2026-12-14): only the constants kept; the function prototypes removed. */
+ 
+ #ifndef RTL8812A_H
+ #define RTL8812A_H
+@@ -53,88 +55,11 @@
+ /*
+  * Function declarations.
+  */
+-/* r12a_attach.c */
+-void	r12a_vap_preattach(struct rtwn_softc *, struct ieee80211vap *);
+-void	r12a_detach_private(struct rtwn_softc *);
+ 
+-/* r12a_beacon.c */
+-void	r12a_beacon_init(struct rtwn_softc *, void *, int);
+-void	r12a_beacon_set_rate(void *, int);
+-void	r12a_sta_beacon_enable(struct rtwn_softc *, int, bool);
+-
+-/* r12a_calib.c */
+-void	r12a_save_bb_afe_vals(struct rtwn_softc *, uint32_t[],
+-	    const uint16_t[], int);
+-void	r12a_restore_bb_afe_vals(struct rtwn_softc *, uint32_t[],
+-	    const uint16_t[], int);
+-void	r12a_save_rf_vals(struct rtwn_softc *, uint32_t[],
+-	    const uint8_t[], int);
+-void	r12a_restore_rf_vals(struct rtwn_softc *, uint32_t[],
+-	    const uint8_t[], int);
+-void	r12a_lc_calib(struct rtwn_softc *);
+ #ifndef RTWN_WITHOUT_UCODE
+-int	r12a_iq_calib_fw_supported(struct rtwn_softc *);
+-#endif
+-void	r12a_iq_calib_sw(struct rtwn_softc *);
+-void	r12a_iq_calib(struct rtwn_softc *);
+-
+-/* r12a_caps.c */
+-int	r12a_ioctl_net(struct ieee80211com *, u_long, void *);
+-
+-/* r12a_chan.c */
+-void	r12a_fix_spur(struct rtwn_softc *, struct ieee80211_channel *);
+-void	r12a_set_chan(struct rtwn_softc *, struct ieee80211_channel *);
+-void	r12a_set_band_2ghz(struct rtwn_softc *, uint32_t);
+-void	r12a_set_band_5ghz(struct rtwn_softc *, uint32_t);
+-
+-/* r12a_fw.c */
+-#ifndef RTWN_WITHOUT_UCODE
+-void	r12a_fw_reset(struct rtwn_softc *, int);
+-void	r12a_fw_download_enable(struct rtwn_softc *, int);
+-void	r12a_set_media_status(struct rtwn_softc *, int);
+-int	r12a_set_pwrmode(struct rtwn_softc *, struct ieee80211vap *,
+-	    int);
+-void	r12a_iq_calib_fw(struct rtwn_softc *);
+ #endif
+ 
+-/* r12a_init.c */
+-int	r12a_check_condition(struct rtwn_softc *, const uint8_t[]);
+-int	r12a_set_page_size(struct rtwn_softc *);
+-void	r12a_init_edca(struct rtwn_softc *);
+-void	r12a_init_bb(struct rtwn_softc *);
+-void	r12a_init_rf(struct rtwn_softc *);
+-void	r12a_crystalcap_write(struct rtwn_softc *);
+-int	r12a_power_on(struct rtwn_softc *);
+-void	r12a_power_off(struct rtwn_softc *);
+-void	r12a_init_intr(struct rtwn_softc *);
+-void	r12a_init_antsel(struct rtwn_softc *);
+-
+-/* r12a_led.c */
+-void	r12a_set_led(struct rtwn_softc *, int, int);
+-
+-/* r12a_rf.c */
+-uint32_t	r12a_rf_read(struct rtwn_softc *, int, uint8_t);
+-uint32_t	r12a_c_cut_rf_read(struct rtwn_softc *, int, uint8_t);
+-void		r12a_rf_write(struct rtwn_softc *, int, uint8_t, uint32_t);
+-
+-/* r12a_rom.c */
+-void	r12a_parse_rom_common(struct rtwn_softc *, uint8_t *);
+-void	r12a_parse_rom(struct rtwn_softc *, uint8_t *);
+-
+-/* r12a_rx.c */
+-void	r12a_ratectl_tx_complete(struct rtwn_softc *, uint8_t *, int);
+-void	r12a_handle_c2h_report(struct rtwn_softc *, uint8_t *, int);
+-int	r12a_check_frame_checksum(struct rtwn_softc *, struct mbuf *);
+-uint8_t	r12a_rx_radiotap_flags(const void *);
+-void	r12a_get_rx_stats(struct rtwn_softc *, struct ieee80211_rx_stats *,
+-	    const void *, const void *);
+-
+-/* r12a_tx.c */
+-void	r12a_fill_tx_desc(struct rtwn_softc *, struct ieee80211_node *,
+-	    struct mbuf *, void *, uint8_t, bool, int);
+-void	r12a_fill_tx_desc_raw(struct rtwn_softc *, struct ieee80211_node *,
+-	    struct mbuf *, void *, const struct ieee80211_bpf_params *);
+-void	r12a_fill_tx_desc_null(struct rtwn_softc *, void *, int, int, int);
+-uint8_t	r12a_tx_radiotap_flags(const void *);
++#ifndef RTWN_WITHOUT_UCODE
++#endif
+ 
+ #endif	/* RTL8812A_H */
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_fw_cmd.h b/sys/dev/rtwn/rtl8812a/r12a_fw_cmd.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_fw_cmd.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_fw_cmd.h
+@@ -27,7 +27,7 @@
+ #ifndef R12A_FW_CMD_H
+ #define R12A_FW_CMD_H
+ 
+-#include <dev/rtwn/rtl8188e/r88e_fw_cmd.h>
++#include "r88e_fw_cmd.h"
+ 
+ /*
+  * Host to firmware commands.
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_reg.h b/sys/dev/rtwn/rtl8812a/r12a_reg.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_reg.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_reg.h
+@@ -27,7 +27,7 @@
+ #ifndef R12A_REG_H
+ #define R12A_REG_H
+ 
+-#include <dev/rtwn/rtl8188e/r88e_reg.h>
++#include "r88e_reg.h"
+ 
+ /*
+  * MAC registers.
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_rom_defs.h b/sys/dev/rtwn/rtl8812a/r12a_rom_defs.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_rom_defs.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_rom_defs.h
+@@ -27,7 +27,7 @@
+ #ifndef R12A_ROM_DEFS_H
+ #define R12A_ROM_DEFS_H
+ 
+-#include <dev/rtwn/rtl8192c/r92c_rom_defs.h>
++#include "r92c_rom_defs.h"
+ 
+ #define R12A_GROUP_2G		6
+ #define R12A_GROUP_5G		14
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_rom_image.h b/sys/dev/rtwn/rtl8812a/r12a_rom_image.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_rom_image.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_rom_image.h
+@@ -27,7 +27,7 @@
+ #ifndef R12A_ROM_IMAGE_H
+ #define R12A_ROM_IMAGE_H
+ 
+-#include <dev/rtwn/rtl8812a/r12a_rom_defs.h>
++#include "r12a_rom_defs.h"
+ 
+ #define R12A_DEF_TX_PWR_2G	0x2d
+ #define R12A_DEF_TX_PWR_5G	0xfe
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_rx_desc.h b/sys/dev/rtwn/rtl8812a/r12a_rx_desc.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_rx_desc.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_rx_desc.h
+@@ -27,7 +27,7 @@
+ #ifndef R12A_RX_DESC_H
+ #define R12A_RX_DESC_H
+ 
+-#include <dev/rtwn/rtl8192c/r92c_rx_desc.h>
++#include "r92c_rx_desc.h"
+ 
+ /* Rx MAC descriptor defines (chip-specific). */
+ /* Rx dword 1 */
+diff --git a/sys/dev/rtwn/rtl8812a/r12a_var.h b/sys/dev/rtwn/rtl8812a/r12a_var.h
+--- a/sys/dev/rtwn/rtl8812a/r12a_var.h
++++ b/sys/dev/rtwn/rtl8812a/r12a_var.h
+@@ -24,10 +24,12 @@
+  * SUCH DAMAGE.
+  */
+ 
++/* nbt_wifi (2026-12-14): the net80211 members (DFS newstate, scan hooks, channel-check task) removed. */
++
+ #ifndef R12A_VAR_H
+ #define R12A_VAR_H
+ 
+-#include <dev/rtwn/rtl8812a/r12a_rom_defs.h>
++#include "r12a_rom_defs.h"
+ 
+ struct r12a_softc {
+ 	uint8_t			chip;
+@@ -40,7 +42,6 @@
+ #define R12A_RADAR_ENABLED	0x08
+ 
+ 	int			rs_radar;
+-	struct timeout_task	rs_chan_check;
+ 
+ 	/* ROM variables */
+ 	int			ext_pa_2g:1,
+@@ -78,11 +79,6 @@
+ 	int8_t	bw160_tx_pwr_diff_5g[R12A_MAX_RF_PATH][R12A_MAX_TX_COUNT];
+ 
+ 	int		sc_ant;
+-
+-	int		(*rs_newstate[RTWN_PORT_COUNT])(struct ieee80211vap *,
+-			    enum ieee80211_state, int);
+-	void		(*rs_scan_start)(struct ieee80211com *);
+-	void		(*rs_scan_end)(struct ieee80211com *);
+ 
+ 	void		(*rs_crystalcap_write)(struct rtwn_softc *);
+ 	void		(*rs_fix_spur)(struct rtwn_softc *,
+diff --git a/sys/dev/rtwn/rtl8812a/usb/r12au_reg.h b/sys/dev/rtwn/rtl8812a/usb/r12au_reg.h
+--- a/sys/dev/rtwn/rtl8812a/usb/r12au_reg.h
++++ b/sys/dev/rtwn/rtl8812a/usb/r12au_reg.h
+@@ -27,7 +27,7 @@
+ #ifndef R12AU_REG_H
+ #define R12AU_REG_H
+ 
+-#include <dev/rtwn/rtl8188e/usb/r88eu_reg.h>
+-#include <dev/rtwn/rtl8812a/r12a_reg.h>
++#include "r88eu_reg.h"
++#include "r12a_reg.h"
+ 
+ #endif	/* R12AU_REG_H */
+diff --git a/sys/dev/rtwn/rtl8812a/usb/r12au_tx_desc.h b/sys/dev/rtwn/rtl8812a/usb/r12au_tx_desc.h
+--- a/sys/dev/rtwn/rtl8812a/usb/r12au_tx_desc.h
++++ b/sys/dev/rtwn/rtl8812a/usb/r12au_tx_desc.h
+@@ -27,7 +27,7 @@
+ #ifndef R12AU_TX_DESC_H
+ #define R12AU_TX_DESC_H
+ 
+-#include <dev/rtwn/rtl8812a/r12a_tx_desc.h>
++#include "r12a_tx_desc.h"
+ 
+ /* Tx MAC descriptor (USB). */
+ struct r12au_tx_desc {
+diff --git a/sys/dev/rtwn/rtl8821a/r21a.h b/sys/dev/rtwn/rtl8821a/r21a.h
+--- a/sys/dev/rtwn/rtl8821a/r21a.h
++++ b/sys/dev/rtwn/rtl8821a/r21a.h
+@@ -24,6 +24,8 @@
+  * SUCH DAMAGE.
+  */
+ 
++/* nbt_wifi (2026-12-14): only the constants kept; the function prototypes removed. */
++
+ #ifndef RTL8821A_H
+ #define RTL8821A_H
+ 
+@@ -40,38 +42,8 @@
+ /*
+  * Function declarations.
+  */
+-/* r21a_beacon.c */
+-void	r21a_beacon_init(struct rtwn_softc *, void *, int);
+-void	r21a_beacon_select(struct rtwn_softc *, int);
+ 
+-/* r21a_calib.c */
+ #ifndef RTWN_WITHOUT_UCODE
+-int	r21a_iq_calib_fw_supported(struct rtwn_softc *);
+ #endif
+-void	r21a_iq_calib_sw(struct rtwn_softc *);
+-
+-/* r21a_chan.c */
+-void	r21a_set_band_2ghz(struct rtwn_softc *, uint32_t);
+-void	r21a_set_band_5ghz(struct rtwn_softc *, uint32_t);
+-
+-/* r21a_fw.c */
+-void	r21a_fw_reset(struct rtwn_softc *, int);
+-
+-/* r21a_init.c */
+-int	r21a_power_on(struct rtwn_softc *);
+-void	r21a_power_off(struct rtwn_softc *);
+-int	r21a_check_condition(struct rtwn_softc *, const uint8_t[]);
+-void	r21a_crystalcap_write(struct rtwn_softc *);
+-int	r21a_init_bcnq1_boundary(struct rtwn_softc *);
+-void	r21a_init_ampdu_fwhw(struct rtwn_softc *);
+-
+-/* r21a_led.c */
+-void	r21a_set_led(struct rtwn_softc *, int, int);
+-
+-/* r21a_rom.c */
+-void	r21a_parse_rom(struct rtwn_softc *, uint8_t *);
+-
+-/* r21a_rx.c */
+-int8_t	r21a_get_rssi_cck(struct rtwn_softc *, void *);
+ 
+ #endif	/* RTL8821A_H */
+diff --git a/sys/dev/rtwn/rtl8821a/r21a_reg.h b/sys/dev/rtwn/rtl8821a/r21a_reg.h
+--- a/sys/dev/rtwn/rtl8821a/r21a_reg.h
++++ b/sys/dev/rtwn/rtl8821a/r21a_reg.h
+@@ -27,7 +27,7 @@
+ #ifndef R21A_REG_H
+ #define R21A_REG_H
+ 
+-#include <dev/rtwn/rtl8812a/r12a_reg.h>
++#include "r12a_reg.h"
+ 
+ /*
+  * MAC registers.
+diff --git a/sys/dev/rtwn/rtl8821a/usb/r21au_reg.h b/sys/dev/rtwn/rtl8821a/usb/r21au_reg.h
+--- a/sys/dev/rtwn/rtl8821a/usb/r21au_reg.h
++++ b/sys/dev/rtwn/rtl8821a/usb/r21au_reg.h
+@@ -27,7 +27,7 @@
+ #ifndef R21AU_REG_H
+ #define R21AU_REG_H
+ 
+-#include <dev/rtwn/rtl8812a/usb/r12au_reg.h>
+-#include <dev/rtwn/rtl8821a/r21a_reg.h>
++#include "r12au_reg.h"
++#include "r21a_reg.h"
+ 
+ #endif	/* R21AU_REG_H */
+diff --git a/sys/dev/rtwn/rtl8188e/r88e_reg.h b/sys/dev/rtwn/rtl8188e/r88e_reg.h
+--- a/sys/dev/rtwn/rtl8188e/r88e_reg.h
++++ b/sys/dev/rtwn/rtl8188e/r88e_reg.h
+@@ -20,7 +20,7 @@
+ #ifndef R88E_REG_H
+ #define R88E_REG_H
+ 
+-#include <dev/rtwn/rtl8192c/r92c_reg.h>
++#include "r92c_reg.h"
+ 
+ /*
+  * MAC registers.
+diff --git a/sys/dev/rtwn/rtl8188e/usb/r88eu_reg.h b/sys/dev/rtwn/rtl8188e/usb/r88eu_reg.h
+--- a/sys/dev/rtwn/rtl8188e/usb/r88eu_reg.h
++++ b/sys/dev/rtwn/rtl8188e/usb/r88eu_reg.h
+@@ -20,7 +20,7 @@
+ #ifndef R88EU_REG_H
+ #define R88EU_REG_H
+ 
+-#include <dev/rtwn/rtl8192c/usb/r92cu_reg.h>
+-#include <dev/rtwn/rtl8188e/r88e_reg.h>
++#include "r92cu_reg.h"
++#include "r88e_reg.h"
+ 
+ #endif	/* R88EU_REG_H */
+diff --git a/sys/dev/rtwn/rtl8192c/usb/r92cu_reg.h b/sys/dev/rtwn/rtl8192c/usb/r92cu_reg.h
+--- a/sys/dev/rtwn/rtl8192c/usb/r92cu_reg.h
++++ b/sys/dev/rtwn/rtl8192c/usb/r92cu_reg.h
+@@ -20,7 +20,7 @@
+ #ifndef R92CU_REG_H
+ #define R92CU_REG_H
+ 
+-#include <dev/rtwn/rtl8192c/r92c_reg.h>
++#include "r92c_reg.h"
+ 
+ /*
+  * MAC registers.

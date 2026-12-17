@@ -30,9 +30,10 @@
 //   fkt C30  0x80 = one step up, 0x7e = one step down, 0x7f = no step (also sent with every press)
 //   fkt C31  01 pressed, 00 released
 // Startup NEXT (user 2026-11-17: once per start, Android Auto skipped to the next song; knob.log of that boot showed one
-// WHEEL_UP ~30-60 s after start with nobody touching the roller): the first C30 after nbt_knob starts is a status
-// report, not a turn, and is only taken as the baseline now; and only 0x80 / 0x7e count as one step (before, any value
-// above / below 0x7f did). The raw value is logged.
+// WHEEL_UP ~30-60 s after start with nobody touching the roller): only 0x80 / 0x7e count as one step (before, any value
+// above / below 0x7f did). That status report is ff, 40-90 s after start, in every tester's knob.log we have (2026-12-15).
+// The raw value is logged. The first C30 is no longer skipped as a baseline: in two logs it was a real turn (7e;
+// discussion 71, and jacksonattwood's in discussion 58, where the cluster then showed the HMI's empty list).
 // Phone list (user 2026-11-17: the roller also skipped songs while scrolling the contact list opened with the steering
 // wheel phone button). Car trace 2026-11-17: the phone button = 15/02 fkt 400 (01 pressed, 00 released); nothing on MOST
 // marks the list closing. So after the phone button the roller stays with iDrive until it has been still for
@@ -102,6 +103,7 @@
 #include "kombi_list.hpp"
 #include "car/ccs_config.hpp"
 #include "car/ccs_input.hpp"
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -120,6 +122,10 @@
 #include "log_stamp.hpp"
 #include "call_after_ring.hpp"
 #include "panel_keys.hpp"
+#include "source_restore.hpp"
+#include "motion_feed.hpp"
+#include "bt_start.hpp"
+#include "bt_user.hpp"
 #define printf stamped
 
 namespace {
@@ -359,12 +365,6 @@ void onWheel(const nbt::most::View& m, void*) {
     // the same message once per HMI receiver, ~1 ms apart: take the first copy only
     if (m.fkt == g_wheelLastFkt && v == g_wheelLastVal && t - g_wheelLastMs < 40) return;
     g_wheelLastFkt = m.fkt; g_wheelLastVal = v; g_wheelLastMs = t;
-    static bool seenC30 = false;
-    if (m.fkt == 0xC30 && !seenC30) {
-        seenC30 = true;
-        printf("[Wheel] first roller status %02x after start: baseline only, no key\n", v);
-        return;
-    }
     if (nowMs() < g_listUntil) {                                         // scrolling iDrive's phone list
         if (m.fkt == 0xC30) g_listUntil = nowMs() + g_listHoldMs;
         printf("[Wheel] %s %02x: phone list open, not for the phone\n", m.fkt == 0xC30 ? "roller" : "push", v);
@@ -412,25 +412,105 @@ bool g_wePaused = false;        // the last pause came from us (resume only then
 long long g_auxLeftMs = -100000; // when onSource paused on source leave (under g_auxMx)
 pthread_mutex_t g_auxMx = PTHREAD_MUTEX_INITIALIZER;
 
-bool sessionRunning() {
-    char buf[160];
-    FILE* f = fopen("/fs/ram3/nbt-aa-state", "r");
-    if (!f) return false;
-    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    return strstr(buf, "state=running") != 0;
+// native_service's state file, read at most once per 100 ms for all its readers: its ~40 callers, on the main loop and
+// the MOST / controller threads, opened it 100-160 times a second, each an open + read + close on /fs/ram3. What it
+// holds (state=, phone=, session=, reboot=, kind=) changes only when a session's state does; native_service rewrites
+// it every 2 s. 20 ms until 2026-12-12 (still ~40 opens a second on the emulator); nbt_cluster reads it every 250 ms,
+// nbt_decoder every 500 ms.
+pthread_mutex_t g_stateMx = PTHREAD_MUTEX_INITIALIZER;
+char g_stateBuf[160];
+long long g_stateReadMs = -1000;
+
+void stateRead() {   // under g_stateMx
+    const long long now = nowMs();
+    if (now - g_stateReadMs < 100) return;
+    g_stateReadMs = now;
+    size_t n = 0;
+    if (FILE* f = fopen("/fs/ram3/nbt-aa-state", "r")) {
+        n = fread(g_stateBuf, 1, sizeof(g_stateBuf) - 1, f);
+        fclose(f);
+    }
+    g_stateBuf[n] = 0;
 }
 
+bool stateHas(const char* what) {
+    pthread_mutex_lock(&g_stateMx);
+    stateRead();
+    const bool has = strstr(g_stateBuf, what) != 0;
+    pthread_mutex_unlock(&g_stateMx);
+    return has;
+}
+
+void stateText(char* out, size_t size) {   // the whole file, as stateHas sees it
+    pthread_mutex_lock(&g_stateMx);
+    stateRead();
+    snprintf(out, size, "%s", g_stateBuf);
+    pthread_mutex_unlock(&g_stateMx);
+}
+
+bool sessionRunning() { return stateHas("state=running"); }
+
 // the session is CarPlay's (native_service's kind= line)
-bool carPlaySession() {
-    char buf[160];
-    FILE* f = fopen("/fs/ram3/nbt-aa-state", "r");
-    if (!f) return false;
-    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    return strstr(buf, "kind=carplay") != 0;
+bool carPlaySession() { return stateHas("kind=carplay"); }
+
+// The flag files in /fs/ram3 that the main loop looks at on every pass (emulator 2026-12-12: about 10 of them, ~300
+// lookups a second by path, and serving those cost devb-ram and procnto twice nbt_knob's own CPU): one read of the
+// directory per 20 ms instead, for all of them. A flag whose answer differs from its last one is looked up by its path
+// before the change counts, so an entry missed in a read (renamed during it) never makes a false transition. Our own
+// writes to such a flag call flagsChanged(). Only for the main loop's flags: the callback threads' look-ups stay by path.
+pthread_mutex_t g_flagsMx = PTHREAD_MUTEX_INITIALIZER;
+long long g_flagsReadMs = -1000;
+bool g_flagsOk = false;          // the read got the whole directory
+char g_flagsNames[4096];         // "\n<name>\n<name>\n..."
+struct FlagLast { const char* path; bool has; };
+FlagLast g_flagsLast[16];
+int g_flagsLastN = 0;
+
+void flagsChanged() {
+    pthread_mutex_lock(&g_flagsMx);
+    g_flagsReadMs = -1000;
+    pthread_mutex_unlock(&g_flagsMx);
+}
+
+bool flagHas(const char* path) {   // path: /fs/ram3/<name>
+    if (strncmp(path, "/fs/ram3/", 9) != 0) return access(path, F_OK) == 0;
+    pthread_mutex_lock(&g_flagsMx);
+    const long long now = nowMs();
+    if (now - g_flagsReadMs >= 20) {
+        g_flagsReadMs = now;
+        g_flagsOk = false;
+        if (DIR* d = opendir("/fs/ram3")) {
+            size_t used = 0;
+            g_flagsNames[used++] = '\n';
+            g_flagsOk = true;
+            while (struct dirent* e = readdir(d)) {
+                const size_t n = strlen(e->d_name);
+                if (used + n + 2 > sizeof(g_flagsNames)) { g_flagsOk = false; break; }   // too many: by path
+                memcpy(g_flagsNames + used, e->d_name, n);
+                used += n;
+                g_flagsNames[used++] = '\n';
+            }
+            g_flagsNames[used] = 0;
+            closedir(d);
+        }
+    }
+    bool has;
+    if (!g_flagsOk) has = access(path, F_OK) == 0;
+    else {
+        char key[80];
+        snprintf(key, sizeof(key), "\n%s\n", path + 9);
+        has = strstr(g_flagsNames, key) != 0;
+        int i = 0;
+        while (i < g_flagsLastN && strcmp(g_flagsLast[i].path, path) != 0) ++i;
+        if (i == g_flagsLastN || g_flagsLast[i].has != has) has = access(path, F_OK) == 0;   // a change: by path
+        if (i == g_flagsLastN && i < (int)(sizeof(g_flagsLast) / sizeof(g_flagsLast[0]))) {
+            g_flagsLast[i].path = path;
+            ++g_flagsLastN;
+        }
+        if (i < g_flagsLastN) g_flagsLast[i].has = has;
+    }
+    pthread_mutex_unlock(&g_flagsMx);
+    return has;
 }
 
 int mediaState() {   // 2 = playing, 3 = paused, 0 = unknown
@@ -567,14 +647,14 @@ void promptRouteIfNeeded(nbt::most::Client& most) {
     const long long now = nowMs();
     if (now < g_promptNext) return;
     g_promptNext = now + 50;
-    const bool voice = (access(kVoice, F_OK) == 0 || access(kMicOpen, F_OK) == 0) && g_lastSource >= 0 &&
+    const bool voice = (flagHas(kVoice) || flagHas(kMicOpen)) && g_lastSource >= 0 &&
                        g_lastSource != (int)g_auxSource && sessionRunning();
     if (voice != g_voiceMute) {
         g_voiceMute = voice;
         if (voice) printf("[Prompt] Google Assistant while the source is %02X: mute it (%02X)\n", g_lastSource, g_promptConn);
         else printf("[Prompt] Google Assistant over\n");
     }
-    const bool want = (access(kPromptReq, F_OK) == 0 || voice) && sessionRunning();
+    const bool want = (flagHas(kPromptReq) || voice) && sessionRunning();
     if (want && !g_promptBuilt) {
         unlink(kPromptReady);
         g_promptHandle = connectionCmd(most, 0x053, g_promptConn);
@@ -589,6 +669,8 @@ void promptRouteIfNeeded(nbt::most::Client& most) {
     }
 }
 
+srest::Restore g_restore = { -1, 0, 0 };   // "Restore audio source" asked again after a 42 (source_restore.hpp)
+pthread_mutex_t g_restoreMx = PTHREAD_MUTEX_INITIALIZER;   // the answer comes on the MOST thread
 // 100E's answer to our build / remove: ResultAck (D) or ErrorAck (9, "06 nn" = parameter nn wrong, 42 not available)
 void onSourceResult(const nbt::most::View& m, void*) {
     if ((m.fkt != 0x053 && m.fkt != 0x054) || m.len < 2 || m.data[0] == 0x00) return;  // handles below 0x0100: the HMI's
@@ -597,6 +679,11 @@ void onSourceResult(const nbt::most::View& m, void*) {
            m.op == 0xD ? "done" : m.op == 0x9 ? "ERROR" : "?");
     for (size_t i = 2; i < m.len && i < 8; ++i) printf(" %02x", m.data[i]);
     printf("\n");
+    if (m.fkt == 0x053 && handle != g_promptHandle) {
+        pthread_mutex_lock(&g_restoreMx);
+        srest::answer(g_restore, m.op == 0xD, m.len > 2 ? m.data[2] : -1, nowMs());
+        pthread_mutex_unlock(&g_restoreMx);
+    }
     if (m.fkt == 0x053 && handle == g_promptHandle && g_promptBuilt && m.op == 0xD) {
         if (FILE* f = fopen(kPromptReady, "w")) fclose(f);
     }
@@ -625,9 +712,14 @@ void onSourceResult(const nbt::most::View& m, void*) {
 // disconnected while the session runs, the way iDrive's own device menu does it (HmiMain3D, read 2026-12-03: its
 // Bluetooth proxy registers BTDConnectAs as 54/00 fkt C11 and BTDDisconnectAs as C12, next to BTDCustomerSelection
 // C13, which is the selection above and car-proven; both take StartResultAck {handle (2), address (6), profiles (1,
-// 0..7)}, iDrive passes 1, 2 or 3; 01 telephone, 02 audio as in the selection; 204C answers ResultAck {handle,
-// address, profiles}): after the selection 00, BTDDisconnectAs 03; after the phone's own selection is back,
-// BTDConnectAs with its telephone / audio bits. CAR-INPUT(bt-sel-00-reconnect): whether the iPhone then stays
+// 0..7)}, iDrive passes 1, 2 or 3; 204C answers ResultAck {handle, address, result}): after the selection 00,
+// BTDDisconnectAs 03; after the phone's own selection is back, BTDConnectAs for its audio and telephone.
+// The profile is one value, not the selection's bits (2026-12-15): HmiMain3D's FVCtrl::switchA2DPOn, iDrive's own
+// reconnect of a phone's Bluetooth audio, sends BTDConnectAs 3 (read from the binary); and our BTDConnectAs 02, sent
+// for the selection 02 (audio only) while it was taken for the bits, connected the iPhone as "telephone 2" with no
+// audio (car 2026-12-15), so no iAP and no /dev/IAP1. So 3 audio, 2 the additional telephone, 1 the telephone (taken
+// from that order, not seen); 03 and 01 had worked only because there the bits and the values are the same. The last
+// byte of the answer: 00 when it connected, 05 while the phone was out of range (car 2026-12-15; not decoded further). CAR-INPUT(bt-sel-00-reconnect): whether the iPhone then stays
 // disconnected (or connects again by itself) and comes back afterwards.
 // The selection to go back to (2026-12-02, not car-tested; from a reader's notes on the decompiled Connectivity, not
 // ours): the phone's own, not always 03. 204C's device list (54/00 fkt C10) carries each device's FunctionalSupport,
@@ -636,6 +728,9 @@ void onSourceResult(const nbt::most::View& m, void*) {
 // phone's bits from it (if it is there and they make sense) are kept with the address in kBtRestore and set again
 // afterwards; else NBT_BT_SEL_ON, as before. Every list is logged (length, the phone's record) to check the offset:
 // CAR-INPUT(bt-device-list-offset).
+// Seen 2026-12-15 (car logs, not proven, nothing here relies on it): the byte before the last of the phone's 24-byte
+// entry follows what is connected: 99 nothing, f9 audio, 9f telephone, ff both (selection 03); 11 with the selection
+// 00, 91 with 02 and nothing connected.
 // The driver's own choice (user 2026-12-04: after the CarPlay-only mode and a switch to "Maintain Bluetooth", the
 // car's Bluetooth no longer connected to the iPhone at a start, also after connecting it by hand; the device list
 // then said selection 01 for it). Our changes reach iDrive's own settings, which iDrive saves when it goes to sleep,
@@ -654,6 +749,9 @@ uint8_t g_btUserAddr[6];              // under g_btMx: the driver's choice seen 
 unsigned g_btUserSel = 0;
 bool g_btUserNew = false;
 long long g_btEnsureAt = 0, g_btEnsureAskMs = 0;   // main thread: btEnsureIfNeeded
+bool g_btEnsureWait = false;          // main thread: this one is btWaitIfNeeded's (nbt_carplay waits for the iPhone)
+bool g_btEnsureTelOnly = false;       // main thread: the iPhone's audio is up (its iAP channel opened): the telephone
+bool g_btSessionEnded = false;        // main thread: a CarPlay session's Bluetooth was given back since the start
 const char* const kBtOff = "/fs/ram3/nbt-aa-bt-off";
 const char* const kBtRestore = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/bt-audio-restore";
 bool g_btAudio = true;
@@ -694,6 +792,9 @@ bool g_btOn = false;                  // Audio on is still to be done for g_btOn
 // unless a phone is the car's telephone by then (the driver connected one in iDrive, maybe with other settings): the
 // car's telephone is asked (PhoneConnectionStatus, telAsk) and any connected phone leaves everything as it is (the
 // leftover is dropped, nothing sent).
+// Not while nbt_carplay waits for the phone on the car's own Bluetooth (kBtWait, local wireless): at once then
+// (bt_start.hpp).
+const char* const kBtWait = "/fs/ram3/nbt-cp-bt-wait";
 long long g_btOnHoldUntil = 0, g_btHoldAskMs = 0;
 void telAsk(nbt::most::Client& most);   // below, with the CarPlay-only call mode
 bool carPhoneConnected(bool* known);    // ... a phone is the car's telephone (answers to telAsk)
@@ -710,7 +811,10 @@ long long g_btSentMs = 0, g_btNextMs = 0;
 unsigned g_btCdHandle = 0;            // under g_btMx: our pending request (0 = none)
 int g_btCdResult = 0;                 // under g_btMx: 1 done, -1 refused, 0 waiting
 bool g_btCdWant = false;              // main thread: a request still to be done
-unsigned g_btCdFkt = 0, g_btCdMask = 0;
+unsigned g_btCdFkt = 0, g_btCdMask = 0;   // the profile: 1 telephone, 2 additional telephone, 3 audio (see above)
+unsigned g_btCdThen = 0;
+bool g_btCdReclaim = false;           // main thread: C12 (profile 3) to free /dev/IAP1 from io-fs-media, then C11 (3)
+const char* g_btCdWhy = 0;            // main thread: why, for the log (0: the usual text for C11 / C12)              // main thread: a BTDConnectAs profile to send after this one is done (0 none)
 uint8_t g_btCdAddr[6];
 int g_btCdTries = 0;
 long long g_btCdSentMs = 0, g_btCdNextMs = 0;
@@ -764,7 +868,7 @@ bool readBtAddr(const char* path, uint8_t a[6], unsigned* sel = 0) {
     }
     return parseBtAddr(t, a);
 }
-// kBtUser: the phone and the driver's selection ("aa:bb:cc:dd:ee:ff 03"; 00 = nothing ticked, kept as such)
+// kBtUser: the phone and the driver's selection ("aa:bb:cc:dd:ee:ff 03"; "00 own" = nothing ticked; see bt_user.hpp)
 bool readBtUser(uint8_t a[6], unsigned* sel) {
     char t[64] = {0};
     FILE* f = fopen(kBtUser, "r");
@@ -772,17 +876,16 @@ bool readBtUser(uint8_t a[6], unsigned* sel) {
     const size_t n = fread(t, 1, sizeof(t) - 1, f);
     fclose(f);
     t[n] = 0;
-    unsigned v = 0;
-    if (n <= 17 || sscanf(t + 17, " %x", &v) != 1 || !parseBtAddr(t, a)) return false;
-    *sel = v & 0x17;
-    return true;
+    return n > 17 && btuser::parse(t + 17, g_btSelOn, sel) && parseBtAddr(t, a);
 }
 void writeBtUser(const uint8_t a[6], unsigned sel, const char* why) {
     uint8_t kept[6];
     unsigned keptSel = 0;
     if (readBtUser(kept, &keptSel) && !memcmp(kept, a, 6) && keptSel == (sel & 0x17)) return;   // no flash write
     if (FILE* f = fopen(kBtUser, "w")) {
-        fprintf(f, "%02x:%02x:%02x:%02x:%02x:%02x %02x\n", a[0], a[1], a[2], a[3], a[4], a[5], sel & 0x17);
+        char s[16];
+        btuser::format(s, sizeof(s), sel & 0x17);
+        fprintf(f, "%02x:%02x:%02x:%02x:%02x:%02x %s\n", a[0], a[1], a[2], a[3], a[4], a[5], s);
         fclose(f);
     }
     printf("[BT] %02x:%02x:%02x:%02x:%02x:%02x: the driver's selection %02X kept (%s)\n", a[0], a[1], a[2], a[3], a[4],
@@ -928,14 +1031,18 @@ void btOwnIfNeeded(nbt::most::Client& most) {
     printf("[BT] Get 54/00 201 BD_Address -> %04X (%d): %s\n", g_btUnit, g_btOwnAsks, ok ? "sent" : "FAILED");
 }
 
-// queue BTDConnectAs (connect true) / BTDDisconnectAs for `a` with the profile bits `mask` (01 telephone, 02 audio)
-void btCdQueue(const uint8_t a[6], bool connect, unsigned mask) {
+// queue BTDConnectAs (connect true) / BTDDisconnectAs for `a` with the profile `mask` (one value, see above); `why` for
+// the log; `delayMs` < 0: the usual wait for the selection to settle
+void btCdQueue(const uint8_t a[6], bool connect, unsigned mask, const char* why = 0, int delayMs = -1) {
+    if (!connect) g_btCdThen = 0;
+    g_btCdReclaim = false;
+    g_btCdWhy = why;
     g_btCdWant = true;
     g_btCdFkt = connect ? 0xC11 : 0xC12;
     g_btCdMask = mask & 0x07;
     memcpy(g_btCdAddr, a, 6);
     g_btCdTries = 0;
-    g_btCdNextMs = nowMs() + (connect ? 1000 : 500);   // after the selection has settled
+    g_btCdNextMs = nowMs() + (delayMs >= 0 ? delayMs : connect ? 1000 : 500);   // after the selection has settled
 }
 
 // main thread, every loop (after btAudioIfNeeded)
@@ -951,13 +1058,29 @@ void btCdIfNeeded(nbt::most::Client& most) {
     if (pending) {
         if (!result && now - g_btCdSentMs < 3000) return;
         if (result == 1) {
+            if (g_btCdFkt == 0xC12 && g_btCdReclaim) {
+                uint8_t a[6];
+                memcpy(a, g_btCdAddr, 6);
+                g_btCdWant = false;
+                btCdQueue(a, true, 3, "reconnect audio after /dev/IAP1 reclaim", (int)btstart::kReclaimDelayMs);
+                return;
+            }
             if (g_btCdFkt == 0xC12) g_btDiscDone = true;
             g_btCdWant = false;
+            if (g_btCdFkt == 0xC11 && g_btCdThen) {   // the telephone after the audio
+                uint8_t a[6];
+                memcpy(a, g_btCdAddr, 6);
+                const unsigned then = g_btCdThen;
+                g_btCdThen = 0;
+                btCdQueue(a, true, then, "the selection's telephone, after its audio");
+            }
             return;
         }
         if (++g_btCdTries >= 36) {
             printf("[BT] %s %02X: %s 36 times (3 min), given up\n", what, g_btCdMask, result ? "refused" : "no answer");
             g_btCdWant = false;
+            g_btCdThen = 0;
+            g_btCdReclaim = false;
             return;
         }
         g_btCdNextMs = now + 2000;   // with the 3 s wait for the answer: every 5 s
@@ -978,7 +1101,7 @@ void btCdIfNeeded(nbt::most::Client& most) {
     g_btCdSentMs = now;
     const bool ok = most.send(m);
     printf("[BT] %02x:%02x:%02x:%02x:%02x:%02x %s %02X (%s, handle %04X): %s\n", a[0], a[1], a[2], a[3], a[4], a[5],
-           what, g_btCdMask, g_btCdFkt == 0xC11 ? "connected: the driver's selection, no phone was the car's telephone" : "Maintain Bluetooth off: disconnected during CarPlay",
+           what, g_btCdMask, g_btCdWhy ? g_btCdWhy : g_btCdFkt == 0xC11 ? "connected: the driver's selection, no phone was the car's telephone" : "Maintain Bluetooth off: disconnected during CarPlay",
            handle, ok ? "sent" : "FAILED");
 }
 
@@ -1001,7 +1124,7 @@ void btDone() {
         } else
             g_btDiscDone = false;   // the session is over: the next one disconnects again
     }
-    if (!g_btReqOff) { g_btEnsureAt = nowMs() + 5000; g_btEnsureAskMs = 0; }   // connected if no phone is (see kBtUser)
+    if (!g_btReqOff) { g_btEnsureAt = nowMs() + btstart::connectAfter(access(kBtWait, F_OK) == 0); g_btEnsureAskMs = 0; g_btEnsureWait = g_btEnsureTelOnly = false; }   // connected if no phone is (see kBtUser)
     if (g_btReqOff) {
         g_btOff = true;
         memcpy(g_btOffAddr, g_btReqAddr, 6);
@@ -1074,8 +1197,10 @@ void btAudioIfNeeded(nbt::most::Client& most) {
         g_btOnSel = g_btOffSel;
         g_btOff = false;
         g_btOnHoldUntil = 0;                                                // a session ended: back now
+        g_btSessionEnded = true;                                            // btWaitIfNeeded: no start's wait
     }
-    if (g_btOn && now < g_btOnHoldUntil) return;                            // the start's leftover waits (see above)
+    const bool waits = g_btOn && g_btOnHoldUntil && access(kBtWait, F_OK) == 0;
+    if (g_btOn && !btstart::holdOver(now, g_btOnHoldUntil, waits, seen)) return;   // the start's leftover waits (see above)
     if (g_btOn && g_btOnHoldUntil) {                                        // 1 min, no session: is a phone connected?
         if (!g_btHoldAskMs) { g_btHoldAskMs = now; telAsk(most); return; }
         bool known = false;
@@ -1086,10 +1211,12 @@ void btAudioIfNeeded(nbt::most::Client& most) {
         if (connected) {
             g_btOn = false;
             unlink(kBtRestore);
-            printf("[BT] no CarPlay session after the start's wait, and a phone is the car's telephone: left as it is\n");
+            printf("[BT] %s, and a phone is the car's telephone: left as it is\n",
+                   waits ? "nbt_carplay waits for the iPhone" : "no CarPlay session after the start's wait");
             return;
         }
-        printf("[BT] no CarPlay session after the start's wait, no phone connected%s: the driver's selection set again\n",
+        printf("[BT] %s, no phone connected%s: the driver's selection set again\n",
+               waits ? "nbt_carplay waits for the iPhone on the car's Bluetooth" : "no CarPlay session after the start's wait",
                known ? "" : " (not known)");
     }
     if (g_btOn) btSend(most, g_btOnAddr, g_btOnSel ? g_btOnSel : g_btSelOn, false);
@@ -1105,7 +1232,18 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
     const unsigned usel = g_btUserSel;
     g_btUserNew = false;
     pthread_mutex_unlock(&g_btMx);
-    if (userNew) {   // the driver's own choice: kept, and the give-back of a session running now goes to it
+    bool choice = false;
+    if (userNew) {
+        uint8_t h[6], k[6];
+        unsigned ksel = 0;
+        // held: nbt_knob set this selection itself and has not given it back, which is what kBtRestore says (written
+        // before the off, removed once it is on again); not g_btOn alone, which every start sets for the kept phone
+        const bool held = readBtAddr(kBtRestore, h) && !memcmp(h, ua, 6);
+        choice = btuser::isChoice(usel & 0x17, held, g_btSelOff & 0x17, readBtUser(k, &ksel) && memcmp(k, ua, 6));
+        if (!choice) printf("[BT] selection %02X from iDrive: %s, not the driver's choice\n", usel,
+                            held ? "what CarPlay has set" : "another phone's");
+    }
+    if (choice) {   // the driver's own: kept, and the give-back of a session running now goes to it
         writeBtUser(ua, usel, "chosen in iDrive");
         if (g_btOff && !memcmp(g_btOffAddr, ua, 6)) g_btOffSel = usel & 0x17;
         if (g_btOn && !memcmp(g_btOnAddr, ua, 6) && (usel & 0x17)) g_btOnSel = usel & 0x17;
@@ -1118,17 +1256,147 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
     uint8_t a[6];
     unsigned sel = 0;
     if (!readBtUser(a, &sel)) { g_btEnsureAt = 0; return; }
-    if (!(sel & 0x03)) { g_btEnsureAt = 0; printf("[BT] the driver's selection %02X: nothing to connect\n", sel); return; }
+    if (!(sel & 0x13)) { g_btEnsureAt = 0; printf("[BT] the driver's selection %02X: nothing to connect\n", sel); return; }
     if (!g_btEnsureAskMs) { g_btEnsureAskMs = now; telAsk(most); return; }
     bool known = false;
     const bool connected = carPhoneConnected(&known);
     if (!known && now - g_btEnsureAskMs < 2000) return;                    // the answers are on their way
     g_btEnsureAt = 0;
     g_btEnsureAskMs = 0;
+    const bool wait = g_btEnsureWait, telOnly = g_btEnsureTelOnly;
+    g_btEnsureWait = g_btEnsureTelOnly = false;
+    const unsigned tel = (sel & 0x01) ? 1 : (sel & 0x10) ? 2 : 0;
+    if (telOnly) {   // see kBtWait: the audio is up, the telephone may not be
+        if (connected) { printf("[BT] the iPhone's audio is up and a phone is the car's telephone: nothing to connect\n"); return; }
+        if (!tel) return;
+        printf("[BT] the iPhone's audio is up, no phone is the car's telephone%s: %02x:%02x:%02x:%02x:%02x:%02x "
+               "connected (selection %02X: profile %u)\n", known ? "" : " (not known)", a[0], a[1], a[2], a[3], a[4],
+               a[5], sel, tel);
+        btCdQueue(a, true, tel, "the iPhone's audio is up, no phone is the car's telephone: its telephone");
+        return;
+    }
+    if (connected && wait && (sel & 0x02)) {   // see kBtWait: the audio only, the telephone is left as it is
+        printf("[BT] a phone is the car's telephone, but nbt_carplay waits for %02x:%02x:%02x:%02x:%02x:%02x: its audio "
+               "connected (profile 3)\n", a[0], a[1], a[2], a[3], a[4], a[5]);
+        btCdQueue(a, true, 3, "nbt_carplay waits for it, a phone is the car's telephone: its audio");
+        return;
+    }
     if (connected) { printf("[BT] a phone is the car's telephone: no connect needed\n"); return; }
-    printf("[BT] no phone is the car's telephone%s: %02x:%02x:%02x:%02x:%02x:%02x connected (%02X)\n",
-           known ? "" : " (not known)", a[0], a[1], a[2], a[3], a[4], a[5], sel & 0x03);
-    btCdQueue(a, true, sel & 0x03);
+    // the selection's bits (01 telephone, 02 audio, 10 additional telephone; btSaneSel: never both telephones) as
+    // BTDConnectAs profiles: audio (3) first (with it the car opens the iPhone's iAP channel), then the telephone it
+    // was (1, or 2 for the additional telephone)
+    const unsigned first = (sel & 0x02) ? 3 : tel;
+    const unsigned then = (sel & 0x02) ? tel : 0;
+    printf("[BT] no phone is the car's telephone%s: %02x:%02x:%02x:%02x:%02x:%02x connected (selection %02X: profile %u"
+           "%s%s)\n", known ? "" : " (not known)", a[0], a[1], a[2], a[3], a[4], a[5], sel, first,
+           then ? ", then " : "", then == 1 ? "1" : then == 2 ? "2" : "");
+    btCdQueue(a, true, first);
+    g_btCdThen = then;
+}
+
+// Local wireless (car 2026-12-15, Maintain Bluetooth off): the iPhone went out of range during CarPlay, the session
+// ended, and the give-back's connect (above) went out while it was still away: 204C answered the second BTDConnectAs
+// at once, its last byte 05 (the disconnect's was 00; what 05 means is not known), and that was the last try. When
+// the iPhone came back nothing connected it (it had been disconnected on purpose during the session, so neither side
+// reconnected by itself), and the screen stayed at "waiting for the iPhone over Bluetooth". Now nbt_carplay writes
+// kBtWait while it waits for the iPhone on the car's Bluetooth (/dev/IAP1), and while it is there the same connect is
+// done again (btEnsureIfNeeded: the driver's phone, unless a phone is the car's telephone): 10 s after it appeared
+// at a start (the car connects the phone itself first; 60 s until 2026-12-16), 15 s after it once a session has ended (the give-back's
+// connect comes 5 s after the session), then every 15 s (user 2026-12-15: every 30 s and 60 s first left up to ~45 s
+// without a request after a session; one round, audio then telephone, takes ~11 s while the phone is away). Not known: what 204C does with a connect
+// for a phone that is connected already (audio only, so no telephone status, but no /dev/IAP1 either).
+// Car 2026-12-15, the selection 03: the iPhone came back and connected its telephone by itself (50/02 status 01), and
+// every connect after that stopped at "a phone is the car's telephone": its audio stayed off (iDrive's device menu
+// showed it greyed out), so no iAP. PhoneConnectionStatus carries no address, so whether that telephone is the iPhone
+// is not known. While nbt_carplay waits, a connected telephone no longer stops it: the iPhone's audio (profile 3) is
+// connected, if its selection has audio, and the telephone (whichever phone it is) is left alone. And a telephone
+// that connects while nbt_carplay waits (PhoneConnectionStatus comes as a notification) means the phone is back but
+// its audio is not (no iAP, else nbt_carplay would not wait): the same 5 s later (the car may connect the audio
+// itself, as at a start; then /dev/IAP1 opens and kBtWait is gone), not at the next round. Sent at once then, without
+// asking the telephone's status again first (car 2026-12-15: that ask and the usual 1 s settle added 3 s to the 8 s
+// from the telephone's notification to the request).
+// The other way round (2026-12-15, not car-tested): the audio comes back first (the car's pending connect may be for
+// it), the car opens the iAP channel and nbt_carplay stops waiting, but the iPhone does not start CarPlay: only the
+// media would be connected. So when kBtWait goes with /dev/IAP1 there, the telephone of the selection (1, or 2) is
+// connected 30 s later if no phone is the car's telephone then; a CarPlay session that came meanwhile holds it until
+// it ends (btEnsureIfNeeded waits for it), and its give-back connects as after every session.
+bool idriveTelephoneConnected();   // below, with the car's telephone
+long long g_btWaitNext = 0;   // main thread: 0 = kBtWait not seen
+bool g_btWaitTel = false;     // main thread: a telephone was connected at the last look
+const long long kBtWaitEveryMs = btstart::kRoundMs;
+bool g_btWaitSoon = false;    // main thread: one connected while nbt_carplay waits: the connect at g_btWaitNext, soon
+long long g_btReclaimNext = 0;
+int g_btReclaimTries = 0;
+bool btWaitBusy() {
+    FILE* f = fopen(kBtWait, "r");
+    if (!f) return false;
+    char b[16] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return !strncmp(b, "busy", 4);
+}
+void btWaitIfNeeded() {
+    const bool tel = idriveTelephoneConnected();
+    const bool telUp = tel && !g_btWaitTel;
+    g_btWaitTel = tel;
+    if (access(kBtWait, F_OK) != 0) {
+        if (g_btWaitNext && access("/dev/IAP1", F_OK) == 0 && !g_btEnsureAt && !g_btCdWant) {   // the iPhone's iAP is up
+            printf("[BT] the iPhone's iAP channel opened (its audio is up): its telephone looked at in 30 s\n");
+            g_btEnsureAt = nowMs() + 30000;
+            g_btEnsureAskMs = 0;
+            g_btEnsureWait = false;
+            g_btEnsureTelOnly = true;
+        }
+        g_btWaitNext = 0;
+        g_btWaitSoon = false;
+        g_btReclaimNext = 0;
+        g_btReclaimTries = 0;
+        return;
+    }
+    const long long now = nowMs();
+    const bool busy = btWaitBusy();
+    if (btstart::shouldReclaimIap(now, g_btReclaimNext, g_btReclaimTries, busy,
+                                  !g_btCdWant && !g_btOn && !g_btOff && !g_btEnsureAt)) {
+        uint8_t a[6];
+        unsigned sel = 0;
+        if (readBtUser(a, &sel)) {
+            ++g_btReclaimTries;
+            g_btReclaimNext = now + btstart::kReclaimEveryMs;
+            g_btWaitNext = now + btstart::kReclaimEveryMs;
+            printf("[BT] /dev/IAP1 is busy (held by io-fs-media): cycling Bluetooth audio (profile 3) for %02x:%02x:%02x:%02x:%02x:%02x (%d/%d)\n",
+                   a[0], a[1], a[2], a[3], a[4], a[5], g_btReclaimTries, btstart::kReclaimMaxTries);
+            btCdQueue(a, false, 3, "reclaim /dev/IAP1 from io-fs-media", 0);
+            g_btCdReclaim = true;
+            return;
+        }
+    }
+    if (g_btCdReclaim || busy) return;   // wait for reclaim cycle; don't issue a plain connect while /dev/IAP1 is busy
+    if (!g_btWaitNext) g_btWaitNext = now + btstart::firstRound(g_btSessionEnded);
+    if (telUp) {
+        printf("[BT] a telephone connected while nbt_carplay waits for the iPhone: its audio asked for in 5 s\n");
+        g_btWaitSoon = true;
+        if (g_btWaitNext > now + 5000) g_btWaitNext = now + 5000;
+    }
+    if (now < g_btWaitNext) return;
+    if (g_btEnsureAt || g_btCdWant) {                                      // one on its way already
+        if (!g_btWaitSoon) g_btWaitNext = now + kBtWaitEveryMs;            // (a telephone's: when it is over)
+        return;
+    }
+    g_btWaitNext = now + kBtWaitEveryMs;
+    if (g_btWaitSoon) {   // a telephone connected 5 s ago (its notification): the iPhone's audio at once, no Get first
+        g_btWaitSoon = false;
+        uint8_t a[6];
+        unsigned sel = 0;
+        if (!g_btOn && !g_btOff && idriveTelephoneConnected() && readBtUser(a, &sel) && (sel & 0x02)) {
+            btCdQueue(a, true, 3, "nbt_carplay waits for it, a telephone connected: its audio", 0);
+            return;
+        }
+    }
+    printf("[BT] nbt_carplay still waits for the iPhone on the car's Bluetooth: connect it again\n");
+    g_btEnsureAt = now;
+    g_btEnsureAskMs = 0;
+    g_btEnsureWait = true;
+    g_btEnsureTelOnly = false;
 }
 
 // --- Siri over CarPlay: natp's noise-reduced microphone (2026-12-02, not car-tested) ---
@@ -1183,7 +1451,7 @@ bool telModeOn() { return g_telMode; }
 // soon as our page loses the focus (iDrive's history goes straight back to CarPlay); hidden "3", MENU, then the show
 // request. Not car-tested.
 const char* const kTelToCp = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/tel-to-carplay";
-// "Redirect these buttons to CarPlay / Android Auto" (Advanced > its page: MEDIA, TEL, NAV; media-to-phone,
+// "Redirect these buttons to CarPlay / Android Auto" (Features > its page: MEDIA, TEL, NAV; media-to-phone,
 // tel-to-carplay, nav-to-phone; user 2026-12-06; TEL and NAV were Advanced rows of their own before). With a session,
 // the key opens the phone's own app at once, as OrpheeGT's build does:
 //   - Android Auto: its keys MEDIA 65537, TEL 65540, NAV 65538 (declared in the DHU template's keycodes_supported,
@@ -1382,7 +1650,7 @@ void hfRemove(const char* why) {
 // main thread, every loop
 void siriMicIfNeeded() {
     if (!g_siriPrepro) return;
-    const bool want = access(kSiriMicWant, F_OK) == 0, conn = g_bmwMicBusy, call = access(kPhoneCall, F_OK) == 0;
+    const bool want = flagHas(kSiriMicWant), conn = g_bmwMicBusy, call = flagHas(kPhoneCall);
     const bool busy = conn || call;
     const long long now = nowMs();
     if (g_hfActive) {
@@ -1963,6 +2231,15 @@ void onTelephone(const nbt::most::View& m, void*) {
         printf("[Tel] 50/%02X PhoneConnectionStatus: %s %02x\n", m.inst, m.op == 0xC ? "status" : "error",
                m.len >= 1 ? m.data[0] : 0);
 }
+// kTelToCp is a setting: looked at once a second. Unticked, telStatusIfNeeded looked at it on every pass of a session
+// (the 10 s poll only moves on when it is ticked): ~20 lookups a second on the disk the settings are on (emulator
+// 2026-12-12). Ticking it takes effect within a second.
+bool telToCpSet(long long now) {   // main thread
+    static long long at = -10000;
+    static bool set = false;
+    if (now - at >= 1000) { at = now; set = access(kTelToCp, F_OK) == 0; }
+    return set;
+}
 // main thread: subscribe to 50/01..02 PhoneConnectionStatus on link up (and poll every 10 s while TEL forwarding is on
 // during a session as a fallback if 50/xx does not push notifications), keeping g_telLive fresh without touching g_telConn
 void telStatusIfNeeded(nbt::most::Client& most) {
@@ -1989,7 +2266,7 @@ void telStatusIfNeeded(nbt::most::Client& most) {
         printf("[Tel] PhoneConnectionStatus notification + Get to 50/01..02 at %04X: %s\n", unit, ok ? "sent" : "FAILED");
         return;
     }
-    if (now >= g_telPollNext && now - g_telAskMs >= 3000 && sessionRunning() && access(kTelToCp, F_OK) == 0 &&
+    if (now >= g_telPollNext && now - g_telAskMs >= 3000 && sessionRunning() && telToCpSet(now) &&
         access("/fs/ram3/nbt-aa-hmi-down", F_OK) != 0) {
         g_telPollNext = now + 10000;
         for (uint8_t inst = 1; inst <= 2; ++inst) {
@@ -2256,8 +2533,9 @@ const char* const kFavDone = "/fs/ram3/nbt-aa-fav-done";                        
 // only starts after the driver opened our page, which then is on screen already
 const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 // A phone session starts (user 2026-12-06; until then "start at boot", once per boot): each session native_service
-// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running) is taken once; the number taken is kept in
-// kSessionDone, so a restarted nbt_knob does not take the same session again.
+// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running AND /fs/ram3/nbt-aa-step says "ready" — the
+// first picture has actually arrived, so wireless waiting does not fire early) is taken once; the number taken is kept
+// in kSessionDone, so a restarted nbt_knob does not take the same session again.
 //   - "Open when connected" (Advanced, open-on-connect in the package: "never", "always"; none = "At startup", the
 //     first session of this boot, as start at boot did): the show request. Not with "Connect automatically" unticked
 //     (gate-on): that session only started because the driver opened our page.
@@ -2266,6 +2544,7 @@ const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 //     never a pause). Not while a call is up (iDrive's, nbt-aa-call, or the iPhone's own, kPhoneCall).
 //   - NBT_AUX_FAVORITE (by hand, off by default): favourite button N, as before.
 const char* const kSessionDone = "/fs/ram3/nbt-aa-session-done";
+const char* const kStepFile = "/fs/ram3/nbt-aa-step";
 const char* const kOpenOnConnect = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/open-on-connect";
 const char* const kResumeOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-off";
 
@@ -2317,6 +2596,13 @@ void restoreSourceIfNeeded(nbt::most::Client& most) {
     if (now < g_restoreNextCheck) return;
     g_restoreNextCheck = now + 500;
     const bool up = sessionRunning();
+    pthread_mutex_lock(&g_restoreMx);
+    const int again = srest::again(g_restore, now, !up && g_lastSource == (int)g_auxSource) ? g_restore.to : -1;
+    pthread_mutex_unlock(&g_restoreMx);
+    if (again >= 0) {   // a 42 before (source_restore.hpp)
+        printf("[Source] %02X was not available: asking again\n", again);
+        requestSource(most, (unsigned)again);
+    }
     if (up && !g_sessionUp) {
         if (now - g_sessionDownMs > 5000) {                       // a new session (not a short drop)
             int at = g_lastSource;
@@ -2347,6 +2633,9 @@ void restoreSourceIfNeeded(nbt::most::Client& most) {
         printf("[Source] session over: no source before, remove %02X (handle %04X)\n", g_auxSource, h);
     } else {
         printf("[Source] session over: back to %02X\n", restore);
+        pthread_mutex_lock(&g_restoreMx);
+        srest::start(g_restore, restore, now);
+        pthread_mutex_unlock(&g_restoreMx);
         requestSource(most, (unsigned)restore);
     }
 }
@@ -2563,7 +2852,7 @@ void tripIfNeeded(nbt::most::Client& most) {
 const char* const kListen = "/fs/ram3/nbt-aa-listen";
 const char* const kAuxSourceFile = "/fs/ram3/nbt-aa-auxsource";
 void listenIfNeeded(nbt::most::Client& most) {
-    if (unlink(kListen) != 0) return;
+    if (!flagHas(kListen) || unlink(kListen) != 0) return;
     if (!sessionRunning()) { printf("[Knob] listen: no session\n"); return; }
     const int st = mediaState();
     const bool onAux = g_lastSource == (int)g_auxSource;
@@ -2594,7 +2883,7 @@ bool g_playingWhenLeft = false;
 void resumeBackIfNeeded(nbt::most::Client& most) {
     const bool running = sessionRunning();
     if (!running) { g_wasVisible = false; g_playingWhenLeft = false; return; }
-    const bool visible = access("/fs/ram3/nbt-aa-hidden", F_OK) != 0;
+    const bool visible = !flagHas("/fs/ram3/nbt-aa-hidden");
     if (visible == g_wasVisible) return;
     g_wasVisible = visible;
     const long long now = nowMs();
@@ -2652,26 +2941,39 @@ int openMode() {
 }
 
 // main thread, every 200 ms: a session that starts (see kSessionDone)
+bool sessionPictureReady() {
+    FILE* f = fopen(kStepFile, "r");
+    if (!f) return false;
+    char b[16] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return btstart::stepIsReady(b);
+}
+
 void favouritesIfNeeded(nbt::most::Client& most) {
     const long long now = nowMs();
     if (now < g_favNextCheck) return;
     g_favNextCheck = now + 200;                     // native_service writes "running" as soon as a session starts
     char buf[160];
-    FILE* f = fopen("/fs/ram3/nbt-aa-state", "r");
-    if (!f) return;
-    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = 0;
+    stateText(buf, sizeof(buf));
     if (!strstr(buf, "state=running")) return;
+    if (!sessionPictureReady()) return;             // wait for the first picture (wireless stays "running" while waiting)
     const char* sp = strstr(buf, "session=");
     const unsigned session = sp ? (unsigned)strtoul(sp + 8, 0, 10) : 0;
+    static bool taken = false;   // this nbt_knob took session takenNo already (only it writes kSessionDone)
+    static unsigned takenNo = 0;
+    if (taken && takenNo == session) return;
     {
         char d[16] = {0};
         if (FILE* df = fopen(kSessionDone, "r")) {
             if (!fgets(d, sizeof(d), df)) d[0] = 0;
             fclose(df);
         }
-        if (d[0] && (unsigned)strtoul(d, 0, 10) == session) return;   // this session was taken already
+        if (d[0] && (unsigned)strtoul(d, 0, 10) == session) {   // this session was taken already
+            taken = true;
+            takenNo = session;
+            return;
+        }
     }
     pthread_mutex_lock(&g_backMx);
     const uint16_t dst = g_hmiDev, src = g_hmiSrc;
@@ -2704,6 +3006,8 @@ void favouritesIfNeeded(nbt::most::Client& most) {
         }
     }
     if (FILE* df = fopen(kSessionDone, "w")) { fprintf(df, "%u\n", session); fclose(df); }
+    taken = true;
+    takenNo = session;
     const bool firstThisBoot = access(kFavDone, F_OK) != 0;
     if (FILE* m = fopen(kFavDone, "w")) fclose(m);
     const int mode = openMode();
@@ -2719,6 +3023,7 @@ void favouritesIfNeeded(nbt::most::Client& most) {
         printf("[Knob] session start: a call is up, no Resume playback\n");
     else if (FILE* l = fopen(kListen, "w")) {   // listenIfNeeded: our source, then play
         fclose(l);
+        flagsChanged();
         printf("[Knob] session start: Resume playback (our source, then play)\n");
     }
     if (access(kFavOff, F_OK) == 0) { printf("[Knob] session start: manual connection, our page is open already\n"); return; }
@@ -2776,6 +3081,7 @@ void leaveForIdrive(uint8_t bit, const char* name) {   // with g_backMx held
     if (fd >= 0) close(fd);
     fd = open("/fs/ram3/nbt-aa-hidden", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) close(fd);
+    flagsChanged();
     fd = open("/fs/ram3/nbt-aa-tuikey", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) close(fd);
 }
@@ -2797,7 +3103,7 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
         }
         printf("[Knob] BACK held %u ms: Android Auto to the front (show request)\n", g_backLongMs);
     } else pthread_mutex_unlock(&g_backMx);
-    if (unlink("/fs/ram3/nbt-aa-rekey") == 0) {
+    if (flagHas("/fs/ram3/nbt-aa-rekey") && unlink("/fs/ram3/nbt-aa-rekey") == 0) {
         pthread_mutex_lock(&g_backMx);
         const bool fresh = g_rekeyBit && nowMs() - g_rekeyAt < 3000;
         if (fresh) g_rekeyReady = true; else g_rekeyBit = 0;
@@ -2822,7 +3128,7 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
 // plugin lets it through the full screen page, then it goes to iDrive: iDrive's menu); with "BMW to favourite 8"
 // (Advanced, bmw-to-fav8) favourite button 8, whatever the driver has put there. Not car-tested.
 void oemIfNeeded(nbt::most::Client& most) {
-    if (unlink("/fs/ram3/nbt-aa-oem") != 0) return;
+    if (!flagHas("/fs/ram3/nbt-aa-oem") || unlink("/fs/ram3/nbt-aa-oem") != 0) return;
     if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/bmw-to-fav8", F_OK) == 0) {
         const uint16_t dst = g_hmiDev, src = g_hmiSrc;
         if (!dst || !src) { printf("[Knob] car icon: favourite 8, but the HMI's address is not known yet\n"); return; }
@@ -3093,17 +3399,19 @@ int probe() {
 //     As the HMI's own call screens (car trace 2026-12-03); the phone's signal bars from the iPhone's signal strength.
 //   Track (CarPlay, the source ours; user 2026-12-03 after the first car test): a push shows the title between next
 //     (top: the cluster draws symbol 01 so) and previous (bottom), the focus on the title; turns move the focus, a
-//     push acts on it: next / play-pause / previous; it closes 10 s after the last action (a track change can take a
-//     while). With no list open a turn skips at once (up next, down previous). As the HMI's Bluetooth audio skip
-//     list. Android Auto: turn and push are the media keys, as before (no title from Android Auto here).
+//     push acts on it: next / play-pause / previous; it closes with the HMI's media list (3-4 s after the last
+//     action), at the latest 10 s after it. With no list open a turn skips at once (up next, down previous). As the
+//     HMI's Bluetooth audio skip list. Android Auto: turn and push are the media keys, as before (no title from
+//     Android Auto here).
 //   Overlay menu (a long push, any session, the source ours): "Start avg speed" (or the running average, a push stops
 //     it), Trip / Vehicle / Hidden / Large (the overlay's mode, marked as the radio marks its station; a push switches
 //     and keeps it for the next session), "Alt. position" (decoder.altoverlay, as the Advanced setting).
-//   A list closes 5 s after the last action (the track list 10 s, call screens: see above).
+//   A list closes 5 s after the last action (the track list and call screens: see above).
 // The HMI keeps sending its own lists for the same keys (PHONE: "Connect telephone", the roller: its media list) and
 // closes them 3-4 s later; the cluster shows the last one it got. So nbt_knob subscribes to the HMI's FBlock CA
 // (notification SetAll at 2020..202F, as nbt_knob --notify; every 10 s until the HMI answers) and sends its list again
-// 40 ms after each list or close of the HMI's while one of ours is up. The HMI's position updates (C03) are left alone.
+// 40 ms after each list or close of the HMI's while one of ours is up (the track list closes with the HMI's instead).
+// The HMI's position updates (C03) are left alone.
 namespace {
 namespace kl {
 const char* const kFavFirst = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/favourites-first";
@@ -3121,6 +3429,7 @@ int g_qn = 0;
 long long g_hmiMs = 0;      // the HMI's last list or close to the cluster (a notification to us)
 uint16_t g_hmiDev = 0;      // ... and the device it came from
 bool g_hmiHeard = false;    // any FBlock CA message from the HMI: the subscription works
+bool g_hmiClosed = false;   // that last one closed the HMI's list (its info, format 00; SFGtoha's fork 8536bc5)
 
 void event(int ev, int arg) {
     pthread_mutex_lock(&g_mx);
@@ -3138,6 +3447,7 @@ void onKombi(const nbt::most::View& m, void*) {
     pthread_mutex_lock(&g_mx);
     g_hmiMs = nowMs();
     g_hmiDev = m.src;
+    g_hmiClosed = m.fkt == kombi::kInfo && m.len >= 2 && m.data[1] == 0;
     pthread_mutex_unlock(&g_mx);
 }
 
@@ -3551,13 +3861,14 @@ void step(nbt::most::Client& most) {
     Event q[32];
     int n;
     long long hmi;
-    bool heard;
+    bool heard, hmiClosed;
     pthread_mutex_lock(&g_mx);
     n = g_qn;
     for (int i = 0; i < n; ++i) q[i] = g_q[i];
     g_qn = 0;
     hmi = g_hmiMs;
     heard = g_hmiHeard;
+    hmiClosed = g_hmiClosed;
     pthread_mutex_unlock(&g_mx);
     const long long now = nowMs();
     // the HMI's notifications: asked for until it answers (it sends its lists' state at once), again every 10 s (car
@@ -3598,7 +3909,14 @@ void step(nbt::most::Client& most) {
             return;
         }
     }
-    if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) { show(most, "again, over the HMI's"); return; }
+    if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) {
+        // the HMI's close cleared our track list too; sent again, it blinked back, more than once when the HMI opened and
+        // closed its own again (SFGtoha and jacksonattwood, discussion 58, F15 6WA + HUD): it ends with the HMI's. The
+        // phone lists the same (SFGtoha, discussion 58, 2026-12-16: recent calls blinked back 4-6 s after the last turn)
+        if ((g_cur.kind == kMedia || g_cur.kind == kRecents || g_cur.kind == kFavs) && hmiClosed) close(most, "with the HMI's");
+        else show(most, "again, over the HMI's");
+        return;
+    }
     if (g_cur.againAt && now >= g_cur.againAt) { g_cur.againAt = 0; show(most, "again, after the HMI's own"); return; }
     if (g_cur.lateAt && now >= g_cur.lateAt) { g_cur.lateAt = 0; show(most, "again, after the HMI's close"); }
 }
@@ -3610,6 +3928,58 @@ void finish(nbt::most::Client& most) {
 }
 }  // namespace kl
 }  // namespace
+
+// ---- the car's wheel counters and yaw rate for CarPlay's location (NBT_CAR_GPS=1 only: Features "Use the car's GPS in
+// CarPlay / Android Auto"; motion_feed.hpp). Only listened to, through the message tap (it sees every message without a
+// route of its own; the --trace copy uses it otherwise). The DSI thread only notes them; the main loop writes
+// /fs/ram3/nbt-aa-motion five times a second while nbt_carplay's status file is there and fresh (it writes it every 10 s).
+bool g_motionOn = false;
+pthread_mutex_t g_motionMx = PTHREAD_MUTEX_INITIALIZER;
+motion::Feed g_motion;
+unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop's log
+
+void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
+    if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
+        (c != nbt::most::kNormal && c != nbt::most::kNoInfo)) return;
+    pthread_mutex_lock(&g_motionMx);
+    if (motion::take(g_motion, m.fkt, m.src, m.dst, m.data, m.len, nowMs())) g_motionNew |= 1u << motion::kindOf(m.fkt);
+    pthread_mutex_unlock(&g_motionMx);
+}
+
+void motionIfNeeded() {
+    static long long next = 0, start = 0, reportAt = 0, from = 0;
+    static char b[16384];
+    const long long now = nowMs();
+    if (!g_motionOn || now < next) return;
+    next = now + 200;
+    if (!start) { start = from = now; reportAt = now + 30000; }
+    pthread_mutex_lock(&g_motionMx);
+    const unsigned fresh = g_motionNew;
+    g_motionNew = 0;
+    pthread_mutex_unlock(&g_motionMx);
+    for (int k = 0; k < motion::kKinds; ++k)
+        if (fresh & (1u << k)) printf("[Motion] MOST 05/00: %s is there\n", motion::name(k));
+    if (now >= reportAt) {   // after 30 s, then every 10 min
+        char t[500];
+        pthread_mutex_lock(&g_motionMx);
+        motion::report(g_motion, t, sizeof(t), now - from);
+        pthread_mutex_unlock(&g_motionMx);
+        printf("[Motion] MOST 05/00: %s\n", t);
+        from = now;
+        reportAt = now + 600000;
+    }
+    struct stat st;
+    if (stat("/fs/ram3/nbt-aa-location-status", &st) != 0 || time(0) - st.st_mtime > 30) return;
+    pthread_mutex_lock(&g_motionMx);
+    const size_t n = motion::text(g_motion, b, sizeof(b), now);
+    pthread_mutex_unlock(&g_motionMx);
+    if (!n) return;
+    const int fd = open("/fs/ram3/nbt-aa-motion.new", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    const bool ok = write(fd, b, n) == (ssize_t)n;
+    close(fd);
+    if (ok) rename("/fs/ram3/nbt-aa-motion.new", "/fs/ram3/nbt-aa-motion");
+}
 
 int main(int argc, char** argv) {
     long seconds = 0;
@@ -3719,7 +4089,7 @@ int main(int argc, char** argv) {
             unsigned usel = 0;
             if (readBtUser(u, &usel) && !memcmp(u, g_btOnAddr, 6) && usel) g_btOnSel = usel;   // the driver's (kBtUser)
         }
-        if (g_telMode) g_btOnHoldUntil = nowMs() + 60 * 1000;          // not before CarPlay comes (see g_btOnHoldUntil)
+        if (g_telMode) g_btOnHoldUntil = nowMs() + btstart::kHoldMs;   // not before CarPlay comes (see g_btOnHoldUntil)
         printf("[BT] Audio may have been left off for %02x:%02x:%02x:%02x:%02x:%02x: on again (selection %02X)%s\n",
                g_btOnAddr[0], g_btOnAddr[1], g_btOnAddr[2], g_btOnAddr[3], g_btOnAddr[4], g_btOnAddr[5],
                g_btOnSel ? g_btOnSel : g_btSelOn,
@@ -3762,6 +4132,11 @@ int main(int argc, char** argv) {
     if (!trace) if (FILE* f = fopen(kAuxSourceFile, "w")) { fprintf(f, "%04x\n", g_auxSource); fclose(f); }
     if (!trace) unlink("/fs/ram3/nbt-aa-call");
     if (trace && !most.setTap(&onTap, NULL)) return 3;
+    if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
+    if (g_motionOn && !most.setTap(&onMotionTap, NULL)) {
+        g_motionOn = false;
+        printf("[Motion] no message tap: no wheel counters or yaw rate for CarPlay\n");
+    }
     // iDrive's current screen, for the redirected keys (see g_scr)
     if (!trace && (!most.addRoute(0xCF, nbt::most::kAny, nbt::most::kAny, nbt::most::kAny, &onScrStatus, NULL) ||
                    !most.setInfoTap(&onScrInfo, NULL)))
@@ -3812,7 +4187,7 @@ int main(int argc, char** argv) {
         // its sensor bit in hex (01 MENU)
         if (!trace) {
             char kb[8] = "";
-            if (FILE* kf = fopen("/fs/ram3/nbt-aa-hmi-key", "r")) {
+            if (FILE* kf = flagHas("/fs/ram3/nbt-aa-hmi-key") ? fopen("/fs/ram3/nbt-aa-hmi-key", "r") : 0) {
                 if (!fgets(kb, sizeof(kb), kf)) kb[0] = 0;
                 fclose(kf);
                 unlink("/fs/ram3/nbt-aa-hmi-key");
@@ -3832,6 +4207,7 @@ int main(int argc, char** argv) {
         if (!trace) { wheelLongIfNeeded(); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
+        if (!trace && g_btAudio) btWaitIfNeeded();
         if (!trace && g_btAudio) btEnsureIfNeeded(most);
         if (!trace && g_btAudio) btCdIfNeeded(most);
         if (!trace && g_btAudio && g_telMode) btOwnIfNeeded(most);
@@ -3840,6 +4216,7 @@ int main(int argc, char** argv) {
         voiceIfNeeded();
         if (!trace) callSourceIfNeeded(most);
         callIfNeeded();
+        motionIfNeeded();
         clock_gettime(CLOCK_MONOTONIC, &t);
         long el = (long)(t.tv_sec - t0.tv_sec);
         if (seconds && el >= seconds) break;
