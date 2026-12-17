@@ -1019,12 +1019,6 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
         nbt::mic::start(session);
     }
     setenv("NBT_VID_RES", "1", 0); // 800x480 unless the service asks for 1280x720 (res720)
-    const bool car_gps = c.live && access(kCarGpsFlag, F_OK) == 0;
-    setenv("NBT_CAR_GPS", car_gps ? "1" : "0", 1);
-    if (car_gps) {
-        const bool have = read_car_gps(session);
-        printf("AA_GPS car GPS enabled (initial fix %s)\n", have ? "ready" : "waiting for CDS");
-    }
     // Day/night before the session starts: the phone asks for the NIGHT_MODE sensor early and gets this value
     int night_posted = c.live ? car_night() : -1;
     if (night_posted >= 0) {
