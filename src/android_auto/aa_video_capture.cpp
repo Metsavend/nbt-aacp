@@ -858,34 +858,8 @@ int car_night()
     return atoi(p) != 0 ? 1 : 0;
 }
 
-<<<<<<< HEAD
-const char* const kCarGpsFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/car-gps-on";
-const char* const kCarGpsFile = "/fs/ram3/nbt-aa-gps";
-
-bool read_car_gps(nbt::AASession& session)
-{
-    struct stat st;
-    if (stat(kCarGpsFile, &st) != 0 || time(0) - st.st_mtime > 30)
-        return false;
-    char b[128];
-    const int fd = open(kCarGpsFile, O_RDONLY);
-    if (fd < 0)
-        return false;
-    const ssize_t n = read(fd, b, sizeof(b) - 1);
-    close(fd);
-    if (n <= 0)
-        return false;
-    b[n] = 0;
-    int lat = 0, lon = 0, spd = -1, brg = 0, hasBrg = 0, alt = 0, hasAlt = 0;
-    if (sscanf(b, "%d %d %d %d %d %d %d", &lat, &lon, &spd, &brg, &hasBrg, &alt, &hasAlt) < 2)
-        return false;
-    if (lat == 0 && lon == 0)
-        return false;
-    session.postLocation(lat, lon, spd, brg, hasBrg != 0, alt, hasAlt != 0);
-    return true;
-=======
 // The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;
-// Rainer Tok's, discussion 56, 2026-12-14): the plugin's line in /fs/ram3/nbt-aa-gps (aa_entry_plugin.cpp gpsLine)
+// Rainer Tok's, discussion 56, 2026-12-14): the plugin's line in /fs/ram3/nbt-aa-gps
 // goes to the session once a second while it is at most 30 s old; patches/nbt-aad-zz-sensor-gps.patch declares the
 // LOCATION sensor and sends it once the phone has started it.
 void car_position(nbt::AASession& session)
@@ -901,7 +875,6 @@ void car_position(nbt::AASession& session)
     b[n > 0 ? n : 0] = 0;
     if (sscanf(b, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) == 7)
         session.postLocation(v[0], v[1], v[2], v[3], v[4] != 0, v[5], v[6] != 0);
->>>>>>> b45853173b6dc9bfd7eb31516cded1ef4bd60e04
 }
 
 bool allowed_key(unsigned k)
@@ -1147,11 +1120,7 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
                 printf("AA_NIGHT car switched to %s mode: Android Auto %s\n", n ? "night" : "day", n ? "dark" : "light");
             }
             if (car_gps)
-<<<<<<< HEAD
-                read_car_gps(session);
-=======
                 car_position(session);
->>>>>>> b45853173b6dc9bfd7eb31516cded1ef4bd60e04
         }
         if (!bye_until && bg_focus && now_ms() >= next_focus_check && now_ms() - start >= 2000) {
             next_focus_check = now_ms() + 250;
