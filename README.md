@@ -51,7 +51,7 @@ A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-androi
 | **Night mode** | Dark maps with the headlights on |
 | **Parking sensors** | Steps aside for the parking view and comes back after |
 | **Reconnecting** | Comes back by itself after unplugging the phone or restarting the car |
-| **Wireless** | Android Auto with a wireless adapter ([docs/WIRELESS.md](docs/WIRELESS.md)); CarPlay with a small Radxa ZERO 3W ([docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md)) or Raspberry Pi 3 A+ ([setup](https://github.com/valinet/nbt-aacp/blob/kammelleon/nbt-carplay/tools/wireless-bridge/raspberry-pi-3a-plus/README.md)) board |
+| **Wireless** | Android Auto with a wireless adapter ([docs/WIRELESS.md](docs/WIRELESS.md)); CarPlay over the head unit's own Wi-Fi module or a USB Wi-Fi stick ([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md)), or with a small Radxa ZERO 3W ([docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md)) or Raspberry Pi 3 A+ ([setup](https://github.com/valinet/nbt-aacp/blob/kammelleon/nbt-carplay/tools/wireless-bridge/raspberry-pi-3a-plus/README.md)) board |
 
 ## Compatibility
 
@@ -134,7 +134,8 @@ What owners reported, as of 2026-12-12. Add yours in [Compatibility Reports](../
   ([docs/SSH-ACCESS-SERIAL.md](docs/SSH-ACCESS-SERIAL.md)).
 - [ ] **A good quality USB cable that carries data**, plugged into the NBT's own USB port.
 - [ ] **For wireless (optional):** a wired-to-wireless adapter for Android Auto ([docs/WIRELESS.md](docs/WIRELESS.md)), or
-  a bridge board for CarPlay: the Radxa ZERO 3W ([docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md)) or a Raspberry Pi
+  for CarPlay nothing (the head unit's own Wi-Fi module, [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md)), a USB
+  Wi-Fi stick or a bridge board: the Radxa ZERO 3W ([docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md)) or a Raspberry Pi
   3 A+ ([setup](https://github.com/valinet/nbt-aacp/blob/kammelleon/nbt-carplay/tools/wireless-bridge/raspberry-pi-3a-plus/README.md)).
 
 ### Steps
@@ -356,7 +357,8 @@ If the same error keeps coming back, click **Save diagnostic logs** and attach t
 ## Known limitations
 
 - Off-the-shelf wired-to-wireless CarPlay adapters do not work: they need a USB role switch the NBT cannot do
-  ([docs/WIRELESS.md](docs/WIRELESS.md)). Wireless CarPlay needs the bridge board instead.
+  ([docs/WIRELESS.md](docs/WIRELESS.md)). Wireless CarPlay goes over the head unit's own Wi-Fi module,
+  a USB Wi-Fi stick ([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md)) or the bridge board instead.
 - CarPlay calls go through the car's own call audio without Bluetooth by default, and the <kbd>PHONE</kbd> key shows the
   iPhone's recent calls in the instrument cluster ([docs/CARPLAY.md](docs/CARPLAY.md),
   [docs/CLUSTER-LISTS.md](docs/CLUSTER-LISTS.md)). If calls don't work for you, tick **Always keep telephone connected
@@ -379,7 +381,7 @@ head unit kept of the restart on its own storage (its watchdog's report, the gra
 | [docs/CARPLAY.md](docs/CARPLAY.md) | Wired CarPlay on the NBT: USB, the Apple chip, iAP2, AirPlay |
 | [docs/WIRELESS.md](docs/WIRELESS.md) | Wireless adapters: what works, what doesn't and why |
 | [docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md) | Wireless CarPlay through the Radxa ZERO 3W bridge board |
-| [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md) | Wireless CarPlay with a USB Wi-Fi stick (TP-Link Archer T2U AC600, 2357:011e; Archer T3U AC1300, 2357:012d, not car-tested) and the car's own Bluetooth, no board; needs the head unit coded `BTAS_IAP` = `aktiv` |
+| [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md) | Wireless CarPlay with the head unit's own Wi-Fi module or a USB Wi-Fi stick (TP-Link Archer T2U AC600, 2357:011e; Archer T3U AC1300, 2357:012d, not car-tested) and the car's own Bluetooth, no board; needs the head unit coded `BTAS_IAP` = `aktiv` |
 | [docs/SSH-ACCESS-SERIAL.md](docs/SSH-ACCESS-SERIAL.md) | Unlocking SSH through the debug serial port |
 | [docs/DECODER.md](docs/DECODER.md) | Picture, settings files, hardware decoding, trip computer box |
 | [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md) | Turn-by-turn in the instrument cluster and the head-up display: what each one shows, options |
@@ -418,6 +420,8 @@ put it on the car and reboot the head unit).
 - 6WB head-up display findings (tx 0, layout 3 with C07, filled arrows in colour 4, no ghost arrow): PCichowczyc
   ([discussion #47](https://github.com/valinet/nbt-aacp/discussions/47)).
 - 6WA head-up display distance, unit and street: fskop123-lab ([PR #53](https://github.com/valinet/nbt-aacp/pull/53)).
+- Wireless CarPlay over the head unit's own Wi-Fi module, the commands that bring its access point up:
+  [Nunovaz9117](https://github.com/Nunovaz9117) ([PR #72](https://github.com/valinet/nbt-aacp/pull/72#issuecomment-7786948043)).
 - MINI screen: peppearci ([JayJay #149](https://github.com/JayJay3071/nbt-android-auto/pull/149)).
 - Wireless CarPlay test fix: lastcodeb ([JayJay #119](https://github.com/JayJay3071/nbt-android-auto/pull/119)).
 

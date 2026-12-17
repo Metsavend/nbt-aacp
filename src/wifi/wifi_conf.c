@@ -12,9 +12,14 @@
 void wifi_conf_defaults(struct wifi_conf* c)
 {
     memset(c, 0, sizeof(*c));
-    snprintf(c->ssid, sizeof(c->ssid), "%s", WIFI_DEFAULT_SSID);
     snprintf(c->country, sizeof(c->country), "DE");
     c->channel = WIFI_DEFAULT_CHANNEL;
+}
+
+void wifi_ssid_auto(struct wifi_conf* c, const char* vin7)
+{
+    if (!c->ssid[0])
+        snprintf(c->ssid, sizeof(c->ssid), vin7 && vin7[0] ? WIFI_SSID_PREFIX "-%.7s" : WIFI_SSID_PREFIX, vin7);
 }
 
 int wifi_passphrase_ok(const char* p)
@@ -69,8 +74,8 @@ int wifi_conf_parse(const char* text, struct wifi_conf* c, char* err, unsigned e
         trim(key);
         trim(val);
         if (!strcmp(key, "ssid")) {
-            if (!val[0] || strlen(val) > 32) {
-                snprintf(err, err_size, "line %u: ssid: 1 to 32 bytes", line);
+            if (strlen(val) > 32) {
+                snprintf(err, err_size, "line %u: ssid: at most 32 bytes (empty: BMW-NBT-<VIN>)", line);
                 return -1;
             }
             snprintf(c->ssid, sizeof(c->ssid), "%s", val);

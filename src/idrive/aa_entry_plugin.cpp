@@ -26,6 +26,7 @@
 // TextID(unsigned) = ID(id, 0x28) (libCoreFramework.A.so); focusEvent/parentId are known to this HmiMain3D.
 #include "nbt_image_abi.hpp"
 #include "pdc_state.hpp"
+#include "../wifi/vin7.h"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -682,6 +683,20 @@ bool onGear(void*,const bmw::BasicString<unsigned short>& v){
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
 // to /fs/ram3/nbt-aa-headlights, read by the session: headlights on = night.
+// CDS vehicle.VIN: its last 7 characters for nbt_wifi's access point, "BMW-NBT-<them>" (vin7.h); the VIN itself is neither kept
+// nor logged
+bool onVin(void*,const bmw::BasicString<unsigned short>& v){
+    static char last[8]="";
+    char text[160],vin7[8];cdsText(v,text,sizeof(text));
+    if(!vin7_from(text,vin7)){plog("vehicle.VIN: no VIN in the value, its length",(int)strlen(text));return true;}
+    if(!strcmp(vin7,last))return true;
+    const int fd=open(VIN7_FILE ".tmp",O_WRONLY|O_CREAT|O_TRUNC,0600);
+    if(fd<0)return true;
+    const bool ok=write(fd,vin7,7)==7;
+    close(fd);
+    if(ok&&rename(VIN7_FILE ".tmp",VIN7_FILE)==0){strcpy(last,vin7);plog("vehicle.VIN: its last 7 characters given to nbt_wifi",0);}
+    return true;
+}
 bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // Parking assistant over Android Auto (car 2026-11-19, decoder mode):
 // - on: the Checker sometimes saw the hold page still visible under it and took the focus back, so the picture covered
@@ -974,6 +989,8 @@ public:
         bmw::CdsDelegate dg={app,&onGear},dp={app,&onPdc},dd={app,&onHeadlights},dc={app,&onCallInfo};
         bmw::CdsDelegate dk={app,&onKeyPosition},dh={app,&onHmiDisplay};
         bmw::CdsDelegate dgp={app,&onGpsPos},dge={app,&onGpsExt};
+        bmw::BasicString<char> vn("vehicle.VIN");
+        bmw::CdsDelegate dv={app,&onVin};
         app->cdsAddPropertyChangedEventHandler(g,0,dg);
         app->cdsAddPropertyChangedEventHandler(p,0,dp);
         app->cdsAddPropertyChangedEventHandler(d,0,dd);
@@ -982,13 +999,14 @@ public:
         app->cdsAddPropertyChangedEventHandler(hd,0,dh);
         app->cdsAddPropertyChangedEventHandler(gp,0,dgp);
         app->cdsAddPropertyChangedEventHandler(ge,0,dge);
+        app->cdsAddPropertyChangedEventHandler(vn,0,dv);
         for(int i=0;i<kTrips;++i){
             bmw::BasicString<char> t(kTripNames[i]);
             bmw::CdsDelegate dt={app,kTripFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
         registered=true;
-        plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display, GPS and the trip computer registered",0);
+        plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display, GPS, vehicle.VIN and the trip computer registered",0);
     }
     void unsubscribe() {
         if(!app||!registered)return;
@@ -1004,6 +1022,7 @@ public:
         app->cdsRemovePropertyChangedEventHandler(hd);
         app->cdsRemovePropertyChangedEventHandler(gp);
         app->cdsRemovePropertyChangedEventHandler(ge);
+        bmw::BasicString<char> vn("vehicle.VIN");app->cdsRemovePropertyChangedEventHandler(vn);
         for(int i=0;i<kTrips;++i){
             bmw::BasicString<char> t(kTripNames[i]);
             app->cdsRemovePropertyChangedEventHandler(t);

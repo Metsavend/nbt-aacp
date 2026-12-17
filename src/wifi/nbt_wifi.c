@@ -9,6 +9,7 @@
  *   rtw88/rtw88_glue.c the RTL8812BU / RTL8822BU: Linux's rtw88, unchanged, driven as mac80211 drives it
  *   wifi_ap.c          the access point: beacons, association, WPA2-PSK (CCMP), power save
  *   wifi_dhcp.c        DHCP for the station: 192.168.105.10..99, the car is 192.168.105.1
+ *   wifi_onboard.c     instead of a stick: the NBT's own Wi-Fi module (--onboard)
  *   wifi_link.c        the socket to nbt_carplay (WIFI_LINK_PATH): Ethernet frames both ways, the access point's data
  *
  * Runs for as long as native_service keeps it (local wireless mode): waits for the stick (also plugged in later),
@@ -16,14 +17,17 @@
  * nbt_carplay at a time is connected to the socket; it gets the access point's data (WL_LINK_UP) at once and again
  * after every restart of the access point.
  *
- * usage: nbt_wifi [--conf FILE] [--firmware FILE] [--socket PATH] [--probe]
- *   --probe   lists the sticks the USB stack reports (2 s) and ends
+ * usage: nbt_wifi [--conf FILE] [--firmware FILE] [--socket PATH] [--probe | --onboard | --onboard-probe]
+ *   --probe           lists the sticks the USB stack reports (2 s) and ends
+ *   --onboard         the head unit's own Wi-Fi module instead of a stick
+ *   --onboard-probe   exit status 0: it has one, 1: none
  * Exit status: 0 stopped (SIGTERM), 1 could not start (wifi.conf, firmware), 2 wrong arguments, 3 switched off
  * (wifi.off / NBT_WIFI=0).
  */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -37,11 +41,13 @@
 #include "mbedtls/sha256.h"
 #include "rtw88/rtw88_nbt.h"
 #include "rtwn/rtwn_port.h"
+#include "vin7.h"
 #include "wifi_ap.h"
 #include "wifi_conf.h"
 #include "wifi_dhcp.h"
 #include "wifi_health.h"
 #include "wifi_link.h"
+#include "wifi_onboard.h"
 #include "wifi_usb.h"
 
 const struct wusb_id WUSB_IDS[] = {
@@ -273,6 +279,8 @@ static struct ap g_ap;
 static struct dhcp_server g_dhcp;
 static volatile int g_beacon_dirty;
 static long long g_beacons_off_until;
+static int g_onboard;   /* the head unit's own module: no stick, no 802.11 of ours */
+static unsigned long long g_write_failed;
 static struct ieee80211_channel g_chan;
 
 static int ap_send(void* ctx, const unsigned char* f, unsigned n, int mgmt, int mcast, unsigned rate, int sgi)
@@ -297,7 +305,9 @@ static void ap_to_stack(void* ctx, const unsigned char* eth, unsigned n)
     if (dhcp_input(&g_dhcp, eth, n, ms_now(), out, sizeof(out), &out_n, log, sizeof(log), leased)) {
         if (log[0])
             say("wifi: %s", log);
-        if (out_n)
+        if (out_n && g_onboard)
+            onboard_write(out, out_n);
+        else if (out_n)
             ap_from_stack(&g_ap, out, out_n);   /* within ap_rx, under g_ap_m */
         if (leased[0]) {
             unsigned char l[10];
@@ -515,6 +525,9 @@ static void* link_thread(void* arg)
                             break;
                         }
                         hello = 1;
+                    } else if (g_onboard) {
+                        if (type == WL_FRAME_TO_AIR && g_up_valid && onboard_write(p, len))
+                            ++g_write_failed;
                     } else if (type == WL_FRAME_TO_AIR && g_up_valid) {
                         pthread_mutex_lock(&g_ap_m);
                         ap_from_stack(&g_ap, p, len);
@@ -614,6 +627,47 @@ static int make_passphrase(char* out, unsigned size)
     rename(tmp, WIFI_PSK_FILE);
     say("wifi: a passphrase was made (kept in %s; the iPhone gets it over Bluetooth)", WIFI_PSK_FILE);
     return 0;
+}
+
+/* the last 7 characters of the VIN: from the plugin (VIN7_FILE; at a start of the car it may come a little later than we
+ * do), else the ones kept from an earlier start; "" when neither is there after 20 s */
+static int vin7_read(const char* path, char out[8])
+{
+    char b[64];
+    size_t n;
+    FILE* f = fopen(path, "r");
+    if (!f)
+        return 0;
+    n = fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    b[n] = 0;
+    return vin7_from(b, out);
+}
+
+static void vin7_get(char out[8])
+{
+    char kept[8] = "";
+    const long long until = ms_now() + 20000;
+    const int have = vin7_read(VIN7_KEPT, kept);
+    out[0] = 0;
+    if (!have && access(VIN7_FILE, F_OK))
+        say("wifi: waiting for the car's VIN (the network's name)");
+    while (!vin7_read(VIN7_FILE, out) && !have && !g_stop && ms_now() < until)
+        usleep(250000);
+    if (!out[0]) {
+        memcpy(out, kept, 8);
+        return;
+    }
+    if (strcmp(out, kept)) {
+        FILE* f = fopen(VIN7_KEPT ".tmp", "w");
+        if (f) {
+            fprintf(f, "%s\n", out);
+            if (!fclose(f)) {
+                chmod(VIN7_KEPT ".tmp", 0600);
+                rename(VIN7_KEPT ".tmp", VIN7_KEPT);
+            }
+        }
+    }
 }
 
 /* ---- one access point run: the stick from plugged in to gone ---- */
@@ -808,9 +862,112 @@ out:
     return rc;
 }
 
+/* ---- the head unit's own module ---- */
+
+static unsigned char g_phone[6];
+static long long g_phone_ms;   /* its last frame; 0: no phone */
+
+static void phone_left(unsigned reason)
+{
+    unsigned char b[8];
+    char m[18];
+    if (!g_phone_ms)
+        return;
+    g_phone_ms = 0;
+    say("wifi: station %s gone (reason %u)", mac_text(g_phone, m), reason);
+    pthread_mutex_lock(&g_link_m);
+    g_sta_joined = 0;
+    g_lease_valid = 0;
+    pthread_mutex_unlock(&g_link_m);
+    memcpy(b, g_phone, 6);
+    b[6] = 0;
+    b[7] = (unsigned char)reason;
+    link_send(WL_STA_LEFT, b, 8);
+}
+
+/* a frame from the air: its sender is through WPA2 (the module's part), so the first one is "joined". A second phone on the
+ * network gets its address too, but is "the phone" only once the first has been silent for 10 s */
+static void onboard_frame(const unsigned char* f, unsigned n)
+{
+    const long long t = ms_now();
+    char m[18];
+    if (f[12] == 0x88 && f[13] == 0x8e)   /* EAPOL: the module's own business */
+        return;
+    ++g_rx_frames;
+    if (!g_phone_ms || (memcmp(g_phone, f + 6, 6) && t - g_phone_ms > 10000)) {
+        memcpy(g_phone, f + 6, 6);
+        g_phone_ms = t;
+        say("wifi: station %s on the network", mac_text(g_phone, m));
+        pthread_mutex_lock(&g_link_m);
+        memcpy(g_sta_mac, g_phone, 6);
+        g_sta_joined = 1;
+        pthread_mutex_unlock(&g_link_m);
+        link_send(WL_STA_JOINED, g_phone, 6);
+    } else if (!memcmp(g_phone, f + 6, 6))
+        g_phone_ms = t;
+    ap_to_stack(0, f, n);
+}
+
+static int run_onboard(const struct wifi_conf* conf)
+{
+    unsigned char mac[6], reason;
+    unsigned channel = 0;
+    char m[18];
+    int rc = 0;
+    long long next_stats = ms_now() + 30000;
+    g_rx_frames = g_write_failed = 0;
+    g_phone_ms = 0;
+    if (onboard_start(conf, mac, &channel))
+        return -1;
+    {   /* before the picture's decoding, so frames do not wait for it (the sound's thread in nbt_carplay has 18) */
+        struct sched_param p;
+        int policy;
+        if (!pthread_getschedparam(pthread_self(), &policy, &p)) {
+            p.sched_priority = 19;
+            pthread_setschedparam(pthread_self(), SCHED_RR, &p);
+        }
+    }
+    dhcp_init(&g_dhcp, mac, (const unsigned char*)"\xc0\xa8\x69\x01", (const unsigned char*)"\xff\xff\xff\x00", 10, 99,
+              3600);
+    say("wifi: access point \"%s\" up on channel %u, BSSID %s, the head unit's own module", conf->ssid, channel,
+        mac_text(mac, m));
+    memset(&g_up, 0, sizeof(g_up));
+    g_up.channel = channel;
+    memcpy(g_up.bssid, mac, 6);
+    g_up.security = 2;
+    snprintf(g_up.ssid, sizeof(g_up.ssid), "%s", conf->ssid);
+    snprintf(g_up.passphrase, sizeof(g_up.passphrase), "%s", conf->passphrase);
+    memcpy(g_up.ip, "\xc0\xa8\x69\x01", 4);
+    memcpy(g_up.netmask, "\xff\xff\xff\x00", 4);
+    g_up_valid = 1;
+    ap_file(1);
+    link_up_send();
+    while (!g_stop && (rc = onboard_read(onboard_frame)) >= 0) {
+        const long long t = ms_now();
+        if (g_phone_ms && t - g_phone_ms > 120000)
+            phone_left(4);   /* inactivity */
+        if (t >= next_stats) {
+            next_stats = t + 30000;
+            say("wifi: %llu frames in, %llu dropped (buffer full), %llu not sent; station %s", g_rx_frames, onboard_dropped(),
+                g_write_failed, g_phone_ms ? "connected" : "none");
+            if (!g_rx_frames)   /* a station in this list but no frames: the interface's driver hands none to BPF */
+                onboard_stations();
+        }
+    }
+    phone_left(3);
+    g_up_valid = 0;
+    ap_file(0);
+    reason = (unsigned char)(g_stop ? WL_DOWN_STOP : WL_DOWN_ERROR);
+    link_send(WL_LINK_DOWN, &reason, 1);
+    say("wifi: access point down (%s)", g_stop ? "stopping" : "the module's interface failed");
+    onboard_stop();
+    return rc < 0 ? -1 : 0;
+}
+
 static int usage(void)
 {
-    fprintf(stderr, "usage: nbt_wifi [--conf FILE] [--firmware FILE] [--socket PATH] [--probe]\n");
+    fprintf(stderr, "usage: nbt_wifi [--conf FILE] [--firmware FILE] [--socket PATH] [--probe | --onboard | "
+                    "--onboard-probe]\n");
     return 2;
 }
 
@@ -838,6 +995,10 @@ int main(int argc, char** argv)
             ++i;
         } else if (!strcmp(argv[i], "--probe"))
             probe = 1;
+        else if (!strcmp(argv[i], "--onboard"))
+            g_onboard = 1;
+        else if (!strcmp(argv[i], "--onboard-probe"))
+            return onboard_present() ? 0 : 1;
         else
             return usage();
     }
@@ -862,11 +1023,34 @@ int main(int argc, char** argv)
         say("wifi: %s: %s", conf_path, err);
         return 1;
     }
+    if (!conf.ssid[0]) {
+        char vin7[8];
+        vin7_get(vin7);
+        if (!vin7[0])
+            say("wifi: the car's VIN is not known");
+        wifi_ssid_auto(&conf, vin7);
+    }
     if (!conf.passphrase[0] && make_passphrase(conf.passphrase, sizeof(conf.passphrase)))
         return 1;
-    say("wifi: \"%s\", channel %u, country %s (%s)", conf.ssid, conf.channel, conf.country, conf_path);
+    if (g_onboard)
+        say("wifi: \"%s\", the head unit's own module (%s)", conf.ssid, conf_path);
+    else
+        say("wifi: \"%s\", channel %u, country %s (%s)", conf.ssid, conf.channel, conf.country, conf_path);
     if (pthread_create(&lt, 0, link_thread, 0))
         return 1;
+    if (g_onboard) {
+        int wait = 10;   /* s; longer each time up to 5 minutes: every try is some 15 lines in the log */
+        while (!g_stop)
+            if (run_onboard(&conf)) {
+                for (i = 0; i < wait * 5 && !g_stop; ++i)
+                    usleep(200000);
+                wait = wait < 150 ? wait * 2 : 300;
+            }
+        unlink(g_socket);
+        unlink(WIFI_AP_FILE);
+        say("wifi: stopped");
+        return 0;
+    }
     if (wusb_start())
         return 1;
     while (!g_stop) {

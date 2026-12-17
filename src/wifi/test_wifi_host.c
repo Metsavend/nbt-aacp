@@ -15,12 +15,14 @@
 #include "mbedtls/md.h"
 #include "mbedtls/nist_kw.h"
 #include "mbedtls/pkcs5.h"
+#include "vin7.h"
 #include "wifi_crypto.h"
 #include "wifi_ap.h"
 #include "wifi_conf.h"
 #include "wifi_dhcp.h"
 #include "wifi_health.h"
 #include "wifi_link.h"
+#include "wifi_onboard.h"
 
 static int g_failed, g_checks;
 
@@ -151,6 +153,25 @@ static void test_link(void)
     check("a record header with a length over WL_MAX breaks the stream", wl_next(&r, &type, &p, &len) == -1);
 }
 
+/* ---- the head unit's own module: the parts without it ---- */
+
+static void test_onboard(void)
+{
+    unsigned char b[64];
+    const unsigned char* f = 0;
+    unsigned n = 0;
+    check("channel: uaputl's answers", onboard_channel("AP is using channel = 6\n") == 6 &&
+          onboard_channel("\nChannel        = 11\nChannel Select Mode = Manual\n") == 11 &&
+          onboard_channel("Channel Select Mode = ACS\nChannel = 149\n") == 149 && onboard_channel("channel 1") == 1);
+    check("channel: none in it", !onboard_channel("") && !onboard_channel("ERR:Command not supported\n") &&
+          !onboard_channel("Channel Select Mode = ACS\n6\n") && !onboard_channel("channel = 0"));
+    memset(b, 0, sizeof(b));
+    check("BPF: two records in one read, the second on a 4-byte step", onboard_record(b, 64, 15, 18, &f, &n) == 36 &&
+          f == b + 18 && n == 15 && onboard_record(b + 36, 28, 10, 18, &f, &n) == 28 && f == b + 54 && n == 10);
+    check("BPF: broken records end the read", !onboard_record(b, 64, 47, 18, &f, &n) && !onboard_record(b, 64, 1, 0, &f, &n) &&
+          !onboard_record(b, 10, 0, 18, &f, &n) && !onboard_record(b, 64, 0xffffffffu, 18, &f, &n));
+}
+
 /* ---- wifi.conf ---- */
 
 static void test_conf(void)
@@ -158,7 +179,24 @@ static void test_conf(void)
     struct wifi_conf c;
     char err[160];
     wifi_conf_defaults(&c);
-    check("defaults: NBT-CarPlay on 36", !strcmp(c.ssid, "NBT-CarPlay") && c.channel == 36 && !c.passphrase[0]);
+    check("defaults: automatic name, channel 36", !c.ssid[0] && c.channel == 36 && !c.passphrase[0]);
+    {
+        char v[8] = "";
+        check("the VIN out of a CDS value", vin7_from("{\"VIN\":\"WBA3A5C50CF256985\"}", v) && !strcmp(v, "F256985"));
+        check("a VIN alone, small letters", vin7_from("wba3a5c50cf256985\n", v) && !strcmp(v, "F256985"));
+        check("only the last 7", vin7_from("NR12345", v) && !strcmp(v, "NR12345"));
+        strcpy(v, "x");
+        check("no VIN: empty, dashes, a name, 16 characters", !vin7_from("", v) && !vin7_from("{\"VIN\":\"\"}", v) &&
+              !vin7_from("{\"VIN\":\"-----------------\"}", v) && !vin7_from("vehicle VIN unknown", v) &&
+              !vin7_from("BA3A5C50CF256985", v) && !strcmp(v, "x"));
+        wifi_ssid_auto(&c, "F256985");
+        check("the automatic name", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        wifi_ssid_auto(&c, "NR12345");
+        check("a name that is set stays", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        check("an empty ssid line: automatic; without the VIN", !wifi_conf_parse("ssid=\n", &c, err, sizeof(err)) &&
+              !c.ssid[0] && (wifi_ssid_auto(&c, ""), !strcmp(c.ssid, "BMW-NBT")));
+        wifi_conf_defaults(&c);
+    }
     check("a full file", !wifi_conf_parse("# comment\n\nssid = My Car \npassphrase=abcdefgh1\ncountry=GB\n"
                                           "channel=auto\n", &c, err, sizeof(err)) &&
                          !strcmp(c.ssid, "My Car") && !strcmp(c.passphrase, "abcdefgh1") &&
@@ -818,6 +856,7 @@ int main(void)
 {
     test_crypto();
     test_link();
+    test_onboard();
     test_conf();
     test_dhcp();
     test_ap();

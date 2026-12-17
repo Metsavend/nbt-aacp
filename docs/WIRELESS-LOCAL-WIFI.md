@@ -1,4 +1,4 @@
-# Wireless CarPlay with a USB Wi-Fi stick (local wireless mode)
+# Wireless CarPlay with the head unit's own Wi-Fi or a USB Wi-Fi stick (local wireless mode)
 
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <!-- Copyright (C) 2026 Valentin Radu -->
@@ -8,6 +8,9 @@ no board: the stick's access point (WPA2, DHCP), iAP2 over the car's Bluetooth (
 the car's chip, the Wi-Fi configuration), the iPhone joining the access point, then CarPlay. It needs the head unit
 coding below (`BTAS_IAP`). Not tested in the car yet: plugging the stick in and out while running, the mode changes
 with a phone on the cable or the board, and the setup over the cable.
+
+Since 2026-12-17 it also **works in the car without a stick**, over the head unit's own Wi-Fi module
+([below](#without-a-stick-the-head-units-own-wi-fi-module)).
 
 No board: a USB Wi-Fi stick plugged into the NBT's USB port makes the 5 GHz access point; the car's own Bluetooth (the
 iPhone is paired with the car as usual) carries iAP2. Everything else is the same `nbt_carplay` as with the cable and
@@ -121,6 +124,32 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
    telephone `ff` at 111.6 s, telephone at 146.8 s. So `ff` may be "accepted, still looking" and `05` "refused" (maybe
    busy with the earlier request); `00` came when the phone was there and it connected at once. Nothing relies on it.
 
+## Without a stick: the head unit's own Wi-Fi module
+
+Status (2026-12-17): **wireless CarPlay works in the car**. The `uaputl` commands that bring the module's access point up are
+from [Nunovaz9117](https://github.com/Nunovaz9117) ([PR #72](https://github.com/valinet/nbt-aacp/pull/72#issuecomment-7786948043)).
+
+With nothing usable on USB (no phone, no bridge board, no stick), at once at the start and 10 s after one was unplugged,
+native_service starts `nbt_wifi --onboard`: BMW's `uaputl` (`/opt/conn/bin`) sets up the module's access point on `uap0`
+(WPA2 with CCMP, 2.4 GHz rates), with the same name and passphrase as with a stick. WPA2 is the module's work here.
+
+The Ethernet frames go through the network stack's `/dev/bpf` (built into the car's `io-pkt-v4`), `src/wifi/wifi_onboard.c`.
+So DHCP, nbt_carplay's own TCP/IP stack and 192.168.105.1 stay as with the stick, and the car's packet filter is not
+touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`) is
+wired up the same way, not tried over the module yet.
+
+- Off: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off` (`wifi.off` switches the sticks off too).
+- While it is on, the module is ours: an access point BMW's software had set up on `uap0` is stopped (`bss_stop`) and does
+  not come back before the next restart. `nbt_iapgate` runs as with the stick: iDrive's iPod handler gets no iAP over
+  Bluetooth.
+- No network to be seen after a cold start: `echo 10 > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.wait` starts it
+  10 s later (0 to 60; read when native_service starts).
+- The iPhone is told the channel `uaputl sys_cfg_channel` prints, else 6.
+- wifi.log: each command with its exit status and what it printed (not the passphrase's), then `wifi: access point "..." up
+  on channel N`, `wifi: station ... on the network`. When `uaputl sta_list` (logged every 30 s as long as no frame came)
+  shows the iPhone but `0 frames in` stays, the interface's driver gives BPF no frames (not so on the car it was tried on).
+- `nbt_wifi --onboard-probe`: exit status 0 when `uaputl` and `uap0` are there.
+
 ## Set up over the cable (no Bluetooth needed)
 
 A second way in, written on 2026-12-14 while the car opened no iAP over Bluetooth (no `/dev/IAP1`, no `/fs/btipod`; the
@@ -154,6 +183,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
 | the stick 2357:011e or 2357:012d, nothing above | local wireless |
+| none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
 So a phone on the cable comes first, then the board, then the stick. During a local session native_service looks
@@ -170,10 +200,15 @@ killed service.
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `ssid` | 1..32 bytes | `NBT-CarPlay` |
+| `ssid` | 1..32 bytes; empty: `BMW-NBT-` and the last 7 characters of the VIN | empty |
 | `passphrase` | 8..63 printable characters; empty: nbt_wifi makes a random one once and keeps it in `wifi.psk` (the iPhone gets it over Bluetooth) | empty |
 | `country` | two capital letters (beacon's country element; with the T3U also rtw88's regulatory domain, as Linux's: the Tx power limits) | `DE` |
 | `channel` | `auto` (= 36), `36` (5 GHz), `1`..`13` (2.4 GHz; 12, 13 not with US / CA) | `36` |
+
+The VIN comes from iDrive's car data (CDS `vehicle.VIN`, the plugin): only its last 7 characters are passed on
+(`/fs/ram3/nbt-aa-vin7`) and kept (`NbtAndroidAutoRT/wifi.vin7`, written once). Not there within 20 s at the very first
+start: `BMW-NBT` until the next one. Until 2026-12-17 the name was `NBT-CarPlay`; the iPhone gets the new one over Bluetooth
+by itself. A `wifi.conf` with `ssid=NBT-CarPlay` in it keeps that name.
 
 A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
 `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off` (boot.sh then does not stage nbt_wifi; nbt_wifi itself also
@@ -231,7 +266,7 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (Advanced > Logging), `
 
 - `wifi.log` (nbt_wifi): `wifi: firmware ... (27804 bytes, SHA-256 ok)`, `wifi 2357:011e RTL8821AU, MAC ...`,
   `wifi: firmware V22 downloaded and ready`, `wifi: radio on, channel 36 (5180 MHz) set; receiving`,
-  `wifi: access point "NBT-CarPlay" up on channel 36, BSSID ..., WPA2-PSK (CCMP)`,
+  `wifi: access point "BMW-NBT-..." up on channel 36, BSSID ..., WPA2-PSK (CCMP)`,
   `wifi: <MAC> associated (AID 1, HT, WMM), starting the WPA2 handshake`, `wifi: <MAC> handshake message 2 ok, sending 3`,
   `wifi: <MAC> connected (WPA2, AID 1)`, `wifi: DHCP ACK 192.168.105.10 to <MAC>`, `wifi: station <MAC> joined, handshake done`;
   every 30 s the transfers / frames counts; `rtwn: ...` lines are the ported driver's own errors.

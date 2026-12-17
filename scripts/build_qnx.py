@@ -343,7 +343,7 @@ CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2
            "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "../wifi/wifi_link"]
 # nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD,
 # rtw88/ Linux's driver of the RTL8812BU with our glue (rtw88_glue.c)
-WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf"]
+WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf", "wifi_onboard"]
 # rtw88 and its glue as the kernel compiles them (its Makefile's KBUILD_CFLAGS: char unsigned, no strict aliasing, no
 # strict overflow, null pointer checks kept)
 RTW88_CFLAGS = ["-O2", "-Wc,-std=gnu99", "-Wc,-funsigned-char", "-Wc,-fno-strict-aliasing", "-Wc,-fno-strict-overflow",
