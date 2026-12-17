@@ -32,10 +32,6 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav only (Features: "Show Waze arrows from the CarPlay picture", and the arrows
- *     not off: no cluster-nav-off), reads Waze's turn card, and with decoder.speedlimit ("Phone map speed limit") its
- *     speed limit sign, off the picture ("the turn card read off the picture"); with --hw and decoder.snreadback reads
- *     directly from the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -84,8 +80,6 @@
 #include "nbt_panel_font.h"
 #include "nbt_boot_picture.h"
 #include "nbt_picture_stale.h"
-#include "nbt_screen_nav.h"
-#include "nbt_sn_readback.h"
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
@@ -122,18 +116,6 @@ typedef int (*nv_handle_fn)(void*, void*);   /* VideoClose(h), VideoBufferDestro
 /* VideoDecode(h, CBitStreamList* ({data, size} pairs), count, pts, bool, nvh264bspPictureDecode*, reference table
  * (8 bytes per row, the surface first), rows, surface in/out: -1 = take a free one and keep it, else decode into it) */
 typedef int (*nv_decode_fn)(void*, void*, const void*, uint32_t, int64_t, int, void*, void**, uint32_t, void**);
-/* NVVAVideoSurfaceGetBits(surface, mode, planes[3], strides[3]): read a decoded NVVA video surface back to host RAM
- * (mode 0 = NV12, mode 1 = YV12: Y in planes[0], V in planes[1], U in planes[2]; returns 1 on success, 0 on failure) */
-typedef int (*nv_get_bits_fn)(void*, int, void**, uint32_t*);
-/* _NVVAVideoSurfaceGetLayout: diagnostic layout fields of an NVVA video surface (11 non-NULL output pointers) */
-typedef int (*nv_get_layout_fn)(void*, uint32_t*, uint32_t*, uint64_t*, uint64_t*, uint64_t*, void**, uint32_t*,
-                                uint64_t*, uint64_t*, uint64_t*, uint64_t*);
-/* Direct NVVA 2D memfetch (top-half luma ROI readback, 300 KB vs 900 KB) */
-typedef void (*nvva_memfetch2d_fn)(void*, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
-                                   uint32_t, uint32_t, void*);
-typedef uint32_t (*nvva_sem_acq_fn)(void*, void*);
-typedef void (*nvva_sem_rel_fn)(void*, void*, uint32_t);
-typedef void (*nvva_kickoff_fn)(void*);
 typedef void* (*wal_create_fn)(void);
 typedef void (*wal_place_fn)(void*, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long);
 typedef void (*wal_order_fn)(void*, const void*, unsigned long);
@@ -152,27 +134,6 @@ enum { FORMAT_NV12 = 1, PICTURE_FRAME = 3, BUFFERS = 3, SURFACES = 4 };
 enum { DECODER_H264 = 3, HW_HANDLES = 20, HW_GIVE_UP = 10 };
 
 static void* nv_method(void* obj, int index) { return (*(void***)obj)[index]; }
-
-/* Serializes all libnmsdk INvVideo / NVVA calls (g_car.nv methods, sub_mixer, NVVAVideoSurfaceGetBits, nvvaMemfetch2D)
- * ONLY while hardware surface readback is active (g_nv_lock_on == 1: CarPlay + --hw + decoder.snreadback + Waze
- * screennav/speedlimit on). CNvVideoKDWM executes every INvVideo call synchronously (QueueTaskAndWait) on one worker
- * thread and writes to NVVA's GPU DMA channel (device + 0x534) without internal locking (car 2026-12-16: unlocked
- * concurrent GetBits wedged VideoRenderFrame with 0x80190053 after ~17 s). When g_nv_lock_on == 0, nv_lock / nv_unlock
- * are no-ops (same pattern as ui_lock). Always a leaf lock: never acquire g_ui, g_box.lock or g_sn.lock inside it. */
-static pthread_mutex_t g_nv_lock = PTHREAD_MUTEX_INITIALIZER;
-static volatile int g_nv_lock_on;
-static int nv_lock(void)
-{
-    if (!g_nv_lock_on)
-        return 0;
-    pthread_mutex_lock(&g_nv_lock);
-    return 1;
-}
-static void nv_unlock(int locked)
-{
-    if (locked)
-        pthread_mutex_unlock(&g_nv_lock);
-}
 
 /* ICallback for VideoOpen: nothing to report with decoder type 0, every method returns 0 */
 static int callback_nothing(void) { return 0; }
@@ -199,12 +160,6 @@ static volatile sig_atomic_t g_quit;
 static struct {
     void* lib;   /* libnmsdk.so */
     void* nv;
-    nv_get_bits_fn get_bits;       /* NVVAVideoSurfaceGetBits (0 if absent) */
-    nv_get_layout_fn get_layout;   /* _NVVAVideoSurfaceGetLayout (diagnostic log only) */
-    nvva_memfetch2d_fn memfetch2d; /* nvvaMemfetch2D (top-half luma ROI fast path) */
-    nvva_sem_acq_fn sem_acq;       /* nvvaSemaphoreAcquire */
-    nvva_sem_rel_fn sem_rel;       /* nvvaSemaphoreRelease */
-    nvva_kickoff_fn kickoff;       /* dmaKickoff */
     void* stream;
     void* buffers[BUFFERS];
     int w, h, buf_w, out_h, ready;
@@ -299,7 +254,7 @@ static struct {
     AVVDPAUContext* ctx;
     void* surf[HW_HANDLES + 1];       /* the car's surface for each handle, 0 = none yet */
     void* table[2 * (HW_HANDLES + 1)];/* reference table for VideoDecode: row = handle */
-    volatile int in_use[HW_HANDLES + 1];
+    int in_use[HW_HANDLES + 1];
     uint8_t token[HW_HANDLES + 1];
     uint8_t bsp[BSP_SIZE];
     unsigned long pictures, errors, in_a_row;
@@ -359,19 +314,11 @@ static int car_open(void)
         say("video: libnmsdk.so not usable (%s)", lib ? "no INvVideo" : dlerror());
         return -1;
     }
-    const int nvl = nv_lock();
     const int r = ((nv_init_fn)nv_method(g_car.nv, NV_INIT))(g_car.nv);
-    nv_unlock(nvl);
     if (r < 0) {
         say("video: Init failed 0x%08x", r);
         return -1;
     }
-    g_car.get_bits = (nv_get_bits_fn)dlsym(lib, "NVVAVideoSurfaceGetBits");
-    g_car.get_layout = (nv_get_layout_fn)dlsym(lib, "_NVVAVideoSurfaceGetLayout");
-    g_car.memfetch2d = (nvva_memfetch2d_fn)dlsym(lib, "nvvaMemfetch2D");
-    g_car.sem_acq = (nvva_sem_acq_fn)dlsym(lib, "nvvaSemaphoreAcquire");
-    g_car.sem_rel = (nvva_sem_rel_fn)dlsym(lib, "nvvaSemaphoreRelease");
-    g_car.kickoff = (nvva_kickoff_fn)dlsym(lib, "dmaKickoff");
 
     void* wal = dlopen("/opt/sys/lib/libwal_nvidia.so", RTLD_NOW | RTLD_GLOBAL);
     if (!wal)
@@ -405,7 +352,6 @@ static void sub_mixer(int w, int h, int buf_w, int out_h);
 static void vol_base(int muted, int type);
 static void display_pause(void);
 static void display_resume(void);
-static void display_sync(void);
 
 /* the stream, sized like the first picture: decoder 0 = pictures from VideoFrame, DECODER_H264 = from VideoDecode;
  * source = the part of the picture shown, destination = where it goes in the stream's buffers (both 0 = the whole
@@ -419,18 +365,14 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
         g_callback_methods[i] = (void*)callback_nothing;
     static uint8_t decoder_conf[32];
     void* nv = g_car.nv;
-    int nvl = nv_lock();
     int r = ((nv_open_fn)nv_method(nv, NV_OPEN))(nv, &g_car.stream, &g_callback, 0, decoder_conf);
-    nv_unlock(nvl);
     if (r < 0 || !g_car.stream) {
         say("video: VideoOpen failed 0x%08x", r);
         return -1;
     }
     const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, decoder, 0, 0, 0, 50000000u, 0,
                                     surfaces, STREAM_ID};
-    nvl = nv_lock();
     r = ((nv_configure_fn)nv_method(nv, NV_CONFIGURE))(nv, g_car.stream, &conf);
-    nv_unlock(nvl);
     if (r < 0) {
         say("video: VideoConfigure failed 0x%08x", r);
         car_release(0);
@@ -438,28 +380,22 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
     }
     sub_mixer(w, h, w, out_h);
     for (int i = 0; i < BUFFERS; ++i) {
-        nvl = nv_lock();
         r = ((nv_buffer_fn)nv_method(nv, NV_BUFFER))(nv, &g_car.buffers[i], (uint32_t)w, (uint32_t)out_h, 0.0f, 0);
-        nv_unlock(nvl);
         if (r < 0) {
             say("video: VideoBufferCreate failed 0x%08x", r);
             car_release(0);
             return -1;
         }
     }
-    nvl = nv_lock();
     r = ((nv_stream_fn)nv_method(nv, NV_STREAM))(nv, g_car.stream, g_car.buffers, BUFFERS);
-    nv_unlock(nvl);
     if (r < 0) {
         say("video: VideoStreamCreate failed 0x%08x", r);
         car_release(0);
         return -1;
     }
     const struct rect all = {0, 0, (uint32_t)w, (uint32_t)h};
-    nvl = nv_lock();
     ((nv_rect_fn)nv_method(nv, NV_SOURCE))(nv, g_car.stream, source ? source : &all);
     ((nv_rect_fn)nv_method(nv, NV_DEST))(nv, g_car.stream, destination ? destination : &all);
-    nv_unlock(nvl);
     const int ui = ui_lock();
     g_car.w = w;
     g_car.h = h;
@@ -503,7 +439,6 @@ static void car_release(int streamed)
 {
     void* nv = g_car.nv;
     int r1 = 0, r2 = 0, r3 = 0;
-    const int nvl = nv_lock();
     if (streamed)
         r1 = ((nv_handle_fn)nv_method(nv, NV_STREAM_DESTROY))(nv, g_car.stream);
     for (int i = 0; i < BUFFERS; ++i)
@@ -515,7 +450,6 @@ static void car_release(int streamed)
         }
     if (g_car.stream)
         r3 = ((nv_handle_fn)nv_method(nv, NV_CLOSE))(nv, g_car.stream);
-    nv_unlock(nvl);
     g_car.stream = 0;
     g_car.ready = 0;
     say("video: stream closed (stream 0x%08x, buffers 0x%08x, close 0x%08x)", r1, r2, r3);
@@ -526,9 +460,6 @@ static volatile int g_sub_live, g_sub_failed;
 
 static pthread_t g_display;
 static int g_display_started;
-static void sn_hw_drain(void);
-static int sn_readback_active(void);
-static void sn_rb_trigger_fallback(const char* why);
 
 /* before the program ends: the notice and display threads stopped, the window hidden, the stream closed */
 static void car_close(void)
@@ -546,8 +477,6 @@ static void car_close(void)
         pthread_join(g_display, 0);
         g_display_started = 0;
     }
-    sn_hw_drain();
-    g_nv_lock_on = 0;
     if (!g_car.ready)
         return;
     if (notice && g_car.wal && g_car.unview)   /* the notice's part of the picture, if it was shown alone */
@@ -567,24 +496,13 @@ static void car_present_surface(const struct picture* p, int repeat)
     memcpy(params + 0xc, &p->surface, sizeof(p->surface));   /* the surface to show (0 = the one VideoFrame filled) */
     params[0x14] = 1;
     const long long t0 = now_us();
-    const int nvl = nv_lock();
     const int r = ((nv_render_fn)nv_method(g_car.nv, NV_RENDER))(g_car.nv, g_car.buffers[g_turn++ % BUFFERS], g_car.stream,
                                                                 params);
-    nv_unlock(nvl);
     const long long dt = now_us() - t0;
     if (r < 0)
         say("video: VideoRenderFrame failed 0x%08x (picture %lu, surface %p)", r, p->number, p->surface);
     if (r < 0 && g_sub_live)
         g_sub_failed = 1;
-    {
-        static int rb_render_fail;
-        if (r < 0) {
-            if (sn_readback_active() && ++rb_render_fail >= 2)
-                sn_rb_trigger_fallback("VideoRenderFrame failed during readback");
-        } else {
-            rb_render_fail = 0;
-        }
-    }
     pthread_mutex_lock(&g_box.lock);
     if (r < 0)
         ++g_stat.present_errors;
@@ -612,10 +530,8 @@ static void car_present(const struct picture* p, int repeat)
     const uint32_t pitches[3] = {(uint32_t)g_car.w, (uint32_t)g_car.w, 0};
     const int64_t pts = (int64_t)++presented * 1000000 / g_opt.fps;   /* every hand-over, repeats too */
     const long long t0 = now_us();
-    int nvl = nv_lock();
     int r = ((nv_frame_fn)nv_method(g_car.nv, NV_FRAME))(g_car.nv, g_car.stream, FORMAT_NV12, planes, pitches, pts,
                                                          PICTURE_FRAME, 0);
-    nv_unlock(nvl);
     const long long dt = now_us() - t0;
     if (r < 0) {
         say("video: VideoFrame failed 0x%08x after %lld ms (picture %lu)", r, dt / 1000, p->number);
@@ -628,9 +544,7 @@ static void car_present(const struct picture* p, int repeat)
     memset(params, 0, sizeof(params));
     params[0] = PICTURE_FRAME;
     params[0x14] = 1;   /* set on the car since the first working picture; its meaning is not traced in the library */
-    nvl = nv_lock();
     r = ((nv_render_fn)nv_method(g_car.nv, NV_RENDER))(g_car.nv, g_car.buffers[g_turn++ % BUFFERS], g_car.stream, params);
-    nv_unlock(nvl);
     if (r < 0)
         say("video: VideoRenderFrame failed 0x%08x (picture %lu)", r, p->number);
     if (r < 0 && g_sub_live)
@@ -1311,23 +1225,16 @@ static void sub_mixer(int w, int h, int buf_w, int out_h)
         say("panel: no mixer with a layer (%s), no box", !create || !destroy ? "symbols" : "no device or mixer");
         return;
     }
-    const int nvl = nv_lock();
     void* const mixer = create(device, 0, (uint32_t)w, (uint32_t)h, 0, 1);
     if (!mixer) {
-        nv_unlock(nvl);
         say("panel: NVVAVideoMixerCreate with 1 layer failed, no box");
         return;
     }
     *slot = mixer;
     destroy(old);
-    nv_unlock(nvl);
     g_sub_mixer = 1;
     say("panel: the stream's mixer %p replaced by %p (1 layer, %dx%d)", old, mixer, w, h);
 }
-
-/* "Enable MINI screen" (mini-screen, read with the box by panel_geometry): the phone's picture starts this far in from
- * each side of the full-width window */
-static int g_mini;
 
 /* the box's size and place from decoder.panelsize (read again every second by panel_policy, so "Use large info overlay" in
  * iDrive's menu applies at once): "full" = the full box, anything else = small (two pages); the old "trip" / "car"
@@ -1352,8 +1259,6 @@ static void panel_geometry(void)
             x = g_lay.left ? in : fw - in - g_panel.w;
             y = PANEL_Y + ALT_TRIP_DROP;
         }
-        g_mini = g_opt.width == 1280 && access(RT_DIR "/mini-screen", F_OK) == 0 ? 40 : 0;
-        x += x + g_panel.w / 2 < fw / 2 ? g_mini : -g_mini;   /* towards the middle, into the picture */
         g_sub.x = (int)read_number(RT_DIR "/decoder.panelx", x);
         g_sub.y = (int)read_number(RT_DIR "/decoder.panely", y);
     }
@@ -1363,9 +1268,7 @@ static void panel_geometry(void)
 static void panel_reset_for_reconfigure(void)
 {
     if (g_sub.live) {
-        const int nvl = nv_lock();
         const int r = ((nv_sub_abort_fn)nv_method(g_car.nv, NV_SUB_ABORT))(g_car.nv, g_car.stream);
-        nv_unlock(nvl);
         say("panel: aborting subpicture for reconfigure (0x%08x)", r);
     }
     g_sub.stream = 0;
@@ -1448,10 +1351,8 @@ static void panel_open(void)
     sub_palette_make(palette);
     void* nv = g_car.nv;
     const uint32_t conf[2] = {(uint32_t)g_sub.fw, (uint32_t)g_sub.fh};
-    const int nvl = nv_lock();
     const int r1 = ((nv_sub_configure_fn)nv_method(nv, NV_SUB_CONFIGURE))(nv, g_car.stream, conf);
     const int r2 = ((nv_sub_palette_fn)nv_method(nv, NV_SUB_PALETTE))(nv, g_car.stream, palette);
-    nv_unlock(nvl);
     void* const surface = *(void* const*)((const uint8_t*)g_car.stream + SUB_SURFACE_AT);
     const char* const kind = !g_panel.paged      ? ""
                              : g_panel.pages == 2 ? " (small)"
@@ -1495,19 +1396,15 @@ static void sub_commit(void)
     if (!g_sub.box_in && !g_sub.vol_in && !g_sub.fps_in && !g_sub.notice_in) {
         if (g_sub.live) {
             g_sub.live = g_sub_live = 0;
-            const int nvl = nv_lock();
             const int r = ((nv_sub_abort_fn)nv_method(g_car.nv, NV_SUB_ABORT))(g_car.nv, g_car.stream);
-            nv_unlock(nvl);
             say("panel: nothing to show, out of the picture (SubPictureAbort 0x%08x)", r);
         }
         return;
     }
     const long long t0 = now_ms();
     /* shown from time 0 to the end of time: VideoRenderFrame blends it while start <= now <= end */
-    const int nvl = nv_lock();
     const int r = ((nv_sub_frame_fn)nv_method(g_car.nv, NV_SUB_FRAME))(g_car.nv, g_car.stream, 0, g_sub.frame, 0,
                                                                        UINT64_MAX, 0);
-    nv_unlock(nvl);
     const long long dt = now_ms() - t0;
     if (r < 0 || dt > 200)
         say("panel: SubPictureFrame 0x%08x after %lld ms", r, dt);
@@ -1882,7 +1779,7 @@ static void fps_draw(int value, int w, int h)
  * overlay position" */
 static int fps_x(void)
 {
-    return (g_lay.right ? FPS_X : g_lay.bar + FPS_X) + g_mini;
+    return g_lay.right ? FPS_X : g_lay.bar + FPS_X;
 }
 
 static int fps_y(void)
@@ -1934,12 +1831,11 @@ static int side_of(const char* path)
     return !strncmp(b, "right", 5) ? 1 : !strncmp(b, "left", 4) ? 0 : -1;
 }
 
-static int g_carplay = 1;   /* the last phone known (layout_poll): until one is, CarPlay (the wider) */
-
 /* once a second (settings_poll): the overlays' layout (g_lay) from the driving side, the phone (CarPlay / Android Auto)
  * and "Alternative overlay position"; on a change, what is in the picture moves at once */
 static void layout_poll(void)
 {
+    static int carplay = 1;   /* the last phone known: until one is, CarPlay's width (the wider) */
     char text[200] = "";
     const int fd = open(STATE_FILE, O_RDONLY);
     if (fd >= 0) {
@@ -1948,13 +1844,13 @@ static void layout_poll(void)
         close(fd);
     }
     if (strstr(text, "kind=carplay"))
-        g_carplay = 1;
+        carplay = 1;
     else if (strstr(text, "kind=android"))
-        g_carplay = 0;
+        carplay = 0;
     const int side = side_of("/fs/ram3/nbt-aa-drive-side");
     const int right = side == 1;
-    const long wanted = g_carplay ? read_number(RT_DIR "/decoder.cpbar", CP_NAVBAR_W)
-                                  : read_number(RT_DIR "/decoder.aabar", AA_NAVBAR_W);
+    const long wanted = carplay ? read_number(RT_DIR "/decoder.cpbar", CP_NAVBAR_W)
+                                : read_number(RT_DIR "/decoder.aabar", AA_NAVBAR_W);
     const int bar = wanted < 0 ? 0 : wanted > g_sub.fw / 2 ? g_sub.fw / 2 : (int)wanted;
     const int left = access(RT_DIR "/decoder.altoverlay", F_OK) == 0;
     if (right == g_lay.right && bar == g_lay.bar && left == g_lay.left)
@@ -1981,785 +1877,9 @@ static void layout_poll(void)
     if (fps_in)
         sub_put(fps_x(), fps_y(), FPS_W, FPS_H, g_fps_px);
     say("overlays: %s's navigation bar on the %s, %d px; trip box on the %s%s (box at %d,%d, volume at %d,%d, frame "
-        "rate at %d,%d)", g_carplay ? "CarPlay" : "Android Auto", right ? "right" : "left", g_lay.bar,
+        "rate at %d,%d)", carplay ? "CarPlay" : "Android Auto", right ? "right" : "left", g_lay.bar,
         left ? "left" : "right", left != right ? ", next to the bar" : "", g_sub.x, g_sub.y, vol_x(), vol_y(), fps_x(),
         fps_y());
-}
-
-/* ---- the turn card read off the picture (2026-12-14) ----
- * Navigation apps that give the iPhone no route guidance for the car (Waze): their turn card, read off the CarPlay
- * picture (nbt_screen_nav.h) into nav.state for nbt_cluster, with decoder.screennav in RT_DIR. Twice a second the luma
- * is copied for a thread of its own (the decoder never waits for it), at priority 8: below every thread of iDrive
- * (HmiMain3D 9 to 12, car 2026-12-14; at the decoder's 11 less 1 it ran beside iDrive's 10s: with the software decoder
- * the head unit restarted about 4.5 minutes after each start, cause not known).
- * With the car's hardware decoder (the default) there is no CPU picture:
- * - with decoder.snreadback in RT_DIR (opt-in during car bring-up, nbt_sn_readback.h): the newest hardware-decoded
- *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma (and NV12 chroma, de-interleaved to
- *   planar U/V when the speed sign is on) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then
- *   releases the frame immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the
- *   symbol is missing or GetBits fails SN_RB_FAIL_LIMIT times in a row, decoder.snreadfail is written in RAM and the
- *   session falls back to the key-frame path below;
- * - otherwise (default while bringing up readback, or after fallback): the access unit of each key frame is handed over
- *   and the thread decodes it itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay
- *   asks the iPhone for one every second while decoder.screennav is there, and at once for the one that confirms a new
- *   reading (reader.key). The thread takes each one or every third (sn_gap_ms: near the turn or to confirm a reading,
- *   else every third), and decodes none while another source guides.
- * Over a still picture (no new one for a second, for at most a minute; CPU decoder path only) the last one is read
- * again. A reading counts once two in a row agree (or the second counts the distance down: sn_same), and is written on
- * a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google
- * Maps): what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/
- * (in the logs' ZIP), every 30 s and on a change, at most 16; none while another source guides.
- * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
- * the same thread reads them off the same pictures, with their chroma (copied/de-interleaved only while the sign is
- * on), into /fs/ram3/nbt-aa-speedlimit for nbt_cluster. Only for Waze: with the reader on (CarPlay, decoder.screennav)
- * and while no other source guides; Apple Maps and Google Maps, CarPlay's or Android Auto's, get their own guidance
- * only (owner 2026-12-15). Nothing of it runs or is allocated without decoder.speedlimit. */
-#include "nbt_sli.h"
-#define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
-enum sn_work { SN_WORK_NONE = 0, SN_WORK_CPU = 1, SN_WORK_AU = 2, SN_WORK_HW = 3 };
-static struct {
-    int on;                 /* decoder.screennav, CarPlay (settings_poll) */
-    int sign;               /* decoder.speedlimit with the reader on (settings_poll) */
-    uint8_t* uv;            /* with the sign: the picture's U then V (uv_cap bytes, zeroed when allocated) */
-    size_t uv_cap;
-    uint8_t* uv_raw;        /* readback (mode 0, NV12): interleaved UV buffer for GetBits planes[1] */
-    size_t uv_raw_cap;
-    int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: reader owns its current work item */
-    enum sn_work work;      /* what the reader is to process on this wake */
-    int showing;            /* the thread's reading is in nav.state */
-    int gap;                /* the least ms between two pictures handed over (sn_gap_ms, set by the thread) */
-    long long at;           /* the last picture handed over (now_ms) */
-    uint8_t* y;             /* y_cap bytes: the car's picture when handed over (it may grow: car_reconfigure_hw) */
-    size_t y_cap;
-    uint8_t* au;            /* --hw key-frame path: access unit (au_n bytes), decoded by the thread */
-    size_t au_n, au_cap;
-    AVCodecContext* dec;    /* the thread's own decoder for those (opened by the main thread, as FFmpeg 2.8 wants) */
-    AVFrame* pic;
-    /* --hw surface readback (decoder.snreadback): single snapshot slot + in-flight frame */
-    struct sn_hw_slot hw_slot;
-    AVFrame* hw_taken;      /* owned by sn_thread during GetBits, unref'd immediately after */
-    int hw_reading;         /* 1 while sn_thread holds hw_taken / calls GetBits */
-    int in_flight;          /* 1 while sn_thread is executing a work item (still using g_sn.y / g_sn.uv) */
-    pthread_cond_t hw_done; /* signaled when hw_reading clears (for sn_hw_drain) */
-    volatile int rb_enabled;/* 1 when decoder.snreadback is active and usable */
-    volatile int rb_failed; /* 1 after SN_RB_FAIL_LIMIT consecutive GetBits failures in this session */
-    int rb_fail_file;       /* 1 if this process wrote decoder.snreadfail */
-    int rb_reset_streak;    /* 1: sn_thread resets fail_streak on next wake (new session / re-enabled) */
-    int rb_unavail_logged;  /* 1 after logging "readback unavailable" once */
-    int rb_layout_logged;   /* 1 after logging _NVVAVideoSurfaceGetLayout once */
-    int rb_first_logged;    /* 1 after logging first successful readback once */
-    int rb_sign_logged;     /* 1 after logging first chroma de-interleave once */
-    pthread_mutex_t lock;
-    pthread_cond_t go;
-} g_sn = {.gap = 500, .hw_done = PTHREAD_COND_INITIALIZER, .lock = PTHREAD_MUTEX_INITIALIZER,
-          .go = PTHREAD_COND_INITIALIZER};
-
-static int sn_av_ref(void* dst, const void* src) { return av_frame_ref((AVFrame*)dst, (const AVFrame*)src); }
-static void sn_av_move(void* dst, void* src) { av_frame_move_ref((AVFrame*)dst, (AVFrame*)src); }
-static void sn_av_unref(void* f) { av_frame_unref((AVFrame*)f); }
-
-static int sn_readback_active(void) { return g_sn.rb_enabled && !g_sn.rb_failed; }
-
-static void sn_rb_write_fail_file(void)
-{
-    const int fd = open(SN_READBACK_FAIL_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0)
-        close(fd);
-    g_sn.rb_fail_file = 1;
-}
-
-static void sn_rb_trigger_fallback(const char* why)
-{
-    pthread_mutex_lock(&g_sn.lock);
-    sn_rb_write_fail_file();
-    g_sn.rb_failed = 1;
-    g_sn.rb_enabled = 0;
-    sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-    if (!g_sn.rb_unavail_logged) {
-        g_sn.rb_unavail_logged = 1;
-        say("screen-nav: readback unavailable (%s): key frames again", why);
-    }
-    pthread_mutex_unlock(&g_sn.lock);
-}
-
-/* main thread (car_reconfigure_hw, decoder_reset, car_close): drop any queued hardware snapshot and wait until
- * sn_thread has finished GetBits and unref'd its frame, so surfaces can be destroyed or reused safely */
-static void sn_hw_drain(void)
-{
-    g_sn.rb_enabled = 0;
-    pthread_mutex_lock(&g_sn.lock);
-    if (g_sn.hw_slot.has_pending) {
-        sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-        /* only clear busy when sn_thread has not started processing; if in_flight is set, sn_thread may still be
-         * inside sli_analyze_yuv() / sn_read() on g_sn.y / g_sn.uv and will clear busy itself when done */
-        if (g_sn.work == SN_WORK_HW && !g_sn.in_flight) {
-            g_sn.work = SN_WORK_NONE;
-            g_sn.busy = 0;
-        }
-    }
-    while (g_sn.hw_reading)
-        pthread_cond_wait(&g_sn.hw_done, &g_sn.lock);
-    pthread_mutex_unlock(&g_sn.lock);
-}
-
-/* at process start and session start: clean slate for readback failure state */
-static void sn_readback_session_reset(void)
-{
-    pthread_mutex_lock(&g_sn.lock);
-    if (g_car.get_bits) {
-        g_sn.rb_failed = 0;
-        g_sn.rb_fail_file = 0;
-        g_sn.rb_reset_streak = 1;
-        g_sn.rb_unavail_logged = 0;
-        g_sn.rb_first_logged = 0;
-        g_sn.rb_sign_logged = 0;
-        unlink(SN_READBACK_FAIL_FILE);
-    } else if (access(SN_READBACK_FLAG, F_OK) == 0) {
-        sn_rb_write_fail_file();
-    } else {
-        unlink(SN_READBACK_FAIL_FILE);
-    }
-    pthread_mutex_unlock(&g_sn.lock);
-}
-
-/* once a second (settings_poll, under g_ui): gate g_nv_lock and readback strictly on active Waze/speed-limit usage
- * on CarPlay hardware decoding, and keep decoder.snreadfail in sync for nbt_carplay */
-static void sn_readback_poll(int reader_on)
-{
-    const int flag = access(SN_READBACK_FLAG, F_OK) == 0;
-    const enum sn_rb_state st = sn_rb_decide(flag, g_car.get_bits != 0, g_sn.rb_failed);
-    const int want = sn_rb_want_active(flag, g_car.get_bits != 0, g_sn.rb_failed, reader_on, g_carplay, g_hw.active);
-    if (st == SN_RB_OFF) {
-        if (g_sn.rb_enabled)
-            say("screen-nav: readback off (decoder.snreadback removed): key frames again");
-        if (g_sn.rb_failed || g_sn.rb_fail_file || access(SN_READBACK_FAIL_FILE, F_OK) == 0) {
-            unlink(SN_READBACK_FAIL_FILE);
-            pthread_mutex_lock(&g_sn.lock);
-            g_sn.rb_failed = 0;
-            g_sn.rb_fail_file = 0;
-            g_sn.rb_reset_streak = 1;
-            g_sn.rb_unavail_logged = 0;
-            pthread_mutex_unlock(&g_sn.lock);
-        }
-        g_sn.rb_first_logged = 0;
-        g_sn.rb_sign_logged = 0;
-    } else if (st == SN_RB_NO_SYM && reader_on && g_carplay && g_hw.active) {
-        if (!g_sn.rb_fail_file)
-            sn_rb_write_fail_file();
-        if (!g_sn.rb_unavail_logged) {
-            g_sn.rb_unavail_logged = 1;
-            say("screen-nav: readback unavailable (NVVAVideoSurfaceGetBits not in libnmsdk.so): key frames again");
-        }
-    }
-    if (want) {
-        if (!g_nv_lock_on) {
-            g_nv_lock_on = 1;
-            __sync_synchronize();
-            /* barrier: ensure any unlocked display_thread VideoRenderFrame finishes before first readback */
-            display_sync();
-        }
-        g_sn.rb_enabled = 1;
-    } else if (g_sn.rb_enabled || g_nv_lock_on) {
-        g_sn.rb_enabled = 0;
-        sn_hw_drain();
-        g_nv_lock_on = 0;
-    }
-}
-
-/* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
-static int sn_other(void)
-{
-    char text[600];
-    struct stat st;
-    const int fd = open(NAV_STATE, O_RDONLY);
-    if (fd < 0)
-        return 0;
-    const ssize_t n = read(fd, text, sizeof(text) - 1);
-    text[n > 0 ? n : 0] = 0;
-    const int other = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 15 && strstr(text, "status=1\n") &&
-                      !strstr(text, "src=screen\n");
-    close(fd);
-    return other;
-}
-
-/* nav.state: r, or status=0 without one */
-static void sn_write(const struct sn_result* r)
-{
-    static const struct sn_result none;
-    static unsigned seq;
-    const struct sn_result* v = r ? r : &none;
-    char text[300];
-    const int m = snprintf(text, sizeof(text),
-                           "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%ld\ndist_text=%s\nunit=%d\n"
-                           "road=\ntype2=-1\nroad2=\nlanes=\nexits=\nsrc=screen\n",
-                           ++seq, r != 0, v->type, v->angle, v->has_angle, v->dist_m, v->dist_text, v->unit);
-    const int fd = open(NAV_STATE ".sn", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0)
-        return;
-    if (write(fd, text, (size_t)m) == m)
-        rename(NAV_STATE ".sn", NAV_STATE);
-    close(fd);
-}
-
-/* the picture's top half (the regions read) as snapshots/sn-NN.pgm, the first free NN; 0 when all 16 are there */
-static int sn_save(const char* what)
-{
-    char path[sizeof(RT_DIR) + 24];
-    int i = 0;
-    mkdir(RT_DIR "/snapshots", 0755);
-    do
-        snprintf(path, sizeof(path), RT_DIR "/snapshots/sn-%02d.pgm", i);
-    while (access(path, F_OK) == 0 && ++i < 16);
-    FILE* f = i < 16 ? fopen(path, "wb") : 0;
-    if (!f)
-        return 0;
-    fprintf(f, "P5 %d %d 255\n", g_sn.w, g_sn.h / 2);
-    fwrite(g_sn.y, 1, (size_t)g_sn.w * (size_t)(g_sn.h / 2), f);
-    fclose(f);
-    say("screen-nav: picture saved as %s (%s)", path + sizeof(RT_DIR), what);
-    return 1;
-}
-
-/* a picture's luma (its shown rows) into y, with the sign its chroma into uv */
-static void sn_luma(const AVFrame* f)
-{
-    g_sn.w = f->width;
-    g_sn.h = shown_rows(f->height);
-    for (int row = 0; row < g_sn.h; ++row)
-        memcpy(g_sn.y + (size_t)row * g_sn.w, f->data[0] + (size_t)row * f->linesize[0], (size_t)g_sn.w);
-    const size_t cw = (size_t)(g_sn.w / 2), ch = (size_t)(g_sn.h / 2);
-    for (size_t row = 0; g_sn.uv && row < 2 * ch; ++row)
-        memcpy(g_sn.uv + row * cw, f->data[1 + row / ch] + (row % ch) * (size_t)f->linesize[1 + row / ch], cw);
-}
-
-/* --hw: the reader's own decoder, for key frames only; opened on the main thread */
-static int sn_decoder(void)
-{
-    AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-    g_sn.dec = codec ? avcodec_alloc_context3(codec) : 0;
-    g_sn.pic = av_frame_alloc();
-    if (!g_sn.dec || !g_sn.pic)
-        return -1;
-    g_sn.dec->thread_count = 1;
-    g_sn.dec->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    return avcodec_open2(g_sn.dec, codec, 0) < 0 ? -1 : 0;
-}
-
-/* --hw: the key frame's access unit -> y; 0 when a picture came out */
-static int sn_decode(void)
-{
-    AVPacket pkt;
-    int got = 0, r = -1;
-    av_init_packet(&pkt);
-    pkt.data = g_sn.au;
-    pkt.size = (int)g_sn.au_n;
-    if (avcodec_decode_video2(g_sn.dec, g_sn.pic, &got, &pkt) >= 0 && !got) {   /* held back: drained */
-        pkt.data = 0;
-        pkt.size = 0;
-        avcodec_decode_video2(g_sn.dec, g_sn.pic, &got, &pkt);
-    }
-    const AVFrame* f = g_sn.pic;
-    if (got && (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) &&
-        (size_t)f->width * shown_rows(f->height) <= g_sn.y_cap) {
-        sn_luma(f);
-        r = 0;
-    }
-    avcodec_flush_buffers(g_sn.dec);   /* every key frame alone: nothing kept for the next */
-    return r;
-}
-
-/* with the lock, the thread idle or done: turned off (settings_poll), its last arrow cleared at once (an Android Auto
- * session right after CarPlay would show it for nbt_cluster's 15 s); the sign's chroma freed and its file removed */
-static void sn_off(void)
-{
-    if (!g_sn.on) {
-        if (g_sn.showing) {
-            if (!sn_other())
-                sn_write(0);
-            g_sn.showing = 0;
-            say("screen-nav: off, its arrow cleared");
-        }
-        if (g_sn.uv_raw) {
-            free(g_sn.uv_raw);
-            g_sn.uv_raw = 0;
-            g_sn.uv_raw_cap = 0;
-        }
-        sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-    }
-    if (!g_sn.sign && g_sn.uv) {
-        free(g_sn.uv);
-        g_sn.uv = 0;
-        g_sn.uv_cap = 0;
-        memset(&g_sli, 0, sizeof(g_sli));
-        unlink(SLI_OUT_FILE);
-        say("speed limit sign: off, its file removed");
-    }
-}
-
-/* log NVVA surface geometry and _NVVAVideoSurfaceGetLayout numbers once at the first readback */
-static void sn_log_layout(void* surface)
-{
-    const unsigned sw = *(const uint16_t*)((const uint8_t*)surface + 0x1c);
-    const unsigned sh = *(const uint16_t*)((const uint8_t*)surface + 0x1e);
-    const unsigned fmt = *(const uint32_t*)((const uint8_t*)surface + 0x24);
-    const unsigned pitch = *(const uint16_t*)((const uint8_t*)surface + 0x6c);
-    if (g_car.get_layout) {
-        uint32_t dev_f = 0, f30 = 0, flags = 0;
-        uint64_t f2c = 0, base = 0, f78 = 0, off_yt = 0, off_yb = 0, off_ct = 0, off_cb = 0;
-        void* f80 = 0;
-        g_car.get_layout(surface, &dev_f, &f30, &f2c, &base, &f78, &f80, &flags, &off_yt, &off_yb, &off_ct, &off_cb);
-        say("screen-nav: surface layout %ux%u (pitch %u, fmt %u, flags 0x%x, y 0x%llx/0x%llx, uv 0x%llx/0x%llx)",
-            sw, sh, pitch, fmt, flags, (unsigned long long)off_yt, (unsigned long long)off_yb,
-            (unsigned long long)off_ct, (unsigned long long)off_cb);
-    } else {
-        say("screen-nav: surface %ux%u (pitch %u, fmt %u; no _NVVAVideoSurfaceGetLayout)", sw, sh, pitch, fmt);
-    }
-}
-
-static void sn_hw_release_taken(void)
-{
-    av_frame_unref(g_sn.hw_taken);
-    pthread_mutex_lock(&g_sn.lock);
-    g_sn.hw_reading = 0;
-    pthread_cond_signal(&g_sn.hw_done);
-    pthread_mutex_unlock(&g_sn.lock);
-}
-
-static int sn_have_fast_luma(void)
-{
-    return g_car.memfetch2d && g_car.sem_acq && g_car.sem_rel && g_car.kickoff;
-}
-
-/* reader thread: copy from the car's decoded NVVA surface under g_nv_lock, release g_sn.hw_taken immediately after
- * the copy, and track failures.
- *   - want_full == 0 && sn_have_fast_luma(): top-half luma only via nvvaMemfetch2D (300 KB vs 900 KB, ~21 ms on car).
- *   - else (want_full == 1 or fast-luma symbols absent): full frame via NVVAVideoSurfaceGetBits mode 0 (NV12, ~58 ms
- *     via memcpy; car 2026-12-16 showed mode 1 YV12 took 129 ms because libnmsdk 0x6e440 does byte-by-byte reads from
- *     the uncached GPU staging buffer) + cached-RAM de-interleave into g_sn.uv when want_full is set (< 0.5 ms).
- * Sets *got_chroma = 1 when g_sn.uv was freshly populated. Returns 1 when g_sn.y is ready. */
-static int sn_readback_surface(void* surface, int pic_w, int pic_h, int want_full, int* got_chroma,
-                               struct sn_rb_stats* rb_st)
-{
-    *got_chroma = 0;
-    if (!g_sn.rb_layout_logged) {
-        g_sn.rb_layout_logged = 1;
-        sn_log_layout(surface);
-    }
-    const unsigned sw = *(const uint16_t*)((const uint8_t*)surface + 0x1c);
-    const unsigned sh = *(const uint16_t*)((const uint8_t*)surface + 0x1e);
-    const unsigned fmt = *(const uint32_t*)((const uint8_t*)surface + 0x24);
-    const int out_h = shown_rows(pic_h);
-    const int top_rows = ((out_h / 2) + 1) & ~1;
-    const int fast_luma = !want_full && sn_have_fast_luma();
-    int ok_rb = 0;
-    long long rb_us = 0;
-    if (sw < (unsigned)pic_w || sh < (unsigned)pic_h || sw > 4096 || sh > 4096 || (sw & 1) || (sh & 3) || fmt != 0) {
-        sn_hw_release_taken();
-        say("screen-nav: unexpected surface %ux%u (fmt %u) for picture %dx%d", sw, sh, fmt, pic_w, pic_h);
-    } else if (fast_luma) {
-        const size_t y_need = (size_t)sw * (size_t)top_rows;
-        if (y_need > g_sn.y_cap) {
-            free(g_sn.y);
-            g_sn.y_cap = (g_sn.y = (uint8_t*)malloc(y_need)) ? y_need : 0;
-        }
-        if (!g_sn.y) {
-            sn_hw_release_taken();
-            return 0;
-        }
-        void* const dev = *(void* const*)((const uint8_t*)surface + 0x18);
-        void* const ch = dev ? *(void* const*)((const uint8_t*)dev + 0x534) : 0;
-        const long long rb_t0 = now_us();
-        if (ch && top_rows >= 2 && sw >= 16) {
-            void* const sem = (uint8_t*)surface + 0x70;
-            const uint8_t flags = *(const uint8_t*)((const uint8_t*)surface + 0x48);
-            uint64_t y_top = 0, y_bot = 0;
-            memcpy(&y_top, (const uint8_t*)surface + 0x4c, sizeof(y_top));
-            memcpy(&y_bot, (const uint8_t*)surface + 0x54, sizeof(y_bot));
-            if (y_bot != 0 && y_bot != y_top) {
-                const uint32_t field_h = sh >> 1;
-                const uint32_t copy_h = (uint32_t)(top_rows >> 1);
-                sn_rb_canary_fill(g_sn.y, (int)sw, top_rows);
-                pthread_mutex_lock(&g_nv_lock);
-                const uint32_t seq = g_car.sem_acq(ch, sem);
-                g_car.memfetch2d(ch, y_top, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y);
-                g_car.memfetch2d(ch, y_bot, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y + sw);
-                g_car.sem_rel(ch, sem, seq);
-                g_car.kickoff(ch);
-                pthread_mutex_unlock(&g_nv_lock);
-                ok_rb = sn_rb_canary_written(g_sn.y, (int)sw, top_rows);
-            }
-        }
-        rb_us = now_us() - rb_t0;
-        sn_hw_release_taken();
-    } else {
-        const size_t y_need = (size_t)sw * (size_t)sh;
-        const size_t uv_raw_need = (size_t)sw * (size_t)(sh / 2);
-        const size_t uv_need = want_full ? (size_t)(pic_w / 2) * (size_t)(out_h / 2) * 2 : 0;
-        if (y_need > g_sn.y_cap) {
-            free(g_sn.y);
-            g_sn.y_cap = (g_sn.y = (uint8_t*)malloc(y_need)) ? y_need : 0;
-        }
-        if (uv_raw_need > g_sn.uv_raw_cap) {
-            free(g_sn.uv_raw);
-            g_sn.uv_raw_cap = (g_sn.uv_raw = (uint8_t*)malloc(uv_raw_need)) ? uv_raw_need : 0;
-        }
-        if (want_full && uv_need > g_sn.uv_cap) {
-            free(g_sn.uv);
-            g_sn.uv_cap = (g_sn.uv = (uint8_t*)calloc(uv_need, 1)) ? uv_need : 0;
-        }
-        if (!g_sn.y || !g_sn.uv_raw || (want_full && !g_sn.uv)) {
-            sn_hw_release_taken();
-            return 0;
-        }
-        void* planes[3] = {g_sn.y, g_sn.uv_raw, 0};
-        uint32_t strides[3] = {(uint32_t)sw, (uint32_t)sw, 0};
-        const long long rb_t0 = now_us();
-        pthread_mutex_lock(&g_nv_lock);
-        ok_rb = g_car.get_bits(surface, SN_RB_MODE_NV12, planes, strides) != 0;
-        pthread_mutex_unlock(&g_nv_lock);
-        rb_us = now_us() - rb_t0;
-        sn_hw_release_taken();
-    }
-    const int tripped = sn_rb_stats_record_kind(rb_st, ok_rb, fast_luma, rb_us, SN_RB_FAIL_LIMIT);
-    if (!ok_rb) {
-        say("screen-nav: surface readback failed (%d in a row, %lld us)", rb_st->fail_streak, rb_us);
-        if (tripped) {
-            char why[64];
-            snprintf(why, sizeof(why), "surface readback failed %d times in a row", rb_st->fail_streak);
-            sn_rb_trigger_fallback(why);
-        }
-        return 0;
-    }
-    g_sn.w = pic_w;
-    g_sn.h = out_h;
-    sn_compact_luma(g_sn.y, (int)sw, g_sn.w, fast_luma ? top_rows : g_sn.h);
-    if (want_full && g_sn.uv) {
-        const int cw = g_sn.w / 2, ch = g_sn.h / 2;
-        sn_nv12_deinterleave(g_sn.uv_raw, (int)sw, g_sn.uv, g_sn.uv + (size_t)cw * (size_t)ch, cw, ch);
-        *got_chroma = 1;
-        if (!g_sn.rb_sign_logged) {
-            g_sn.rb_sign_logged = 1;
-            say("screen-nav: speed sign chroma from the car's surface (%dx%d, mode %d NV12 -> U/V planar)", g_sn.w,
-                g_sn.h, SN_RB_MODE_NV12);
-        }
-    }
-    if (!g_sn.rb_first_logged) {
-        g_sn.rb_first_logged = 1;
-        say("screen-nav: readback from the car's surface (%dx%d, %s) in %lld us", g_sn.w, g_sn.h,
-            fast_luma ? "top-half luma nvvaMemfetch2D" : "mode 0 NV12", rb_us);
-    }
-    return 1;
-}
-
-static void* sn_thread(void* arg)
-{
-    (void)arg;
-    struct sched_param sp;
-    int policy, same = 0, full = 0, reads = 0, keys = 0, decoded = 0;
-    if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0 && sp.sched_priority > 8) {   /* below iDrive: above */
-        sp.sched_priority = 8;
-        pthread_setschedparam(pthread_self(), policy, &sp);
-    }
-    static struct sn_result r, last, shown, prev_r;   /* zeroed: one thread */
-    static struct sn_hang hang;
-    static struct sn_card_sig prev_sig, cur_sig;
-    int hung = 0, prev_ok = 0;
-    struct sn_rb_stats rb_st;
-    memset(&rb_st, 0, sizeof(rb_st));
-    long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0, bytes = 0, max_bytes = 0;
-    long long cpu_since = 0, first = 0, last_sli_ms = 0, prev_full_sn_ms = 0;
-    for (;;) {
-        pthread_mutex_lock(&g_sn.lock);
-        while (!g_sn.busy)
-            pthread_cond_wait(&g_sn.go, &g_sn.lock);
-        g_sn.in_flight = 1;
-        const int card = g_sn.on;
-        const int sign = g_sn.sign;
-        const enum sn_work work = g_sn.work;
-        if (g_sn.rb_reset_streak) {
-            rb_st.fail_streak = 0;
-            g_sn.rb_reset_streak = 0;
-        }
-        void* rb_surf = 0;
-        int rb_w = 0, rb_h = 0, rb_have = 0;
-        if (work == SN_WORK_HW) {
-            rb_have = sn_hw_slot_take(&g_sn.hw_slot, g_sn.hw_taken, &rb_surf, &rb_w, &rb_h, now_ms(),
-                                      SN_RB_MAX_AGE_MS, sn_av_move, sn_av_unref);
-            if (rb_have > 0)
-                g_sn.hw_reading = 1;
-        }
-        pthread_mutex_unlock(&g_sn.lock);
-        if (work == SN_WORK_HW && rb_have <= 0) {
-            pthread_mutex_lock(&g_sn.lock);
-            sn_off();
-            if (g_sn.hw_slot.has_pending && sn_readback_active()) {
-                g_sn.work = SN_WORK_HW;
-                g_sn.busy = 1;
-            } else {
-                if (g_sn.hw_slot.has_pending)
-                    sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-                g_sn.work = SN_WORK_NONE;
-                g_sn.busy = 0;
-                g_sn.in_flight = 0;
-            }
-            pthread_mutex_unlock(&g_sn.lock);
-            continue;
-        }
-        const long long t0 = now_us();
-        /* while Apple or Google Maps guide (sn_other) neither the card nor the sign is read: no decoding / readback */
-        const int other = card && sn_other(), need = card && !other;
-        if (!need)
-            prev_sig.valid = 0;
-        int pic = 0, got_chroma = 0;
-        if (work == SN_WORK_HW) {
-            if (need && !g_quit) {
-                const int sli_confirm = g_sli.hits == 1 && g_sli.cand != g_sli.limit;
-                const int want_full = sn_rb_want_full_frame(sign, sli_confirm, now_ms(), last_sli_ms, SN_RB_SLI_MS);
-                pic = sn_readback_surface(rb_surf, rb_w, rb_h, want_full, &got_chroma, &rb_st);
-            } else {
-                sn_hw_release_taken();
-            }
-        } else if (work == SN_WORK_AU) {
-            pic = need && sn_decode() == 0;
-            got_chroma = pic && sign && g_sn.uv != 0;
-            if (need) {
-                ++decoded;
-                bytes += (long long)g_sn.au_n;
-                max_bytes = (long long)g_sn.au_n > max_bytes ? (long long)g_sn.au_n : max_bytes;
-                if (!keys++)
-                    say("screen-nav: reading key frames (hardware decoding), the first %s in %lld us",
-                        pic ? "decoded" : "NOT decoded", now_us() - t0);
-            }
-        } else if (work == SN_WORK_CPU) {
-            pic = need;
-            got_chroma = pic && sign && g_sn.uv != 0;
-        }
-        if (pic && got_chroma && g_sn.uv) {
-            int alert = 0;
-            const int speed = sli_analyze_yuv(g_sn.y, g_sn.w, g_sn.uv, g_sn.uv + (size_t)(g_sn.w / 2) * (size_t)(g_sn.h / 2),
-                                              g_sn.w / 2, g_sn.w & ~1, g_sn.h & ~1, &alert);
-            last_sli_ms = now_ms();
-            sli_track(speed, alert, last_sli_ms);
-        }
-        int ok = 0;
-        if (card && pic && !other) {
-            if (work == SN_WORK_HW) {
-                const long long t_sn = now_ms();
-                sn_card_sig_compute(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &cur_sig);
-                if (same != 1 && t_sn - prev_full_sn_ms < SN_RB_SIG_REFRESH_MS &&
-                    sn_card_sig_same(&prev_sig, &cur_sig, SN_RB_SIG_TOL)) {
-                    ++rb_st.skipped_static;
-                    ok = prev_ok;
-                    r = prev_r;
-                } else {
-                    ok = sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
-                    prev_sig = cur_sig;
-                    prev_ok = ok;
-                    prev_r = r;
-                    prev_full_sn_ms = t_sn;
-                }
-            } else {
-                prev_sig.valid = 0;
-                ok = sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
-            }
-        }
-        const long long now = now_ms(), us = now_us() - t0;
-        if (ok) {   /* a card that does not count down while the car drives: not used (sn_hangs) */
-            char cds[2048];
-            double kmh;
-            if (!panel_read(TRIP_CDS_FILE, cds, sizeof(cds)) || !cds_value(cds, "driving.speedActual", "speedActual", &kmh))
-                kmh = -1;
-            const int h = sn_hangs(&hang, &r, kmh, now);
-            if (h != hung)
-                say(h ? "screen-nav: the card still says %s (unit %d) after %.0f m driven: hung, not used" :
-                        "screen-nav: the card changes again: %s (unit %d)", r.dist_text, r.unit, hang.m);
-            hung = h;
-            ok = !h;
-        }
-        same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
-        first = same == 1 ? now : first;
-        const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
-        if (ok) {
-            last = r;
-            seen = now;
-        }
-        if (same >= 2 && (changed || now - written >= 5000)) {
-            if (changed)
-                say("screen-nav: type %d angle %d, %s (unit %d, %ld m), read in %lld us, %lld ms after the first read",
-                    r.type, r.angle, r.dist_text, r.unit, r.dist_m, us, now - first);
-            sn_write(&r);
-            shown = r;
-            g_sn.showing = 1;
-            written = now;
-        } else if (g_sn.showing && (other || now - seen >= 4000)) {
-            if (!other)
-                sn_write(0);
-            say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
-            g_sn.showing = 0;
-        }
-        /* no write for 6 s while still reading: nbt_cluster drops the arrow at 15 s (car 2026-12-15, f10test18: three
-         * times cards were read but no two in a row agreed); each such reading, to see why */
-        if (g_sn.showing && pic && !other && now - written >= 6000) {
-            if (ok)
-                say("screen-nav: %lld s without a write, read: type %d angle %d, %s (unit %d)", (now - written) / 1000,
-                    r.type, r.angle, r.dist_text, r.unit);
-            else
-                say("screen-nav: %lld s without a write, no card read", (now - written) / 1000);
-        }
-        if (card && !other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
-            saved = now;
-            if (access(RT_DIR "/decoder.screennavrec", F_OK) == 0) {
-                char what[48];
-                snprintf(what, sizeof(what), ok ? "type %d, %s unit %d" : "nothing read", r.type, r.dist_text, r.unit);
-                full = !sn_save(what);
-            }
-        }
-        sum_us += us;
-        max_us = us > max_us ? us : max_us;
-        ++reads;
-        if (now - since >= 60000) {
-            /* for the tests only (owner 2026-12-15: out again after them): the thread's CPU time, not wall time,
-             * key-frame sizes, and hardware surface readback count / failures / timing */
-            struct timespec ts;
-            const long long cpu = clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) ? -1 : ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
-            say("screen-nav: %d reads in %lld s, %lld us each, at most %lld; CPU %lld ms (%lld per mille of one CPU); "
-                "%d key frames decoded, %lld bytes each, at most %lld; "
-                "readback %d ok (%d fast, %d fail, %d static), %lld us each, at most %lld",
-                reads, (now - since) / 1000, reads ? sum_us / reads : 0, max_us,
-                cpu < 0 ? -1 : (cpu - cpu_since) / 1000, cpu < 0 ? -1 : (cpu - cpu_since) / (now - since),
-                decoded, decoded ? bytes / decoded : 0, max_bytes,
-                rb_st.ok, rb_st.fast_ok, rb_st.fail, rb_st.skipped_static, sn_rb_stats_avg_us(&rb_st), rb_st.max_us);
-            since = now;
-            cpu_since = cpu;
-            sum_us = max_us = reads = decoded = 0;
-            bytes = max_bytes = 0;
-            sn_rb_stats_reset_window(&rb_st);
-        }
-        g_sn.gap = sn_gap_ms(same == 1 || (sign && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
-                             shown.dist_m, work == SN_WORK_AU && g_sn.gap, sn_readback_active());   /* still busy: uv and g_sli are the thread's */
-        if (!g_sn.gap)
-            close(open("/fs/ram3/nbt-aa-native/reader.key", O_WRONLY | O_CREAT, 0644));   /* nbt_carplay's cp_screen */
-        pthread_mutex_lock(&g_sn.lock);
-        sn_off();
-        if (g_sn.hw_slot.has_pending && sn_readback_active()) {
-            g_sn.work = SN_WORK_HW;
-            g_sn.busy = 1;
-        } else {
-            if (g_sn.hw_slot.has_pending)
-                sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-            g_sn.work = SN_WORK_NONE;
-            g_sn.busy = 0;
-            g_sn.in_flight = 0;
-        }
-        pthread_mutex_unlock(&g_sn.lock);
-    }
-    return 0;
-}
-
-/* --hw with decoder.snreadback: pin the newest hardware-decoded frame in the single snapshot slot (latest wins)
- * and wake the reader thread to read it back from the car's NVVA surface; never blocks on GetBits */
-static void sn_post_hw(const AVFrame* f)
-{
-    const long long now = now_ms();
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < g_sn.gap || g_sn.thread < 0)
-        return;
-    const int handle = (int)(intptr_t)f->data[3];
-    if (handle < 1 || handle > HW_HANDLES || !g_hw.surf[handle])
-        return;
-    if (!g_sn.hw_slot.pending && !(g_sn.hw_slot.pending = av_frame_alloc()))
-        return;
-    if (!g_sn.hw_taken && !(g_sn.hw_taken = av_frame_alloc()))
-        return;
-    const int pic_w = f->width > 0 ? f->width : g_car.w;
-    const int pic_h = f->height > 0 ? f->height : g_car.h;
-    int posted = 0;
-    pthread_mutex_lock(&g_sn.lock);
-    if ((!g_sn.busy || g_sn.work == SN_WORK_HW) && !g_sn.hw_reading) {
-        if (sn_hw_slot_put(&g_sn.hw_slot, f, g_hw.surf[handle], pic_w, pic_h, now, sn_av_ref, sn_av_unref) == 0) {
-            g_sn.at = now;
-            g_sn.work = SN_WORK_HW;
-            g_sn.busy = 1;
-            pthread_cond_signal(&g_sn.go);
-            posted = 1;
-        }
-    }
-    pthread_mutex_unlock(&g_sn.lock);
-    if (posted && !g_sn.thread) {
-        pthread_t t;
-        g_sn.thread = pthread_create(&t, 0, sn_thread, 0) == 0 ? 1 : -1;
-        say("screen-nav: reader %s", g_sn.thread > 0 ? "started" : "could not start");
-        if (g_sn.thread < 0) {
-            pthread_mutex_lock(&g_sn.lock);
-            sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-            g_sn.work = SN_WORK_NONE;
-            g_sn.busy = 0;
-            pthread_mutex_unlock(&g_sn.lock);
-        }
-    }
-}
-
-/* a picture to the reader thread, when that is idle, at most twice a second: f a CPU picture (picture_out), or with
- * --hw (readback off / fallback) au / n a key frame's access unit (decode()); neither (settings_poll, once a second):
- * no new picture for a second on the CPU path, the last one again */
-static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
-{
-    const long long now = now_ms();
-    const int fresh = f || au;
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
-        (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
-        (!fresh && (now - g_win.last_picture > 60000 || g_hw.active || g_sn.dec || g_win.shown != 1)))
-        return;   /* --hw: key frames or surface frames arrive on their own, and re-reading g_sn.y would agree with
-                   * itself; not on screen: no new picture is no still picture */
-    if (au && !g_sn.dec && sn_decoder() < 0) {
-        g_sn.thread = -1;
-        say("screen-nav: no decoder for the key frames");
-        return;
-    }
-    g_sn.at = now;
-    pthread_mutex_lock(&g_sn.lock);
-    const size_t need = (size_t)g_car.w * g_car.h;
-    if (!g_sn.busy && need > g_sn.y_cap) {
-        free(g_sn.y);
-        g_sn.y_cap = (g_sn.y = (uint8_t*)malloc(need)) ? need : 0;
-    }
-    if (!g_sn.busy && g_sn.y) {
-        if (g_sn.sign && g_sn.uv_cap < g_sn.y_cap / 2) {   /* zeroed: an old luma read again has no red */
-            free(g_sn.uv);
-            g_sn.uv_cap = (g_sn.uv = (uint8_t*)calloc(g_sn.y_cap / 2, 1)) ? g_sn.y_cap / 2 : 0;
-        }
-        g_sn.au_n = 0;
-        if (f) {
-            sn_luma(f);
-            g_sn.work = SN_WORK_CPU;
-            g_sn.busy = 1;
-            pthread_cond_signal(&g_sn.go);
-        } else if (au) {
-            if (n + AV_INPUT_BUFFER_PADDING_SIZE > g_sn.au_cap) {
-                free(g_sn.au);
-                g_sn.au_cap = n + AV_INPUT_BUFFER_PADDING_SIZE + 65536;
-                if (!(g_sn.au = (uint8_t*)malloc(g_sn.au_cap)))
-                    g_sn.au_cap = 0;
-            }
-            if (g_sn.au) {
-                memcpy(g_sn.au, au, n);
-                memset(g_sn.au + n, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-                g_sn.au_n = n;
-                g_sn.work = SN_WORK_AU;
-                g_sn.busy = 1;
-                pthread_cond_signal(&g_sn.go);
-            }
-        } else {
-            g_sn.work = SN_WORK_CPU;
-            g_sn.busy = 1;
-            pthread_cond_signal(&g_sn.go);
-        }
-    }
-    pthread_mutex_unlock(&g_sn.lock);
-    if (!g_sn.thread) {
-        pthread_t t;
-        g_sn.thread = pthread_create(&t, 0, sn_thread, 0) == 0 ? 1 : -1;
-        say("screen-nav: reader %s", g_sn.thread > 0 ? "started" : "could not start");
-    }
 }
 
 /* once a second: the settings iDrive's menu changes while we run (aa_entry_plugin): the box's size, the volume popup,
@@ -2767,27 +1887,6 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 static void settings_poll(long long now)
 {
     layout_poll();
-    const int sn_on = g_carplay && access(RT_DIR "/decoder.screennav", F_OK) == 0 &&
-                      access(RT_DIR "/cluster-nav-off", F_OK) != 0;   /* the Advanced checkboxes */
-    if (sn_on != g_sn.on)
-        say("screen-nav %s", sn_on ? "on" : "off");
-    static int said;
-    const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
-    const int sign = sign_flag && sn_on;   /* Waze's only: Apple and Google Maps keep their own guidance */
-    if (sign_flag && !sign && !said) {
-        said = 1;
-        say("speed sign: only for Waze, with \"Show Waze arrows from the CarPlay picture\"");
-    }
-    if (sign != g_sn.sign)
-        say("speed limit sign %s", sign ? "on" : "off");
-    sn_readback_poll(sn_on || sign);
-    g_sn.sign = sign;
-    g_sn.on = sn_on;
-    pthread_mutex_lock(&g_sn.lock);
-    if (!g_sn.busy)
-        sn_off();
-    pthread_mutex_unlock(&g_sn.lock);
-    sn_post(0, 0, 0);
     char size[16] = "";
     panel_read(RT_DIR "/decoder.panelsize", size, sizeof(size));
     if (strcmp(size, g_panel_size) != 0) {
@@ -2925,9 +2024,7 @@ static int notice_palette(int colour)
     g_notice_colour = colour;
     uint8_t palette[48];
     sub_palette_make(palette);
-    const int nvl = nv_lock();
     const int r = ((nv_sub_palette_fn)nv_method(g_car.nv, NV_SUB_PALETTE))(g_car.nv, g_car.stream, palette);
-    nv_unlock(nvl);
     say("notice: text %s (SubPicturePalette 0x%08x)", colour == 1 ? "red" : "green", r);
     return 1;
 }
@@ -3096,10 +2193,8 @@ static void* notice_thread(void* arg)
                 if (g_car.ready && g_panel.ok) {
                     uint8_t palette[48];
                     sub_palette_make(palette);
-                    const int nvl = nv_lock();
                     const int r = ((nv_sub_palette_fn)nv_method(g_car.nv, NV_SUB_PALETTE))(g_car.nv, g_car.stream,
                                                                                            palette);
-                    nv_unlock(nvl);
                     say("notice: palette entry 0 black again (SubPicturePalette 0x%08x)", r);
                 }
             }
@@ -3137,21 +2232,6 @@ static void display_resume(void)
     if (!g_display_started)
         return;
     pthread_mutex_lock(&g_box.lock);
-    g_box.pause_req = 0;
-    pthread_cond_broadcast(&g_box.posted);
-    pthread_mutex_unlock(&g_box.lock);
-}
-
-/* barrier: wait once for display_thread to finish any in-flight car_present_surface() without clearing have/fresh */
-static void display_sync(void)
-{
-    if (!g_display_started)
-        return;
-    pthread_mutex_lock(&g_box.lock);
-    g_box.pause_req = 1;
-    pthread_cond_broadcast(&g_box.posted);
-    while (!g_box.paused && !g_quit)
-        pthread_cond_wait(&g_box.state, &g_box.lock);
     g_box.pause_req = 0;
     pthread_cond_broadcast(&g_box.posted);
     pthread_mutex_unlock(&g_box.lock);
@@ -3544,10 +2624,8 @@ static VdpStatus hw_render(VdpDecoder decoder, VdpVideoSurface target, VdpPictur
     void* surface = g_hw.surf[target] ? g_hw.surf[target] : (void*)-1;
     g_hw.pts += 1000000 / g_opt.fps;
     const long long t0 = now_us();
-    const int nvl = nv_lock();
     const int r = ((nv_decode_fn)nv_method(g_car.nv, NV_DECODE))(g_car.nv, g_car.stream, list, count, g_hw.pts, 0,
                                                                 g_hw.bsp, g_hw.table, HW_HANDLES + 1, &surface);
-    nv_unlock(nvl);
     const long long dt = now_us() - t0;
     if (r < 0 || !surface || surface == (void*)-1) {
         if (g_hw.in_a_row < 3 || g_hw.in_a_row % 50 == 0)
@@ -3614,8 +2692,6 @@ static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
 
     const int ui = ui_lock();   /* the notice thread keeps off the subpicture and the window meanwhile */
     display_pause();
-    sn_hw_drain();
-    g_nv_lock_on = 0;
     for (int i = 0; i < 3; ++i) {
         if (g_box.pic[i].hw)
             av_frame_unref(g_box.pic[i].hw);
@@ -3638,10 +2714,8 @@ static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
     say("hw: reconfiguring stream %dx%d -> %dx%d (picture %dx%d, %d rows shown, buffers %dx%d, seq %u)", g_car.w,
         g_car.h, w, h, pic_w, pic_h, rows, g_car.buf_w, g_car.out_h, (unsigned)saved_seq);
 
-    int nvl = nv_lock();
     const int r = ((nv_configure_fn)nv_method(nv, NV_CONFIGURE))(nv, g_car.stream, &conf);
     *seq_slot = saved_seq;
-    nv_unlock(nvl);
     if (r < 0) {
         say("hw: VideoConfigure reconfigure %dx%d -> %dx%d failed 0x%08x", g_car.w, g_car.h, w, h, r);
         g_car.ready = 0;
@@ -3651,10 +2725,8 @@ static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
         return -1;
     }
     sub_mixer(w, h, g_car.buf_w, g_car.out_h);
-    nvl = nv_lock();
     const int rs = ((nv_rect_fn)nv_method(nv, NV_SOURCE))(nv, g_car.stream, &source);
     const int rd = ((nv_rect_fn)nv_method(nv, NV_DEST))(nv, g_car.stream, &destination);
-    nv_unlock(nvl);
     g_car.w = w;
     g_car.h = h;
     panel_open();
@@ -3748,8 +2820,6 @@ static void decoder_reset(void)
     /* Reopen only FFmpeg's H.264 parser between sessions so switching between CarPlay (Apple VideoToolbox) and
      * Android Auto (MediaCodec) starts with clean SPS/PPS/DPB state while keeping the car's INvVideo stream and
      * hardware surfaces alive for the whole boot. */
-    sn_hw_drain();
-    g_nv_lock_on = 0;
     if (g_dec)
         avcodec_free_context(&g_dec);
     if (g_frame)
@@ -3813,12 +2883,6 @@ static void decode(uint8_t* data, size_t size)
     ++g_stat.decoded;
     ++g_stat.total;
     picture_out(g_frame);
-    if (g_frame->format == AV_PIX_FMT_VDPAU) {
-        if (sn_readback_active())
-            sn_post_hw(g_frame);
-        else if (g_frame->key_frame)
-            sn_post(0, data, size);   /* --hw without readback (or fallback): the reader decodes key frames itself */
-    }
     if (g_dec->refcounted_frames)
         av_frame_unref(g_frame);
 }
@@ -3884,7 +2948,6 @@ static void picture_out(const AVFrame* f)
     to_nv12(f, p);
     p->number = g_stat.total;
     post_picture(f->width, f->height);
-    sn_post(f, 0, 0);
 }
 
 /* ---- Annex B -> access units ---- */
@@ -4065,8 +3128,6 @@ static int run(void)
     }
     if (!g_opt.bench && car_open() != 0)
         return 2;
-    if (!g_opt.bench)
-        sn_readback_session_reset();
     if (g_notice_check) {
         if (pthread_create(&g_notice_thread, 0, notice_thread, 0) == 0)
             g_notice_started = g_notice_ran = 1;
@@ -4094,7 +3155,6 @@ static int run(void)
         /* the trip computer box at the start of a session (user 2026-11-23): shown only with "Show info overlay" in
          * iDrive's Settings (panel-at-start in the package, default off); ticking it also shows / hides it at once */
         if (!g_opt.bench) {
-            sn_readback_session_reset();
             /* the paged box starts on its first page, on its second with decoder.panelpage2 (the cluster's overlay menu
              * keeps "Vehicle" so, nbt_knob 2026-12-03) */
             if (access(RT_DIR "/decoder.panelpage2", F_OK) == 0) {
