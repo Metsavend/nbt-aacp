@@ -1,0 +1,23 @@
+{
+	"Statistics": "Statistika",
+	"Processor": "Protsessor",
+	"Memory in use": "Mälu kasutus",
+	"Refresh every (seconds)": "Värskenda iga (sekundit)",
+	"Partition": "Partitsioon",
+	"Budget": "Limiit",
+	"Program": "Programm",
+	"Priority": "Prioriteet",
+	"Threads": "Lõimed",
+	"Private memory": "Privaatmälu",
+	"Bold: this web server. Private memory is an estimate and is looked up a few programs at a time.": "Paksus kirjas: see veebiserver. Privaatmälu on hinnanguline ja seda loetakse mõne programmi kaupa.",
+	"The last pictures of the live view, step by step": "Otsevaate viimased pildid samm-sammult",
+	"After the one before": "Pärast eelmist",
+	"Waited for a new frame": "Ootas uut kaadrit",
+	"GPU": "GPU",
+	"Queued": "Järjekorras",
+	"Packing": "Pakkimine",
+	"Handed over": "Üle antud",
+	"Frames since": "Kaadreid vahepeal",
+	"Programs to show, e.g. HmiMain3D,nbt_remote": "Näidatavad programmid, nt HmiMain3D,nbt_remote",
+	"Together": "Kokku"
+}
