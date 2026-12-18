@@ -29,7 +29,7 @@ has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part
 (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit, `scripts/wifi_deps.py`), and
 Realtek's firmware ([Firmware](#firmware)).
 
-Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
+Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d** and **Mercusys MA30N AC1300 Nano, USB ID 2c4e:010a** (both Realtek RTL8812BU / RTL8822BU), not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
 driver for it, rtw88 (GPL-2.0 OR BSD-3-Clause), compiled unchanged; the build downloads its files from the kernel at a
 pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211
 (`kcompat.h`) and drives it the way mac80211 does for an access point (`rtw88_glue.c`). It needs its own firmware
@@ -37,7 +37,7 @@ pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it ta
 register writes match Linux's for the same stick ([Tests](#tests)); an iPhone joined it there with WPA2 and got its
 DHCP address (protected frames come up from the chip with no keys in it and are decrypted in software, as with the T2U).
 Not tried yet: power save, throughput. On a PC it also runs on a USB 2 port (480 Mbit/s, as the car's).
-`nbt_wifi` looks for these two IDs (`WUSB_IDS` in `nbt_wifi.c`).
+`nbt_wifi` looks for these three IDs (`WUSB_IDS` in `nbt_wifi.c`).
 
 **The head unit coding `BTAS_IAP` = `aktiv` (iAP over Bluetooth).** Without it the car never opens the iPhone's iAP
 channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP1 not open`. The order option 6NR

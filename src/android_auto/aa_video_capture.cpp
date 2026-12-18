@@ -75,6 +75,7 @@ enum NavMessage {
 struct NavInfo {
     int status;         // 1 active, 2 inactive, 3 rerouting (0 = nothing received yet)
     int type;           // maneuver type of the next step
+    int exit_num;       // roundabout exit number (1..9, 0 = unknown)
     int unit;           // display unit of dist_text (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
     int type2;          // maneuver type of the step after (-1 = none)
     int dest_unit;      // display unit of dest_dist (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
@@ -247,9 +248,9 @@ void nav_write()
     char buf[768];
     ++g_nav.seq;
     int n = snprintf(buf, sizeof(buf),
-                     "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
+                     "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\nexit_num=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
                      "type2=%d\nroad2=%s\nlanes=%s\neta_text=%s\neta_sec=%lld\ndest_dist=%s\ndest_unit=%d\n",
-                     g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.dist_m,
+                     g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.exit_num, g_nav.dist_m,
                      g_nav.dist_text.c_str(), g_nav.unit, g_nav.road.substr(0, 120).c_str(), g_nav.type2,
                      g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str(),
                      g_nav.eta_text.substr(0, 32).c_str(), g_nav.eta_sec,
@@ -289,9 +290,12 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
             return;
         if (pb_sub(st, sn, 1, &d, &n)) { // maneuver
             g_nav.type = 0;
+            g_nav.exit_num = 0;
             g_nav.has_angle = false;
             if (pb_int(d, n, 1, &x))
                 g_nav.type = (int)x;
+            if (pb_int(d, n, 2, &x) && x > 0 && x <= 9)
+                g_nav.exit_num = (int)x;
             if (pb_int(d, n, 3, &x)) {
                 g_nav.exit_angle = x;
                 g_nav.has_angle = true;

@@ -140,6 +140,10 @@ GERMAN = {
     209: 'HUD-Kopfzeile: Ankunft + Zeit',
     210: 'HUD-Kopfzeile: Aus',
     211: 'HUD-Kopfzeile',
+    212: 'HUD-Darstellung: Standard (BMW 6WA)',
+    213: 'HUD-Darstellung: Modern 3D',
+    214: 'HUD-Darstellung: Strasse 3D',
+    215: 'HUD-Darstellung',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -263,6 +267,11 @@ ENGLISH = {
     209: 'HUD top line: ETA + time',
     210: 'HUD top line: Off',
     211: 'HUD top line',
+    # HUD layout (Features, page 64, live)
+    212: 'HUD layout: Regular (BMW 6WA)',
+    213: 'HUD layout: Modern 3D',
+    214: 'HUD layout: Street 3D',
+    215: 'HUD layout',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122

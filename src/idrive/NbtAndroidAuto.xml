@@ -148,9 +148,12 @@
       <raAction id="3201"/>
       <raAction id="3204"/>
       <raAction id="3207"/>
-      <!-- "Use Modern 3D HUD layout" (Features): off by default (Regular BMW layout), flag hud-modern-3d when ticked;
-           read live by nbt_cluster -->
-      <raAction id="3401"/>
+      <!-- "HUD layout" (Features): opens page 64, Regular (BMW 6WA) / Modern 3D / Street 3D,
+           file hud-modern-3d ("modern" / "street", none = Regular); read live by nbt_cluster -->
+      <hmiAction id="3401" target="64"/>
+      <raAction id="3427"/>
+      <raAction id="3428"/>
+      <raAction id="3429"/>
       <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Off,
            file hud-top-mode ("eta-dist" / "eta-time" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
@@ -326,7 +329,12 @@
       <raBoolModel id="3205"/>
       <raBoolModel id="3208"/>
       <raBoolModel id="3302"/>
-      <raBoolModel id="3402"/>
+      <textIdModel id="3402" textId="212" preinst="false"/>
+      <textIdModel id="3421" textId="215" preinst="false"/>
+      <textIdModel id="3422" textId="215" preinst="false"/>
+      <raBoolModel id="3430"/>
+      <raBoolModel id="3431"/>
+      <raBoolModel id="3432"/>
       <textIdModel id="3405" textId="207" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
@@ -469,8 +477,8 @@
           <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
           <!-- a 6WA whose BMW navigation uses 0x04/0x05, 0x0C, 0x10, 0x0D; greyed out while the arrows are off -->
           <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
-          <!-- Modern 3D perspective HUD layout (off = Regular BMW layout); live; greyed out while the arrows are off -->
-          <checkbox id="3400" action="3401" model="3402" text="Use Modern 3D HUD layout"/>
+          <!-- HUD layout (page 64): Regular (BMW 6WA) / Modern 3D / Street 3D; live; greyed out while arrows off -->
+          <button id="3400" action="3401" model="3402" text="HUD layout: Regular (BMW 6WA)"/>
           <!-- a 6WA's lane row; greyed out while the arrows are off (plugin) -->
           <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
           <!-- the street line's text; greyed out while the arrows are off (plugin) -->
@@ -579,6 +587,15 @@
           <radiobutton id="3410" action="3414" model="3418" text="ETA + distance"/>
           <radiobutton id="3411" action="3415" model="3419" text="ETA + time"/>
           <radiobutton id="3412" action="3416" model="3420" text="Off"/>
+        </components>
+      </hmiState>
+      <!-- HUD layout (Regular BMW 6WA / Modern 3D / Street 3D): radiobuttons, live -->
+      <hmiState id="64" parentId="58" textModel="3421" text="HUD layout">
+        <components>
+          <label id="3423" model="3422" text="HUD layout"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="3424" action="3427" model="3430" text="Regular (BMW 6WA)"/>
+          <radiobutton id="3425" action="3428" model="3431" text="Modern 3D"/>
+          <radiobutton id="3426" action="3429" model="3432" text="Street 3D"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->

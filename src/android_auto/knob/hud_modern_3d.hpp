@@ -90,6 +90,18 @@ inline Theme selectTheme() {
     return modernDay();
 }
 
+// HUD layout mode from hud-modern-3d: 0=Regular (BMW 6WA), 1=Modern 3D, 2=Street 3D
+inline int readHudLayout() {
+    FILE* f = fopen(kModern3dFlag, "r");
+    if (!f) return 0;
+    char buf[24] = {0};
+    if (!fgets(buf, sizeof(buf), f)) buf[0] = 0;
+    fclose(f);
+    if (!strncmp(buf, "regular", 7) || buf[0] == '0') return 0;
+    if (!strncmp(buf, "street", 6) || buf[0] == '2') return 2;
+    return 1; // "modern", "1", or empty legacy checkbox file
+}
+
 // HUD top-line mode from hud-top-mode: 0=street, 1=eta-dist, 2=eta-time, 3=off
 inline int readTopMode() {
     FILE* f = fopen(kHudTopModeFile, "r");
@@ -310,9 +322,9 @@ inline void drawLanes3d(const std::vector<Lane>& lanes, double xLeft, double xRi
     }
 }
 
-// 3D perspective road-plane projection (tilted ~60-deg road plane + 4 px extruded 3D slab)
-inline V proj3d(double u, double v, double cx, double yTop, double yBot) {
-    const double dCam = 0.72;
+// 3D perspective road-plane projection (Modern 3D: dCam=0.72, Street 3D: deep windscreen AR dCam=0.34)
+inline V proj3d(double u, double v, double cx, double yTop, double yBot, bool streetView = false) {
+    const double dCam = streetView ? 0.34 : 0.72;
     const double p = dCam / (dCam + v);
     const double p1 = dCam / (dCam + 1.0);
     const double yn = (1.0 - p) / (1.0 - p1);
@@ -320,9 +332,9 @@ inline V proj3d(double u, double v, double cx, double yTop, double yBot) {
 }
 
 inline void drawWorldQuad3d(double u0a, double u0b, double v0, double u1a, double u1b, double v1,
-                            double cx, double yTop, double yBot) {
-    V a = proj3d(u0a, v0, cx, yTop, yBot), b = proj3d(u0b, v0, cx, yTop, yBot);
-    V c = proj3d(u1b, v1, cx, yTop, yBot), d = proj3d(u1a, v1, cx, yTop, yBot);
+                            double cx, double yTop, double yBot, bool streetView = false) {
+    V a = proj3d(u0a, v0, cx, yTop, yBot, streetView), b = proj3d(u0b, v0, cx, yTop, yBot, streetView);
+    V c = proj3d(u1b, v1, cx, yTop, yBot, streetView), d = proj3d(u1a, v1, cx, yTop, yBot, streetView);
     std::vector<Pt> q;
     q.push_back(P(a.x, a.y)); q.push_back(P(b.x, b.y));
     q.push_back(P(c.x, c.y)); q.push_back(P(d.x, d.y));
@@ -330,8 +342,8 @@ inline void drawWorldQuad3d(double u0a, double u0b, double v0, double u1a, doubl
 }
 
 inline std::vector<V> buildArrowPoly3d(const std::vector<V>& wpath, double halfW, double headLenU, double headHalfU,
-                                       double cx, double yTop, double yBot) {
-    const double vToU = 82.0;
+                                       double cx, double yTop, double yBot, bool streetView = false) {
+    const double vToU = streetView ? 115.0 : 82.0;
     std::vector<V> clean;
     for (size_t i = 0; i < wpath.size(); ++i) {
         if (clean.empty() || fabs(wpath[i].x - clean.back().x) > 0.02 || fabs((wpath[i].y - clean.back().y) * vToU) > 0.05)
@@ -349,7 +361,8 @@ inline std::vector<V> buildArrowPoly3d(const std::vector<V>& wpath, double halfW
         V l1 = mkV(-d1.y, d1.x), l2 = mkV(-d2.y, d2.x);
         V ml = normV(mkV(l1.x + l2.x, l1.y + l2.y));
         double c = ml.x * l1.x + ml.y * l1.y;
-        if (c < 0.45) c = 0.45;
+        const double minC = streetView ? 0.42 : 0.45;
+        if (c < minC) c = minC;
         const double k = halfW / c;
         sideL.push_back(mkV(clean[i].x + ml.x * k, clean[i].y + (ml.y * k) / vToU));
         sideR.push_back(mkV(clean[i].x - ml.x * k, clean[i].y - (ml.y * k) / vToU));
@@ -368,7 +381,7 @@ inline std::vector<V> buildArrowPoly3d(const std::vector<V>& wpath, double halfW
     for (size_t i = sideR.size(); i-- > 0;) wpoly.push_back(sideR[i]);
 
     for (size_t i = 0; i < wpoly.size(); ++i)
-        out.push_back(proj3d(wpoly[i].x, wpoly[i].y, cx, yTop, yBot));
+        out.push_back(proj3d(wpoly[i].x, wpoly[i].y, cx, yTop, yBot, streetView));
     return out;
 }
 
@@ -401,67 +414,100 @@ inline void drawExtrudedPoly3d(const std::vector<V>& top, double dxWall, double 
     polyline(topPts, 3);
 }
 
-inline void drawPerspectiveRoad3d(double cx, double yTop, double yBot, bool showCross, double vCross, uint8_t roadCol) {
+inline void drawPerspectiveRoad3d(double cx, double yTop, double yBot, bool showCross, double vCross, uint8_t roadCol,
+                                  bool streetView = false, double uScale = 1.0) {
     colour(g_inst, roadCol);
-    drawWorldQuad3d(-19.5, -16.2, 0.02, -19.5, -16.2, 0.96, cx, yTop, yBot);
-    drawWorldQuad3d( 16.2,  19.5, 0.02,  16.2,  19.5, 0.96, cx, yTop, yBot);
+    if (streetView) {
+        drawWorldQuad3d(-38.0 * uScale, -32.5 * uScale, 0.0, -38.0 * uScale, -32.5 * uScale, 0.96, cx, yTop, yBot, true);
+        drawWorldQuad3d( 32.5 * uScale,  38.0 * uScale, 0.0,  32.5 * uScale,  38.0 * uScale, 0.96, cx, yTop, yBot, true);
+        if (showCross) {
+            drawWorldQuad3d(-92.0 * uScale, -36.0 * uScale, vCross - 0.06, -92.0 * uScale, -36.0 * uScale, vCross + 0.06, cx, yTop, yBot, true);
+            drawWorldQuad3d( 36.0 * uScale,  92.0 * uScale, vCross - 0.06,  36.0 * uScale,  92.0 * uScale, vCross + 0.06, cx, yTop, yBot, true);
+        }
+        return;
+    }
+    drawWorldQuad3d(-19.5, -16.2, 0.02, -19.5, -16.2, 0.96, cx, yTop, yBot, false);
+    drawWorldQuad3d( 16.2,  19.5, 0.02,  16.2,  19.5, 0.96, cx, yTop, yBot, false);
     if (showCross) {
-        drawWorldQuad3d(-50.0, -19.5, vCross - 0.055, -50.0, -19.5, vCross + 0.055, cx, yTop, yBot);
-        drawWorldQuad3d( 19.5,  50.0, vCross - 0.055,  19.5,  50.0, vCross + 0.055, cx, yTop, yBot);
+        drawWorldQuad3d(-50.0, -19.5, vCross - 0.055, -50.0, -19.5, vCross + 0.055, cx, yTop, yBot, false);
+        drawWorldQuad3d( 19.5,  50.0, vCross - 0.055,  19.5,  50.0, vCross + 0.055, cx, yTop, yBot, false);
     }
 }
 
-inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::string& exits,
-                           double cx, double yTop, double yBot, const Theme& th) {
-    RawCoordsGuard raw;
-    const double dxW = 1.1, dzW = 4.0;
+inline int inferRoundaboutExitNum(bool hasAngle, long long angle, const std::string& exits, int exitNum) {
+    if (exitNum >= 1 && exitNum <= 9) return exitNum;
+    if (!hasAngle || exits.empty()) return 0;
+    int count = 0;
+    for (size_t i = 0; i < exits.size();) {
+        const double a = atof(exits.c_str() + i);
+        if (a > 5.0 && a <= (double)angle + 15.0) ++count;
+        const size_t e = exits.find(',', i);
+        if (e == std::string::npos) break;
+        i = e + 1;
+    }
+    return (count >= 1 && count <= 9) ? count : 0;
+}
 
-    // 1. 3D Perspective Roundabout: dimmed full ring + bright 3D extruded active entry -> arc -> exit arrow!
+inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::string& exits, int exitNum,
+                           double cx, double yTop, double yBot, const Theme& th, bool streetView = false, double uScale = 1.0) {
+    RawCoordsGuard raw;
+    const double dxW = streetView ? 0.0 : 1.1;
+    const double dzW = streetView ? 5.5 : 4.0;
+
+    // 1. 3D Perspective Roundabout: circular dimmed full ring + bright 3D extruded active entry -> arc -> exit arrow + exit number!
     if ((type >= 32 && type <= 35) || (type >= 43 && type <= 46)) {
         const bool cw = (type == 32 || type == 33 || type == 43 || type == 44); // left-hand traffic (clockwise)
         // exitDeg: 0 = straight ahead (top), +90 = right, -90 = left, 180 = U-turn back
         double exitDeg = hasAngle ? (cw ? (double)angle - 180.0 : 180.0 - (double)angle) : (cw ? -90.0 : 90.0);
-        const double vc = 0.50, rInW = 14.0, rOutW = 22.0;
+        const double vc    = streetView ? 0.42 : 0.50;
+        const double rInW  = (streetView ? 26.0 : 19.5) * uScale;
+        const double rOutW = (streetView ? 38.0 : 28.0) * uScale;
         const double rMidU = 0.5 * (rInW + rOutW);
-        const double rInV = 0.17, rOutV = 0.27;
+        const double rInV  = streetView ? 0.14 : 0.145;
+        const double rOutV = streetView ? 0.21 : 0.215;
         const double rMidV = 0.5 * (rInV + rOutV);
+
+        if (streetView) {
+            colour(g_inst, th.crossRoad);
+            drawWorldQuad3d(-26.0 * uScale, -21.5 * uScale, 0.0, -20.0 * uScale, -16.5 * uScale, vc - rOutV, cx, yTop, yBot, true);
+            drawWorldQuad3d( 21.5 * uScale,  26.0 * uScale, 0.0,  16.5 * uScale,  20.0 * uScale, vc - rOutV, cx, yTop, yBot, true);
+        }
 
         // Dimmed 3D perspective side-exit road stubs on the ground plane
         if (!exits.empty()) {
             colour(g_inst, th.crossRoad);
+            const double stubU = (streetView ? 20.0 : 12.0) * uScale;
+            const double stubV = streetView ? 0.15 : 0.12;
             for (size_t i = 0; i < exits.size();) {
                 const double d = (180.0 - atof(exits.c_str() + i)) * kPi / 180.0;
                 const double su = sin(d), cv = cos(d);
-                V p0 = proj3d(su * (rOutW - 1.0), vc + cv * rOutV, cx, yTop, yBot);
-                V p1 = proj3d(su * (rOutW + 13.0), vc + cv * (rOutV + 0.15), cx, yTop, yBot);
-                strokeSeg(p0.x, p0.y, p1.x, p1.y, 2.2);
+                V p0 = proj3d(su * (rOutW - 1.0), vc + cv * rOutV, cx, yTop, yBot, streetView);
+                V p1 = proj3d(su * (rOutW + stubU), vc + cv * (rOutV + stubV), cx, yTop, yBot, streetView);
+                strokeSeg(p0.x, p0.y, p1.x, p1.y, streetView ? 2.4 : 2.2);
                 const size_t e = exits.find(',', i);
                 if (e == std::string::npos) break;
                 i = e + 1;
             }
         }
 
-        // Full roundabout ring in dimmed road colour (so the whole traffic circle is visible, BMW HUD style)
+        // Full roundabout ring in dimmed road colour (circular BMW HUD style)
         colour(g_inst, th.crossRoad);
         for (int half = 0; half < 2; ++half) {
             std::vector<Pt> poly;
             for (int i = 0; i <= 12; ++i) {
                 const double a = (half * 12 + i) * (kPi / 12.0);
-                V p = proj3d(sin(a) * rOutW, vc + cos(a) * rOutV, cx, yTop, yBot);
+                V p = proj3d(sin(a) * rOutW, vc + cos(a) * rOutV, cx, yTop, yBot, streetView);
                 poly.push_back(P(p.x, p.y));
             }
             for (int i = 12; i >= 0; --i) {
                 const double a = (half * 12 + i) * (kPi / 12.0);
-                V p = proj3d(sin(a) * rInW, vc + cos(a) * rInV, cx, yTop, yBot);
+                V p = proj3d(sin(a) * rInW, vc + cos(a) * rInV, cx, yTop, yBot, streetView);
                 poly.push_back(P(p.x, p.y));
             }
             polyline(poly, 3);
         }
 
         // Bright 3D extruded active path: entry stem -> driven arc around the ring -> exit arrow!
-        // Angle convention: 0 = top (+v), +90 = right (+u), 180 = bottom (-v), -90 = left (-u).
-        // Right-hand traffic (CCW on screen): entry at +180 deg, sweeping DOWN in angle (+180 -> +90 -> 0 -> -90 -> -150).
-        // Left-hand traffic  (CW on screen):  entry at -180 deg, sweeping UP in angle   (-180 -> -90 -> 0 -> +90 -> +150).
         double startDeg = cw ? -180.0 : 180.0;
         double endDeg = exitDeg;
         if (!cw) {
@@ -482,16 +528,32 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
             pathW.push_back(mkV(sin(r) * rMidU, vc + cos(r) * rMidV));
         }
         const double er = endDeg * kPi / 180.0;
-        pathW.push_back(mkV(sin(er) * (rOutW + 13.5), vc + cos(er) * (rOutV + 0.16)));
+        const double exitArmU = (streetView ? 20.0 : 12.5) * uScale;
+        const double exitArmV = streetView ? 0.15 : 0.13;
+        pathW.push_back(mkV(sin(er) * (rOutW + exitArmU), vc + cos(er) * (rOutV + exitArmV)));
 
-        std::vector<V> activePoly = buildArrowPoly3d(pathW, 5.0, 14.5, 13.5, cx, yTop, yBot);
+        std::vector<V> activePoly = buildArrowPoly3d(pathW, (streetView ? 7.2 : 4.8) * uScale,
+                                                     (streetView ? 21.0 : 14.0) * uScale,
+                                                     (streetView ? 20.0 : 13.0) * uScale,
+                                                     cx, yTop, yBot, streetView);
         drawExtrudedPoly3d(activePoly, dxW, dzW, th.arrowBevel, th.arrowMain);
+
+        // Centered roundabout exit number (1..9) inside the ring when known
+        const int exn = inferRoundaboutExitNum(hasAngle, angle, exits, exitNum);
+        if (exn >= 1 && exn <= 9) {
+            V center = proj3d(0.0, vc, cx, yTop, yBot, streetView);
+            const double sc = 1.25;
+            const double dw = 4.0 * sc, dh = 8.0 * sc;
+            const double xShift = (exn == 1) ? -0.45 * sc : 0.0;
+            colour(g_inst, th.arrowMain);
+            drawFilledGlyph((char)('0' + exn), center.x - dw * 0.5 + xShift, center.y - dh * 0.5 + 1.0, sc, 0.95);
+        }
         return;
     }
 
     // 2. Destination flag
     if (type >= 39 && type <= 42) {
-        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad);
+        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad, streetView, uScale);
         for (int pass = 0; pass < 2; ++pass) {
             const double ox = pass == 0 ? dxW : 0.0, oy = pass == 0 ? dzW : 0.0;
             colour(g_inst, pass == 0 ? th.arrowBevel : th.arrowMain);
@@ -508,17 +570,21 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
     // 3. 3D Perspective U-turn
     if (type == 11 || type == 12) {
         const double s = (type == 11) ? -1.0 : 1.0;
-        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad);
+        drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th.crossRoad, streetView, uScale);
         std::vector<V> wpath;
-        const double rU = 17.5, vArch = 0.58;
+        const double rU = (streetView ? 24.0 : 17.5) * uScale;
+        const double vArch = streetView ? 0.48 : 0.58;
         wpath.push_back(mkV(-s * rU, 0.0));
         wpath.push_back(mkV(-s * rU, vArch));
         for (int k = 1; k <= 5; ++k) {
             const double a = k * (kPi / 5.0);
-            wpath.push_back(mkV(-s * cos(a) * rU, vArch + sin(a) * 0.24));
+            wpath.push_back(mkV(-s * cos(a) * rU, vArch + sin(a) * (streetView ? 0.20 : 0.24)));
         }
-        wpath.push_back(mkV(s * rU, 0.22));
-        std::vector<V> topPoly = buildArrowPoly3d(wpath, 7.0, 18.0, 17.0, cx, yTop, yBot);
+        wpath.push_back(mkV(s * rU, streetView ? 0.16 : 0.22));
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, (streetView ? 10.0 : 7.0) * uScale,
+                                                  (streetView ? 25.0 : 18.0) * uScale,
+                                                  (streetView ? 23.0 : 17.0) * uScale,
+                                                  cx, yTop, yBot, streetView);
         drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
         return;
     }
@@ -536,27 +602,31 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
     }
 
     const bool isTurn = fabs(angDeg) > 1.0;
-    const double vTurn = 0.50;
-    drawPerspectiveRoad3d(cx, yTop, yBot, isTurn && fabs(angDeg) >= 75.0, vTurn, th.crossRoad);
+    const double vTurn = streetView ? 0.40 : 0.50;
+    drawPerspectiveRoad3d(cx, yTop, yBot, isTurn && fabs(angDeg) >= 75.0, vTurn, th.crossRoad, streetView, uScale);
 
     std::vector<V> wpath;
     if (!isTurn) {
-        wpath.push_back(mkV(0.0, 0.0));
+        wpath.push_back(mkV(0.0, streetView ? 0.02 : 0.0));
         wpath.push_back(mkV(0.0, 0.62));
-        std::vector<V> topPoly = buildArrowPoly3d(wpath, 9.2, 24.0, 22.0, cx, yTop, yBot);
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, (streetView ? 13.5 : 9.2) * uScale,
+                                                  (streetView ? 36.0 : 24.0) * uScale,
+                                                  (streetView ? 34.0 : 22.0) * uScale,
+                                                  cx, yTop, yBot, streetView);
         drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
     } else {
         const double s = (angDeg < 0.0) ? -1.0 : 1.0;
         const double absA = fabs(angDeg);
         const double aRad = absA * kPi / 180.0;
-        const double rU = (absA >= 75.0) ? 15.0 : 11.0;
-        const double rV = (absA >= 75.0) ? 0.20 : 0.16;
+        const double rU = (streetView ? (absA >= 75.0 ? 22.0 : 16.0) : (absA >= 75.0 ? 15.0 : 11.0)) * uScale;
+        const double rV = streetView ? (absA >= 75.0 ? 0.16 : 0.14) : (absA >= 75.0 ? 0.20 : 0.16);
         const double vStartCurve = vTurn - rV;
 
-        wpath.push_back(mkV(0.0, 0.0));
+        wpath.push_back(mkV(0.0, streetView ? 0.02 : 0.0));
         wpath.push_back(mkV(0.0, vStartCurve));
-        for (int step = 1; step <= 4; ++step) {
-            const double t = (aRad * step) / 4.0;
+        const int cSteps = streetView ? 5 : 4;
+        for (int step = 1; step <= cSteps; ++step) {
+            const double t = (aRad * step) / (double)cSteps;
             const double u = s * rU * (1.0 - cos(t));
             const double v = vStartCurve + sin(t) * rV;
             wpath.push_back(mkV(u, v));
@@ -564,18 +634,20 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
         V last = wpath.back();
         const double du = sin(angDeg * kPi / 180.0);
         const double dv = cos(angDeg * kPi / 180.0);
-        const double armU = (absA >= 75.0) ? 19.0 : 16.0;
-        wpath.push_back(mkV(last.x + du * armU, last.y + dv * 0.22));
+        const double armU = (streetView ? (absA >= 75.0 ? 32.0 : 26.0) : (absA >= 75.0 ? 19.0 : 16.0)) * uScale;
+        wpath.push_back(mkV(last.x + du * armU, last.y + dv * (streetView ? 0.24 : 0.22)));
 
-        const double headSpan = (absA >= 75.0) ? 21.0 : 19.0;
-        std::vector<V> topPoly = buildArrowPoly3d(wpath, 8.4, 22.0, headSpan, cx, yTop, yBot);
+        const double headSpan = (streetView ? 29.0 : (absA >= 75.0 ? 21.0 : 19.0)) * uScale;
+        std::vector<V> topPoly = buildArrowPoly3d(wpath, (streetView ? 12.0 : 8.4) * uScale,
+                                                  (streetView ? 31.0 : 22.0) * uScale, headSpan,
+                                                  cx, yTop, yBot, streetView);
         drawExtrudedPoly3d(topPoly, dxW, dzW, th.arrowBevel, th.arrowMain);
     }
 }
 
 inline void renderScene(unsigned target, int big, bool hasAngle, long long angle,
-                        const std::string& curExits, const std::vector<Lane>& lanes,
-                        int speedLimit, bool alert, bool showBigLanes) {
+                        const std::string& curExits, int exitNum, const std::vector<Lane>& lanes,
+                        int speedLimit, bool alert, bool showBigLanes, bool streetView = false) {
     const Theme th = selectTheme();
     clearInst(target);
     g_inst = target;
@@ -586,13 +658,15 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     const bool hasBadges = hasSpeed || alert;
     const bool manyLanes = showBigLanes && lanes.size() >= 4;
     const double arrowCx = hasBadges ? 62.0 : 84.0;
+    const double uScale = (streetView && hasBadges) ? 0.78 : 1.0;
 
     if (showBigLanes && !lanes.empty()) {
         const double lLeft = 28.0;
         const double lRight = hasBadges ? (manyLanes ? 95.0 : 94.0) : 138.0;
         drawLanes3d(lanes, lLeft, lRight, 110.0, 16.0, th);
     } else {
-        drawManeuver3d(big, hasAngle, angle, curExits, arrowCx, 8.0, 108.0, th);
+        drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
+                       streetView ? 14.0 : 8.0, streetView ? 112.0 : 108.0, th, streetView, uScale);
     }
 
     if (hasSpeed && alert) {
