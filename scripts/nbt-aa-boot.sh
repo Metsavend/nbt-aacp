@@ -19,6 +19,48 @@ V=`sed 1q $S/version 2>/dev/null`
 echo "version ${V:-unknown} (${S##*/})"
 # first (2026-12-06): disabled starts nothing, not even the shim's link for natp below
 if test -e $P/disabled; then echo 'disabled'; exit 0; fi
+# Automatic Wireless Android Auto over Bluetooth RFCOMM: isolates AAWirelessSrv inside /opt/conn/bin/scp
+# before BMW Connectivity sees it, then runs nbt_bt_aa. Disabled automatically if Wireless is off (wifi.off),
+# bt-shim.off is set, or the previous boot did not survive 60 s (bt-shim.trying).
+if test -e $P/wifi.off; then
+  echo "bt-shim: off (wifi.off)"
+elif test -e $P/bt-shim.off; then
+  echo "bt-shim: off (bt-shim.off)"
+elif pidin -p scp arg 2>/dev/null | grep -q scp; then
+  echo "bt-shim: scp already running, not linked"
+elif test -e $P/bt-shim.trying; then
+  rm -f $P/bt-shim.trying
+  echo "bt-shim: last boot did not survive 60 s: not linked this time"
+elif test -f $S/libnbt_bt_shim.so && test -f $S/nbt_bt_aa; then
+  if $S/nbt_bt_aa --prep-aps /opt/car/lib/libthreads2aps.so /fs/ram3/nbt-threads2aps-real.so; then
+    touch $P/bt-shim.trying
+    if ln -sP $S/libnbt_bt_shim.so /opt/car/lib/libthreads2aps.so; then
+      echo "bt-shim: linked before scp"
+      (i=0
+       while test $i -lt 45; do
+         if test -f /fs/ram3/nbt-bt-shim.log; then break; fi
+         sleep 1
+         i=$((i + 1))
+       done
+       if ! pidin -p nbt_bt_aa 2>/dev/null | grep -q nbt_bt_aa; then
+         cp $S/nbt_bt_aa /fs/ram3/nbt_bt_aa && chmod 755 /fs/ram3/nbt_bt_aa
+         LD_LIBRARY_PATH=/lib:/usr/lib:/lib/dll:/opt/sys/lib:/opt/conn/lib:/opt/hmi/lib /fs/ram3/nbt_bt_aa >/dev/null 2>&1 &
+         echo "bt-shim: started nbt_bt_aa daemon"
+       fi
+       sleep 60
+       if test -f /fs/ram3/nbt-bt-shim.log && pidin -p scp 2>/dev/null | grep -q scp; then
+         rm -f $P/bt-shim.trying
+         echo "bt-shim: scp + shim healthy after 60 s"
+       else
+         echo "bt-shim: scp not healthy after 60 s"
+       fi) &
+    else
+      rm -f $P/bt-shim.trying
+    fi
+  else
+    echo "bt-shim: could not prepare nbt-threads2aps-real.so"
+  fi
+fi
 # CarPlay calls in the car's call audio (docs/CARPLAY.md): at every boot the shim is linked as natp's liba2i_client.so
 # (process manager link, memory only) before the starter launches natp, which waits for the HMI. Guard: a2i-shim.trying
 # is written before the link and removed once natp has run 60 s with the shim; still there at a boot (that boot did not

@@ -574,6 +574,17 @@ def compile_all(b, work, out, hmi_libs):
                  w / "src/carplay"):
         b.say("SKIPPED: nbt_iapgate did not compile (see above)")
 
+    b.section("libnbt_bt_shim.so (zero-config Wireless Android Auto Bluetooth RFCOMM shim for scp)")
+    if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-shared", "-fPIC", "-Wl,-soname,libnbt_bt_shim.so",
+                      "nbt_bt_shim.c", "-o", o("libnbt_bt_shim.so")), w / "src/wifi"):
+        b.say("SKIPPED: libnbt_bt_shim.so did not compile (see above)")
+
+    b.section("nbt_bt_aa (persistent Wireless Android Auto Bluetooth RFCOMM daemon)")
+    aa_ref = str(w / "src/android_auto/knob/ref")
+    if not b.run(b.cxx("-O2", "-Wall", "-Wextra", "-I" + aa_ref, "nbt_bt_aa.cpp",
+                       aa_ref + "/dsi_client.cpp", "-o", o("nbt_bt_aa")), w / "src/wifi"):
+        b.say("SKIPPED: nbt_bt_aa did not compile (see above)")
+
     b.section("nbt_keygen (CarPlay's pairing keys, made ahead)")
     keygen(b, tlsinc, tlslibs)
 

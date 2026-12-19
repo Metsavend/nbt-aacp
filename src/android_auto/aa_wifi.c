@@ -57,6 +57,13 @@ static void on_sig(int s)
     g_stop = 1;
 }
 
+static void on_abort_sig(int s)
+{
+    (void)s;
+    /* Never let SIGABRT reach QNX dumper / BMW RecoveryManager (which reboots NBT). */
+    _exit(98);
+}
+
 static long long now_ms(void)
 {
     struct timespec t;
@@ -306,6 +313,7 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_sig);
     signal(SIGINT, on_sig);
+    signal(SIGABRT, on_abort_sig);
 
     if (!lwip_ok) {
         tcpip_init(tcpip_ready, (void*)&lwip_ok);
@@ -330,8 +338,9 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
         puts("AA_WIFI_BIND_LISTEN_FAILED");
         goto done;
     }
-    printf("AA_WIFI_LISTENING port=%d (also probing leased phone:%d for Head Unit Server)\n",
+    printf("AA_WIFI_LISTENING port=%d (also probing leased phone:%d for Head Unit Server after 8s)\n",
            AA_WIFI_PORT, AA_WIFI_PORT);
+    next_connect = now_ms() + 8000;
 
     while (!g_stop && g_up_now) {
         unsigned char ip[4];
@@ -371,5 +380,9 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
 done:
     aa_tcp_close(listen_fd);
     g_run = 0;
-    return rc;
+    /* lwIP tcpip_thread and detached link_thread are still running; calling return/exit()
+     * races with C++ static destructors / libc teardown and triggers SIGABRT (signal 6),
+     * which causes BMW RecoveryManager to reboot the head unit 14 s later. */
+    fflush(NULL);
+    _exit(rc);
 }

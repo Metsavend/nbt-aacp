@@ -191,6 +191,13 @@ def main():
     shim = args.built.resolve() / 'programs' / 'libnbt_a2i_shim.so' if args.built else None
     if shim and shim.is_file():
         files = list(files) + [(shim, 'slot/libnbt_a2i_shim.so', SLOT + '/libnbt_a2i_shim.so', '755')]
+    bt_shim = args.built.resolve() / 'programs' / 'libnbt_bt_shim.so' if args.built else None
+    bt_aa = args.built.resolve() / 'programs' / 'nbt_bt_aa' if args.built else None
+    if bt_shim and bt_shim.is_file() and bt_aa and bt_aa.is_file():
+        files = list(files) + [
+            (bt_shim, 'slot/libnbt_bt_shim.so', SLOT + '/libnbt_bt_shim.so', '755'),
+            (bt_aa, 'slot/nbt_bt_aa', SLOT + '/nbt_bt_aa', '755')]
+        print('including', bt_shim, 'and', bt_aa, '(automatic Wireless Android Auto over Bluetooth)')
     if OUT.exists():
         shutil.rmtree(OUT)
     entries = []
