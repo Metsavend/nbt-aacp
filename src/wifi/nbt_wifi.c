@@ -612,16 +612,16 @@ static unsigned char* load_firmware(const char* path, int chip, unsigned* size)
 static int make_passphrase(char* out, unsigned size)
 {
     static const char set[] = "abcdefghijkmnpqrstuvwxyz23456789";
-    unsigned char r[16];
+    unsigned char r[8];
     char tmp[300];
     FILE* f;
     unsigned i;
-    if (size < 17)
+    if (size < 9)
         return -1;
-    random_bytes(r, 16);
-    for (i = 0; i < 16; ++i)
+    random_bytes(r, 8);
+    for (i = 0; i < 8; ++i)
         out[i] = set[r[i] % (sizeof(set) - 1)];
-    out[16] = 0;
+    out[8] = 0;
     snprintf(tmp, sizeof(tmp), "%s.tmp", WIFI_PSK_FILE);
     f = fopen(tmp, "w");
     if (!f || fprintf(f, "%s\n", out) < 0 || fclose(f)) {

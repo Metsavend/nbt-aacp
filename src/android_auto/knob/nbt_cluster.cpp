@@ -2148,7 +2148,7 @@ int main(int argc, char** argv) {
                         if (layout.dec && drawnHudLayout == 0) { visible(layout.dec, false); visible(layout.dec + 1, false); }
                         if (layout.lane && drawnHudLayout == 0) { visible(layout.lane, false); visible(layout.lane + 1, false); }
                         hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, n.exitNum, lanes,
-                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout == 2);
+                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout);
                         g_inst = kDraw;
                     } else if (g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
                         gv::Items v, a;
@@ -2243,7 +2243,7 @@ int main(int argc, char** argv) {
                 std::string topText;
                 if (topMode == 3) {
                     topText.clear();
-                } else if (topMode == 1 || topMode == 2) {
+                } else if (topMode == 1 || topMode == 2 || topMode == 4) {
                     topText = hud3d::formatTopLine(topMode, n.etaText, n.etaSec, n.destDist, unitText(n.destUnit));
                     if (topText.empty()) topText = streetOf(n.road);
                 } else {

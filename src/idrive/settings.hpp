@@ -151,18 +151,18 @@ const char* const kSchemeValues[]={"auto","day","night"};                       
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
 const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
-const char* const kHudTopValues[]={"street","eta-dist","eta-time","off"};           // nbt_cluster: HUD top line
-const char* const kHudLayoutValues[]={"regular","modern","street"};                 // nbt_cluster: HUD layout
+const char* const kHudTopValues[]={"street","eta-dist","eta-time","time-dist","off"}; // nbt_cluster: HUD top line
+const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD layout
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
                          {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
                          {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
                          {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
-                         {"hud-top-mode","HUD top line",4,0,3413,3417,3405,207,kHudTopValues},
-                         {"hud-modern-3d","HUD layout",3,0,3427,3430,3402,212,kHudLayoutValues}};
+                         {"hud-top-mode","HUD top line",5,0,3450,3455,3405,222,kHudTopValues},
+                         {"hud-modern-3d","HUD layout",5,0,3427,3432,3402,212,kHudLayoutValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+4+3;
+const int kChoiceSlots=3+3+3+2+2+4+4+5;
 const int kSpeedChoice=5;   // its index in kChoices
 const int kHudLayoutChoice=7;   // its index in kChoices
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
