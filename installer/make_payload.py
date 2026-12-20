@@ -78,6 +78,8 @@ def built_files(built, pem_dir):
         result.append((source, name, target, mode))
     # Advanced > Reboot (src/idrive/reboot): UDS to the head unit's own diagnostic server
     result.append((programs / 'nbt_reset', 'slot/nbt_reset', SLOT + '/nbt_reset', '700'))
+    # Advanced > Update from USB (src/idrive/usb_update): SHA-256 verified FAT32 USB slot updater
+    result.append((programs / 'nbt_usb_update', 'slot/nbt_usb_update', SLOT + '/nbt_usb_update', '700'))
     # read-only test tool for the parking screen analysis (docs/PARKING-RETURN.md)
     result.append((programs / 'nbt_hmi_peek', 'slot/nbt_hmi_peek', SLOT + '/nbt_hmi_peek', '700'))
     return result

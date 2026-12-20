@@ -135,6 +135,9 @@ GERMAN = {
     204: 'Koppelnavigation',
     205: 'Koppelnavigation neu anlernen',
     206: 'Koppelnavigation neu anlernen?',
+    207: 'Update per USB',
+    208: 'Update von USB installieren',
+    209: 'Update von USB installieren und neu starten?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -252,6 +255,10 @@ ENGLISH = {
     204: 'Dead reckoning',
     205: 'Reset dead reckoning learning',
     206: 'Reset dead reckoning learning?',
+    # Update from USB (Advanced, pages 63 and 64)
+    207: 'Update from USB',
+    208: 'Install update from USB',
+    209: 'Install update from USB and reboot?',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122
