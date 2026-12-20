@@ -122,7 +122,7 @@ GERMAN = {
     # About (Settings, user 2026-12-06)
     144: 'Info',
     145: 'NBT AACP, CarPlay und Android Auto fuer BMW NBT',
-    146: '\u00a9 2026 Valentin Radu | Mod: Metsavend',
+    146: '\u00a9 2026 Valentin Radu | Mod: Rainer Tok',
     147: 'github.com/Metsavend/nbt-aacp (valinet/nbt-aacp)',
     148: 'Freie Software, nur nicht-kommerzielle Nutzung.',
     150: 'Neu starten und Slot A verwenden',
@@ -256,7 +256,7 @@ ENGLISH = {
     # About (Settings, user 2026-12-06; 145..148 the user's words, 2026-12-07)
     144: 'About',
     145: 'NBT AACP, CarPlay and Android Auto for BMW NBT',
-    146: '\u00a9 2026 Valentin Radu | Mod: Metsavend',
+    146: '\u00a9 2026 Valentin Radu | Mod: Rainer Tok',
     147: 'github.com/Metsavend/nbt-aacp (valinet/nbt-aacp)',
     148: 'This is free software, non-commercial use only.',
     150: 'Reboot and use slot A',
