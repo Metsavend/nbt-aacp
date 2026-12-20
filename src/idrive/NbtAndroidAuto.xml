@@ -220,6 +220,10 @@
       <hmiAction id="3131" target="62"/>
       <raAction id="3136"/>
       <raAction id="3138"/>
+      <hmiAction id="3701" target="65"/>
+      <hmiAction id="3731" target="66"/>
+      <raAction id="3736"/>
+      <raAction id="3738"/>
       <raAction id="1092"/>
     </actions>
     <models>
@@ -325,6 +329,12 @@
       <raDataModel id="3125"/>
       <textIdModel id="3132" textId="205" preinst="false"/>
       <textIdModel id="3134" textId="206" preinst="false"/>
+      <!-- Update from USB (pages 65, 66): row/title, two grey status/progress lines, install button and question -->
+      <textIdModel id="3702" textId="217" preinst="false"/>
+      <raDataModel id="3720"/>
+      <raDataModel id="3721"/>
+      <textIdModel id="3732" textId="218" preinst="false"/>
+      <textIdModel id="3734" textId="219" preinst="false"/>
       <raBoolModel id="789"/>
       <raBoolModel id="1116"/>
       <raBoolModel id="1132"/>
@@ -451,6 +461,8 @@
           <button id="1088" action="1089" model="1090" text="Logging"/>
           <!-- Dead reckoning (user 2026-12-15): opens page 61; greyed out while "Use the car's GPS ..." is off -->
           <button id="3100" action="3101" model="3102" text="Dead reckoning"/>
+          <!-- Update from USB: opens page 63, verifies and installs aacp-update/ from a FAT32 USB stick -->
+          <button id="3700" action="3701" model="3702" text="Update from USB"/>
           <!-- iDrive in the browser (nbt_remote), off by default; unticked nothing of it runs -->
           <checkbox id="3300" action="3301" model="3302" text="Enable web server"/>
           <checkbox id="833" action="723" model="798" text="Show frame rate overlay"/>
@@ -689,6 +701,21 @@
           <label id="3133" model="3134" text="Reset dead reckoning learning?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <button id="3135" action="3136" model="755" text="Yes"/>
           <button id="3137" action="3138" model="756" text="No"/>
+        </components>
+      </hmiState>
+      <!-- Update from USB (pages 65, 66): status/progress lines + Install button (enabled only when a valid new package is on USB) -->
+      <hmiState id="65" parentId="42" textModel="3702" text="Update from USB">
+        <components>
+          <label id="3710" model="3720" text=""><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="3711" model="3721" text=""><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="3730" action="3731" model="3732" text="Install update from USB"/>
+        </components>
+      </hmiState>
+      <hmiState id="66" parentId="65" textModel="3702" text="Update from USB">
+        <components>
+          <label id="3733" model="3734" text="Install update from USB and reboot?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="3735" action="3736" model="755" text="Yes"/>
+          <button id="3737" action="3738" model="756" text="No"/>
         </components>
       </hmiState>
       <hmiState id="33" parentId="42" textModel="82" text="Reboot">

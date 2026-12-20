@@ -135,6 +135,7 @@ GERMAN = {
     204: 'Koppelnavigation',
     205: 'Koppelnavigation neu anlernen',
     206: 'Koppelnavigation neu anlernen?',
+<<<<<<< HEAD
     207: 'HUD-Kopfzeile: Strassenname',
     208: 'HUD-Kopfzeile: Ankunft + Entfernung',
     209: 'HUD-Kopfzeile: Ankunft + Zeit',
@@ -145,6 +146,11 @@ GERMAN = {
     214: 'Lautstaerkeanzeige: Aus',
     215: 'Lautstaerkeanzeige',
     216: 'Lautstaerkeaenderungen in CarPlay / Android Auto anzeigen',
+=======
+    207: 'Update per USB',
+    208: 'Update von USB installieren',
+    209: 'Update von USB installieren und neu starten?',
+>>>>>>> eea1746 (Add FAT32 USB stick updater (Advanced > Update from USB) with SHA-256 verification and inactive A/B slot install)
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -273,6 +279,10 @@ ENGLISH = {
     214: 'Volume display: Off',
     215: 'Volume display',
     216: 'Show volume changes in CarPlay / Android Auto',
+    # Update from USB (Advanced, pages 65 and 66)
+    217: 'Update from USB',
+    218: 'Install update from USB',
+    219: 'Install update from USB and reboot?',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122
