@@ -98,8 +98,64 @@ document.getElementById("filesArea").addEventListener("drop", (e) => { e.prevent
 async function Updates_Unpack(blob) {
     return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
 }
+async function Updates_UnpackRaw(blob) {
+    return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+}
+async function Updates_PackZlib(blob) {
+    return new Blob([await new Response(blob.stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer()]);
+}
+async function Updates_PackageZip(file, not) {
+    const tailFrom = Math.max(0, file.size - 65560);
+    const tail = new Uint8Array(await file.slice(tailFrom).arrayBuffer()), tv = new DataView(tail.buffer);
+    let eocd = tail.length - 22;
+    while (eocd >= 0 && tv.getUint32(eocd, true) !== 0x06054b50) --eocd;
+    if (eocd < 0) throw not;
+    const total = tv.getUint16(eocd + 10, true), cdSize = tv.getUint32(eocd + 12, true), cdOff = tv.getUint32(eocd + 16, true);
+    const cd = new Uint8Array(await file.slice(cdOff, cdOff + cdSize).arrayBuffer()), cv = new DataView(cd.buffer);
+    const parts = new Map();
+    for (let i = 0, pos = 0; i < total && pos + 46 <= cd.length; ++i) {
+        if (cv.getUint32(pos, true) !== 0x02014b50) break;
+        const method = cv.getUint16(pos + 10, true), csz = cv.getUint32(pos + 20, true), usz = cv.getUint32(pos + 24, true);
+        const nlen = cv.getUint16(pos + 28, true), xlen = cv.getUint16(pos + 30, true), clen = cv.getUint16(pos + 32, true);
+        const loff = cv.getUint32(pos + 42, true);
+        const name = new TextDecoder().decode(cd.subarray(pos + 46, pos + 46 + nlen)).replaceAll("\\", "/");
+        parts.set(name, { method, csz, usz, loff });
+        pos += 46 + nlen + xlen + clen;
+    }
+    let prefix = null;
+    for (const k of parts.keys()) {
+        if (k === "manifest.json") { prefix = ""; break; }
+        if (k.endsWith("/manifest.json")) { prefix = k.slice(0, k.length - 13); break; }
+    }
+    if (prefix === null) throw not;
+    const readEntry = async (e) => {
+        const lh = new DataView(await file.slice(e.loff, e.loff + 30).arrayBuffer());
+        const off = e.loff + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+        const raw = file.slice(off, off + e.csz);
+        if (e.method === 0) return new Uint8Array(await raw.arrayBuffer());
+        if (e.method === 8) return await Updates_UnpackRaw(raw);
+        throw not;
+    };
+    const manifest = JSON.parse(new TextDecoder().decode(await readEntry(parts.get(prefix + "manifest.json"))));
+    if (manifest.layout != "slots") throw not;
+    let head = "NBTUPDATE2\nversion " + manifest.version + "\n";
+    const blobs = [];
+    for (const f of manifest.files) {
+        const e = parts.get(prefix + f.source);
+        if (!e || e.usz != f.size) throw not;
+        const plain = await readEntry(e);
+        const packed = await Updates_PackZlib(new Blob([plain]));
+        head += f.mode + " " + f.size + " " + f.sha256 + " " + packed.size + " " + f.target + "\n";
+        blobs.push(packed);
+    }
+    return { version: manifest.version, files: blobs.length, blob: new Blob([head + "\n", ...blobs]) };
+}
 async function Updates_Package(file) {       // resolves to { version, files, blob }; throws what is wrong
     const not = "[[This is not an installer of NBT Android Auto / CarPlay, or one this page cannot read.]]";
+    const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (sig.length === 4 && sig[0] === 0x50 && sig[1] === 0x4B && sig[2] === 0x03 && sig[3] === 0x04) {
+        return await Updates_PackageZip(file, not);
+    }
     const magic = [0x4D, 0x45, 0x49, 0x0C, 0x0B, 0x0A, 0x0B, 0x0E], cookie = 88, from = Math.max(0, file.size - 65536);
     const end = new Uint8Array(await file.slice(from).arrayBuffer());
     let at = end.length - cookie;
