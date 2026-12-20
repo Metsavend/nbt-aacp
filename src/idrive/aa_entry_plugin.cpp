@@ -288,6 +288,7 @@ const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097};
 // request waits for the next session, where it changes nothing more). "Reset values" leaves it alone: it is measured, not
 // a setting.
 const unsigned kDrState=61, kDrLine=3110, kDrModel=3120, kDrButton=3130, kDrYes=3136, kDrNo=3138;
+const unsigned kUsbState=69, kUsbModel1=3420, kUsbModel2=3421, kUsbButton=3430, kUsbYes=3436, kUsbNo=3438;
 const char* const kDrRam="/fs/ram3/nbt-aa-dr";
 const char* const kDrReset="/fs/ram3/nbt-aa-dr-reset";
 const char* const kDrKept="carplay/wheel-scale";           // in the package
@@ -894,14 +895,14 @@ public:
     Checker checker;
     Verifier verifier;
     RedirectCheck redirectCheck;
-    BackTo backAdvanced, backAbout, backDr;   // to page 42 (after Reset / Reboot: No / selection), 52 (after a slot's No)
+    BackTo backAdvanced, backAbout, backDr, backUsb;   // to page 42 (after Reset / Reboot: No / selection), 52 (after a slot's No)
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
     Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
-            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
-        checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
+            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),backUsb(1024,"back to the usb update page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
+        checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; backUsb.e=this; shownDrReset=-1;
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
@@ -1873,6 +1874,102 @@ public:
     }
 };
 SysPoll g_sysPoll;
+
+// Update from USB (pages 63, 64): runs nbt_usb_update --check on focus and --install on Yes, polling
+// /fs/ram3/nbt-usb-update.status every 500 ms for live progress and calling nbt_reset when install succeeds.
+const char* const kUsbStatus="/fs/ram3/nbt-usb-update.status";
+const char* const kUsbRc="/fs/ram3/nbt-usb-update.rc";
+const char* const kUsbLog="/fs/ram3/nbt-usb-update.log";
+
+class UsbPoll : public bmw::Runnable {
+public:
+    bool active, installing;
+    long started;
+    char shown1[128], shown2[128];
+    UsbPoll():active(false),installing(false),started(0) { shown1[0]=0; shown2[0]=0; }
+    void setBtn(bool en) {
+        if(!g_sysApp)return;
+        static bmw::Parcel* yes=new bmw::Parcel(true);
+        static bmw::Parcel* no=new bmw::Parcel(false);
+        g_sysApp->setProperty(kUsbButton,kPropEnabled,en?*yes:*no);
+    }
+    void showLines(const char* l1,const char* l2) {
+        if(!g_sysApp)return;
+        if(strcmp(shown1,l1)!=0){snprintf(shown1,sizeof(shown1),"%s",l1);g_sysApp->updateModel(kUsbModel1,shown1);}
+        if(strcmp(shown2,l2)!=0){snprintf(shown2,sizeof(shown2),"%s",l2);g_sysApp->updateModel(kUsbModel2,shown2);}
+    }
+    void readStatus() {
+        FILE* f=fopen(kUsbStatus,"r");
+        if(!f)return;
+        char b1[128]="", b2[128]="";
+        if(fgets(b1,sizeof(b1),f)){size_t n=strlen(b1);while(n&&(b1[n-1]=='\n'||b1[n-1]=='\r'))b1[--n]=0;}
+        if(fgets(b2,sizeof(b2),f)){size_t n=strlen(b2);while(n&&(b2[n-1]=='\n'||b2[n-1]=='\r'))b2[--n]=0;}
+        fclose(f);
+        showLines(b1,b2);
+    }
+    void start(bool isInstall) {
+        installing=isInstall; started=mono_s();
+        unlink(kUsbRc);
+        setBtn(false);
+        showLines(isInstall?"Installing update from USB...":"Checking USB stick...",isInstall?"Verifying SHA-256...":"");
+        if(!runSlotProgram("nbt_usb_update",isInstall?"--install":"--check",kUsbLog,kUsbRc)){
+            installing=false;
+            showLines("USB update unavailable","nbt_usb_update not found in slot");
+            return;
+        }
+        if(!active&&g_sysApp){active=true;g_sysApp->post(this,400);}
+    }
+    void run() {
+        active=false;
+        if(!g_sysApp)return;
+        readStatus();
+        int fd=open(kUsbRc,O_RDONLY);
+        if(fd<0){
+            if(mono_s()-started<(installing?180:15)){active=true;g_sysApp->post(this,500);return;}
+            installing=false;
+            showLines("USB update timed out","Try again");
+            return;
+        }
+        char buf[8]; ssize_t n=read(fd,buf,sizeof(buf)-1); close(fd);
+        int rc=(n>0&&buf[0]>='0'&&buf[0]<='9')?(buf[0]-'0'):-1;
+        readStatus();
+        if(!installing){
+            setBtn(rc==0);
+            plog("usb-update check rc",rc);
+            return;
+        }
+        installing=false;
+        plog("usb-update install rc",rc);
+        if(rc==0){
+            unlink(kSysRc);
+            if(!sysRunReset())showLines("Update installed!","Reboot head unit manually to apply");
+        }
+    }
+};
+UsbPoll g_usbPoll;
+
+bool usbFocus(void* self,const bmw::Parcel& p) {
+    bool focused=false; p.readBool(focused);
+    Entry* e=static_cast<Entry*>(self);
+    if(focused){
+        e->menuMask|=1024;
+        if(!g_usbPoll.installing)g_usbPoll.start(false);
+    }else{
+        e->menuMask&=~1024u;
+    }
+    return true;
+}
+bool usbYes(void* self,const bmw::Parcel&) {
+    Entry* e=static_cast<Entry*>(self);
+    e->backUsb.go(300);
+    if(!g_usbPoll.installing)g_usbPoll.start(true);
+    return true;
+}
+bool usbNo(void* self,const bmw::Parcel&) {
+    Entry* e=static_cast<Entry*>(self);
+    e->backUsb.go(300);
+    return true;
+}
 
 int g_sysHandlerObject=0;   // a null delegate object makes the HMI skip the handler (car 2026-11-12)
 bool sysAskFocus(void*,const bmw::Parcel& p) {
@@ -3285,7 +3382,7 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(name),p,c);
     entry.app=app;entry.stopping=false;entry.polling=false;entry.checker.e=&entry;entry.checker.pending=false;entry.verifier.e=&entry;entry.verifier.pending=false;
     entry.focusMask=entry.visibleMask=0;
-    entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;
+    entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;entry.backUsb.app=app;
     entry.target.app=app;entry.target.e=&entry;entry.target.active=false;
     bmw::ActionDelegate onSettings={&entry,&Entry::settingsFocus};
     bmw::ActionDelegate onAdvanced={&entry,&Entry::advancedFocus};
@@ -3341,6 +3438,10 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kDrState,kFocus,onDr);
     app->addHandler(kDrYes,onDrYes);
     app->addHandler(kDrNo,onDrNo);
+    bmw::ActionDelegate onUsb={&entry,&usbFocus},onUsbYes={&entry,&usbYes},onUsbNo={&entry,&usbNo};
+    app->addHandler(kUsbState,kFocus,onUsb);
+    app->addHandler(kUsbYes,onUsbYes);
+    app->addHandler(kUsbNo,onUsbNo);
     for(unsigned i=0;i<kHoldCount;++i){
         bmw::ActionDelegate onHold={&entry.slots[i],&Entry::holdFocus};
         bmw::ActionDelegate onHoldVisible={&entry.slots[i],&Entry::holdVisibility};
@@ -3383,7 +3484,7 @@ void destroy(bmw::IPluginApp* p) {
     g_cds.unsubscribe();
     g_cds.app=0;
     entry.checker.e=0;entry.verifier.e=0;entry.redirectCheck.e=0;entry.keyWatch.e=0;
-    entry.backAdvanced.app=0;entry.backAbout.app=0;entry.backDr.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
+    entry.backAdvanced.app=0;entry.backAbout.app=0;entry.backDr.app=0;entry.backUsb.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
     bmw::PluginApp* app=reinterpret_cast<bmw::PluginApp*>(p);
     // BMW's PluginApp::~PluginApp() only calls deactivate() in state 2 (active) and skips stop(); call stop()
     // explicitly so PluginAppHandler drains and dispatcher->unregister() always runs (no-op if already stopped).

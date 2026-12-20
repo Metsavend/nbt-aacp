@@ -150,6 +150,9 @@ GERMAN = {
     219: 'Kabellos / WLAN',
     220: 'Anzeige & Overlay',
     221: 'Audio & Bedienung',
+    230: 'Update per USB',
+    231: 'Update von USB installieren',
+    232: 'Update von USB installieren und neu starten?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -290,6 +293,10 @@ ENGLISH = {
     224: 'HUD top line: ETA + time',
     225: 'HUD top line: Time + distance',
     226: 'HUD top line: Off',
+    # Update from USB (Advanced, pages 69 and 70)
+    230: 'Update from USB',
+    231: 'Install update from USB',
+    232: 'Install update from USB and reboot?',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122
