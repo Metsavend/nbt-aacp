@@ -107,7 +107,7 @@ NOTICE_FONT = ("src/android_auto/decoder/nbt_notice.font", "/boot/aa/nbt_notice.
 GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_start", []),
          "fake_diag": ("scripts/emulator/fake_diag.c", "/boot/aa/fake_diag", ["-lsocket"]),
          "nbt_reset": ("src/idrive/reboot/nbt_reset.c", "/boot/aa/nbt_reset", ["-lsocket"]),
-         "nbt_usb_update": ("src/idrive/usb_update/nbt_usb_update.c", "/boot/aa/nbt_usb_update", []),
+         "nbt_usb_update": ("src/idrive/usb_update/nbt_usb_update.c", "/boot/aa/nbt_usb_update", ["-lz"]),
          "sh_wrapper": ("scripts/emulator/sh_wrapper.c", "/boot/aa/sh_wrapper", ["-static"]),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}

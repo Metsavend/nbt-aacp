@@ -562,7 +562,7 @@ def compile_all(b, work, out, hmi_libs):
     b.must(b.cc("-O2", "-Wall", "-Wextra", "nbt_reset.c", "-lsocket", "-o", o("nbt_reset")), w / "src/idrive/reboot")
 
     b.section("nbt_usb_update (Update from USB: SHA-256 verification and inactive A/B slot install)")
-    b.must(b.cc("-O2", "-Wall", "-Wextra", "nbt_usb_update.c", "-o", o("nbt_usb_update")), w / "src/idrive/usb_update")
+    b.must(b.cc("-O2", "-Wall", "-Wextra", "nbt_usb_update.c", "-lz", "-o", o("nbt_usb_update")), w / "src/idrive/usb_update")
 
     b.section("nbt_carplay_probe (test: CarPlay first steps, docs/CARPLAY.md)")
     if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *tlsinc, "nbt_carplay_probe.c", *tlslibs,
