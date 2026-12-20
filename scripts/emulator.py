@@ -107,6 +107,7 @@ NOTICE_FONT = ("src/android_auto/decoder/nbt_notice.font", "/boot/aa/nbt_notice.
 GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_start", []),
          "fake_diag": ("scripts/emulator/fake_diag.c", "/boot/aa/fake_diag", ["-lsocket"]),
          "nbt_reset": ("src/idrive/reboot/nbt_reset.c", "/boot/aa/nbt_reset", ["-lsocket"]),
+         "nbt_usb_update": ("src/idrive/usb_update/nbt_usb_update.c", "/boot/aa/nbt_usb_update", []),
          "sh_wrapper": ("scripts/emulator/sh_wrapper.c", "/boot/aa/sh_wrapper", ["-static"]),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
@@ -198,6 +199,8 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
         extra = "/boot/bin/on -p 13 %s & %s" % (GUEST["fake_diag"][1], extra)
     if "nbt_reset" in guest:
         extra = "/boot/bin/cp %s %s/; %s" % (GUEST["nbt_reset"][1], slot, extra)
+    if "nbt_usb_update" in guest:
+        extra = "/boot/bin/cp %s %s/; %s" % (GUEST["nbt_usb_update"][1], slot, extra)
     if "nbt_hmi_start" in guest:
         # above HmiMain3D's threads, so that it sees the thread in time; it sleeps between its looks
         extra = "/boot/bin/on -p 30 %s & %s" % (GUEST["nbt_hmi_start"][1], extra)
