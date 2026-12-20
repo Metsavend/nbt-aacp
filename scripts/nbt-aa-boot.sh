@@ -32,7 +32,7 @@ elif test -e $P/bt-shim.trying; then
   rm -f $P/bt-shim.trying
   echo "bt-shim: last boot did not survive 60 s: not linked this time"
 elif test -f $S/libnbt_bt_shim.so && test -f $S/nbt_bt_aa; then
-  if $S/nbt_bt_aa --prep-aps /opt/car/lib/libthreads2aps.so /fs/ram3/nbt-threads2aps-real.so; then
+  if LD_LIBRARY_PATH=/lib:/usr/lib:/lib/dll:/opt/sys/lib:/opt/conn/lib:/opt/hmi/lib $S/nbt_bt_aa --prep-aps /opt/car/lib/libthreads2aps.so /fs/ram3/nbt-threads2aps-real.so; then
     touch $P/bt-shim.trying
     if ln -sP $S/libnbt_bt_shim.so /opt/car/lib/libthreads2aps.so; then
       echo "bt-shim: linked before scp"
