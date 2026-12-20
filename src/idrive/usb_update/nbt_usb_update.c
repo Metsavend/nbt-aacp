@@ -250,6 +250,22 @@ static int extract_ulong_in_range(const char* start, const char* end, const char
     return 0;
 }
 
+static const char* find_obj_end(const char* p) {
+    int in_str = 0;
+    int depth = 0;
+    for (; *p; ++p) {
+        if (in_str) {
+            if (*p == '\\' && p[1]) { ++p; continue; }
+            if (*p == '"') in_str = 0;
+        } else {
+            if (*p == '"') in_str = 1;
+            else if (*p == '{') ++depth;
+            else if (*p == '}') { if (--depth == 0) return p; }
+        }
+    }
+    return NULL;
+}
+
 static int load_manifest(const char* path, Manifest* m) {
     memset(m, 0, sizeof(*m));
     FILE* f = fopen(path, "rb");
@@ -283,7 +299,7 @@ static int load_manifest(const char* path, Manifest* m) {
         if (*p == ',') { ++p; continue; }
         if (*p != '{') break;
         const char* obj_start = p;
-        const char* obj_end = strchr(obj_start, '}');
+        const char* obj_end = find_obj_end(obj_start);
         if (!obj_end) { free(buf); return -5; }
         FileEntry* e = &m->files[m->count];
         memset(e, 0, sizeof(*e));
