@@ -288,7 +288,7 @@ const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097};
 // request waits for the next session, where it changes nothing more). "Reset values" leaves it alone: it is measured, not
 // a setting.
 const unsigned kDrState=61, kDrLine=3110, kDrModel=3120, kDrButton=3130, kDrYes=3136, kDrNo=3138;
-const unsigned kUsbState=69, kUsbModel1=3420, kUsbModel2=3421, kUsbButton=3430, kUsbYes=3436, kUsbNo=3438;
+const unsigned kUsbState=69, kUsbModel1=3720, kUsbModel2=3721, kUsbButton=3730, kUsbYes=3736, kUsbNo=3738;
 const char* const kDrRam="/fs/ram3/nbt-aa-dr";
 const char* const kDrReset="/fs/ram3/nbt-aa-dr-reset";
 const char* const kDrKept="carplay/wheel-scale";           // in the package
