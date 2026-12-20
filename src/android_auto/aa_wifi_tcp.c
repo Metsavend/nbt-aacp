@@ -121,3 +121,39 @@ void aa_tcp_close(int fd)
     if (fd >= 0)
         lwip_close(fd);
 }
+
+void aa_tcp_set_web_timeouts(int fd)
+{
+    int one = 1;
+    struct timeval tv;
+    lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    tv.tv_sec = 30;
+    tv.tv_usec = 0;
+    lwip_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    lwip_setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
+int aa_tcp_read(int fd, void* buf, unsigned len)
+{
+    int r;
+    do {
+        r = lwip_recv(fd, buf, len, 0);
+    } while (r < 0 && errno == EINTR);
+    return r;
+}
+
+int aa_tcp_write(int fd, const void* buf, unsigned len)
+{
+    unsigned off = 0;
+    const unsigned char* p = (const unsigned char*)buf;
+    while (off < len) {
+        int r;
+        do {
+            r = lwip_send(fd, p + off, len - off, 0);
+        } while (r < 0 && errno == EINTR);
+        if (r <= 0)
+            return -1;
+        off += (unsigned)r;
+    }
+    return (int)off;
+}
