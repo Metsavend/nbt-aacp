@@ -168,6 +168,10 @@
       <raAction id="3431"/>
       <!-- "Own navigation arrows instead of BMW's" (Cluster / HUD): flag nav-own-arrows -->
       <raAction id="3601"/>
+      <!-- 6WA + HUD options (F30 / F31 / F34 / F25): flags hud-6wa, hud-6wa-05, guidance-active -->
+      <raAction id="3611"/>
+      <raAction id="3614"/>
+      <raAction id="3617"/>
       <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Time + distance / Time + dist + fuel / Off,
            file hud-top-mode ("eta-dist" / "eta-time" / "time-dist" / "time-dist-fuel" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
@@ -373,6 +377,9 @@
       <raBoolModel id="3435"/>
       <raBoolModel id="3436"/>
       <raBoolModel id="3602"/>
+      <raBoolModel id="3612"/>
+      <raBoolModel id="3615"/>
+      <raBoolModel id="3618"/>
       <textIdModel id="3405" textId="222" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
@@ -620,6 +627,9 @@
           <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
           <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
+          <checkbox id="3610" action="3611" model="3612" text="6WA HUD mirror (F30 / F31 / F10) *"/>
+          <checkbox id="3613" action="3614" model="3615" text="6WA HUD arrow scale (F30 / F34 / F25) *"/>
+          <checkbox id="3616" action="3617" model="3618" text="6WA HUD: send route guidance active *"/>
           <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
           <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
         </components>
