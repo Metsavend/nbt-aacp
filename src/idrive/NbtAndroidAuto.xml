@@ -166,8 +166,6 @@
       <raAction id="3429"/>
       <raAction id="3430"/>
       <raAction id="3431"/>
-      <!-- "Own navigation arrows instead of BMW's" (Cluster / HUD): flag nav-own-arrows -->
-      <raAction id="3601"/>
       <!-- 6WA HUD route guidance active helper flag -->
       <raAction id="3617"/>
       <!-- HUD hardware mode (page 72): mutually exclusive Auto / 6WA F10-F15 / 6WA F30 Mirror / 6WA F30 Scale / 6WB HUD -->
@@ -381,7 +379,6 @@
       <raBoolModel id="3434"/>
       <raBoolModel id="3435"/>
       <raBoolModel id="3436"/>
-      <raBoolModel id="3602"/>
       <raBoolModel id="3618"/>
       <textIdModel id="3622" textId="240" preinst="false"/>
       <textIdModel id="3623" textId="245" preinst="false"/>
@@ -637,20 +634,19 @@
           <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
           <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
-          <button id="3620" action="3621" model="3622" text="HUD hardware mode: Auto *"/>
+          <button id="3620" action="3621" model="3622" text="HUD mode: Auto *"/>
           <checkbox id="3616" action="3617" model="3618" text="6WA HUD: send route guidance active *"/>
-          <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
         </components>
       </hmiState>
       <!-- HUD hardware mode selection (page 72): mutually exclusive radiobuttons -->
       <hmiState id="72" parentId="65" textModel="3623" text="HUD hardware mode">
         <components>
-          <label id="3639" model="3624" text="HUD hardware mode (* after reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="3640" action="3625" model="3630" text="Auto (cluster only)"/>
-          <radiobutton id="3641" action="3626" model="3631" text="6WA Colour HUD (F10 / F11 / F15)"/>
-          <radiobutton id="3642" action="3627" model="3632" text="6WA HUD Mirror (F30 / F31 / F10)"/>
-          <radiobutton id="3643" action="3628" model="3633" text="6WA HUD Scale (F30 / F34 / F25)"/>
-          <radiobutton id="3644" action="3629" model="3634" text="6WB Digital + HUD"/>
+          <label id="3639" model="3624" text="HUD hardware mode (* applies after reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="3640" action="3625" model="3630" text="Auto (cluster only, no HUD override)"/>
+          <radiobutton id="3641" action="3626" model="3631" text="6WA Colour HUD (F10/F11/F15 colour)"/>
+          <radiobutton id="3642" action="3627" model="3632" text="6WA HUD Mirror (F30/F31/F10 mirror)"/>
+          <radiobutton id="3643" action="3628" model="3633" text="6WA HUD Scale (F30/F34/F25 anti-clip)"/>
+          <radiobutton id="3644" action="3629" model="3634" text="6WB Digital + HUD (digital cluster)"/>
         </components>
       </hmiState>
       <!-- where the phone map's speed limit sign shows (2026-12-15): radiobuttons as the other selection pages -->
@@ -678,12 +674,12 @@
       <!-- HUD arrow style (Classic / Modern 3D / Street 3D / Sport Hollow / Minimal Bold): radiobuttons, live -->
       <hmiState id="64" parentId="65" textModel="3421" text="HUD arrow style">
         <components>
-          <label id="3423" model="3422" text="HUD arrow style"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="3424" action="3427" model="3432" text="Classic (BMW)"/>
-          <radiobutton id="3425" action="3428" model="3433" text="Modern 3D"/>
-          <radiobutton id="3426" action="3429" model="3434" text="Street 3D"/>
-          <radiobutton id="3437" action="3430" model="3435" text="Sport Hollow"/>
-          <radiobutton id="3438" action="3431" model="3436" text="Minimal Bold"/>
+          <label id="3423" model="3422" text="HUD arrow style (live)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="3424" action="3427" model="3432" text="Classic (BMW OEM arrows)"/>
+          <radiobutton id="3425" action="3428" model="3433" text="Modern 3D (filled perspective)"/>
+          <radiobutton id="3426" action="3429" model="3434" text="Street 3D (road + perspective)"/>
+          <radiobutton id="3437" action="3430" model="3435" text="Sport Hollow (outlined 3D)"/>
+          <radiobutton id="3438" action="3431" model="3436" text="Minimal Bold (thick flat)"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->

@@ -164,11 +164,11 @@ GERMAN = {
     237: 'Lautstaerkeanzeige: Aus',
     238: 'Lautstaerkeanzeige',
     239: 'Lautstaerkeaenderungen in CarPlay / Android Auto anzeigen',
-    240: 'HUD-Hardware-Modus: Auto *',
-    241: 'HUD-Hardware-Modus: 6WA Farb-HUD (F10/F11/F15) *',
-    242: 'HUD-Hardware-Modus: 6WA HUD Mirror (F30/F31/F10) *',
-    243: 'HUD-Hardware-Modus: 6WA HUD Scale (F30/F34/F25) *',
-    244: 'HUD-Hardware-Modus: 6WB Digital + HUD *',
+    240: 'HUD-Modus: Auto *',
+    241: 'HUD-Modus: 6WA Farb-HUD (F10/F11/F15) *',
+    242: 'HUD-Modus: 6WA HUD Mirror (F30/F31/F10) *',
+    243: 'HUD-Modus: 6WA HUD Scale (F30/F34/F25) *',
+    244: 'HUD-Modus: 6WB Digital + HUD *',
     245: 'HUD-Hardware-Modus',
 }
 ENGLISH = {
@@ -322,11 +322,11 @@ ENGLISH = {
     238: 'Volume display',
     239: 'Show volume changes in CarPlay / Android Auto',
     # HUD hardware mode (Cluster / HUD, page 72)
-    240: 'HUD hardware mode: Auto *',
-    241: 'HUD hardware mode: 6WA Colour HUD (F10/F11/F15) *',
-    242: 'HUD hardware mode: 6WA HUD Mirror (F30/F31/F10) *',
-    243: 'HUD hardware mode: 6WA HUD Scale (F30/F34/F25) *',
-    244: 'HUD hardware mode: 6WB Digital + HUD *',
+    240: 'HUD mode: Auto *',
+    241: 'HUD mode: 6WA Colour HUD (F10/F11/F15) *',
+    242: 'HUD mode: 6WA HUD Mirror (F30/F31/F10) *',
+    243: 'HUD mode: 6WA HUD Scale (F30/F34/F25) *',
+    244: 'HUD mode: 6WB Digital + HUD *',
     245: 'HUD hardware mode',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,

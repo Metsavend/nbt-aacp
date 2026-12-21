@@ -125,7 +125,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
                     {3001,3002,kFlagCarGps,true},
                     {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
-                    {3301,3302,kFlagWebServer,true},{3601,3602,kFlagOwnArrows,true},
+                    {3301,3302,kFlagWebServer,true},
                     {3617,3618,kFlagGuidanceActive,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
@@ -136,7 +136,7 @@ struct Greyed { unsigned checkbox; Flag flag; bool set; };
 const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2003,kFlagNavOff,true},
                         {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},
                         {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true},
-                        {3400,kFlagNavOff,true},{3403,kFlagNavOff,true},{3600,kFlagNavOff,true},
+                        {3400,kFlagNavOff,true},{3403,kFlagNavOff,true},
                         {3620,kFlagNavOff,true},{3616,kFlagNavOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
