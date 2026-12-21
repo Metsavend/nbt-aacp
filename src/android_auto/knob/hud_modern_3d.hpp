@@ -104,18 +104,41 @@ inline int readHudLayout() {
     return 1; // "modern", "1", or empty legacy checkbox file
 }
 
-// HUD top-line mode from hud-top-mode: 0=street, 1=eta-dist, 2=eta-time, 3=off, 4=time-dist
+// HUD top-line mode from hud-top-mode: 0=street, 1=eta-dist, 2=eta-time, 3=off, 4=time-dist, 5=time-dist-fuel
 inline int readTopMode() {
     FILE* f = fopen(kHudTopModeFile, "r");
     if (!f) return 0;
     char buf[32] = {0};
     if (!fgets(buf, sizeof(buf), f)) buf[0] = 0;
     fclose(f);
+    if (!strncmp(buf, "time-dist-fuel", 14)) return 5;
     if (!strncmp(buf, "time-dist", 9)) return 4;
     if (!strncmp(buf, "eta-dist", 8)) return 1;
     if (!strncmp(buf, "eta-time", 8) || !strncmp(buf, "eta", 3)) return 2;
     if (!strncmp(buf, "off", 3)) return 3;
     return 0;
+}
+
+// Read BMW live fuel range (km) from /fs/ram3/nbt-aa-trip ("sensors.fuel {"fuel":{"range":833,...}}").
+// Returns -1.0 if not available yet.
+inline double readCarFuelRangeKm() {
+    FILE* f = fopen("/fs/ram3/nbt-aa-trip", "r");
+    if (!f) return -1.0;
+    char line[256];
+    double rangeKm = -1.0;
+    while (fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "sensors.fuel ", 13)) {
+            const char* p = strstr(line, "\"range\":");
+            if (p) {
+                char* e = 0;
+                double v = strtod(p + 8, &e);
+                if (e != p + 8 && v >= 0.0 && v < 3000.0) rangeKm = v;
+            }
+            break;
+        }
+    }
+    fclose(f);
+    return rangeKm;
 }
 
 inline std::string formatEtaMin(long long sec) {
@@ -128,6 +151,16 @@ inline std::string formatEtaMin(long long sec) {
     return b;
 }
 
+inline std::string formatEtaCompact(long long sec) {
+    if (sec < 0) return "";
+    if (sec < 60) return "<1m";
+    const long long mins = (sec + 30) / 60;
+    char b[24];
+    if (mins >= 60) snprintf(b, sizeof(b), "%lldh%02lld", mins / 60, mins % 60);
+    else snprintf(b, sizeof(b), "%lldm", mins);
+    return b;
+}
+
 inline std::string formatTopLine(int mode, const std::string& etaText, long long etaSec,
                                  const std::string& destDist, const std::string& destUnit) {
     if (mode == 3) return "";
@@ -136,6 +169,35 @@ inline std::string formatTopLine(int mode, const std::string& etaText, long long
         if (!etaText.empty() && !minStr.empty()) return etaText + "  " + minStr;
         if (!etaText.empty()) return etaText;
         return minStr;
+    }
+    if (mode == 5) { // Time + distance + fuel range margin (e.g. "18m 8.6km +140km" or "2h10 290km -50km")
+        std::string dd = destDist;
+        for (size_t i = 0; i < dd.size(); ++i) if (dd[i] == ',') dd[i] = '.';
+        const std::string tStr = formatEtaCompact(etaSec);
+        const std::string dStr = (!dd.empty() && !destUnit.empty()) ? (dd + destUnit) : dd;
+        std::string fuelStr;
+        const double rangeKm = readCarFuelRangeKm();
+        if (rangeKm >= 0.0 && !dd.empty()) {
+            const double val = atof(dd.c_str());
+            const bool imperial = (destUnit == "mi" || destUnit == "ft" || destUnit == "yd");
+            double tripInUnit = 0.0;
+            if (destUnit == "km") tripInUnit = val;
+            else if (destUnit == "m") tripInUnit = val / 1000.0;
+            else if (destUnit == "mi") tripInUnit = val;
+            else if (destUnit == "ft") tripInUnit = val / 5280.0;
+            else if (destUnit == "yd") tripInUnit = val / 1760.0;
+            else tripInUnit = val;
+            const double rangeInUnit = imperial ? (rangeKm * 0.621371) : rangeKm;
+            const long long margin = (long long)floor(rangeInUnit - tripInUnit + 0.5);
+            char fb[24];
+            snprintf(fb, sizeof(fb), "%s%lld%s", margin >= 0 ? "+" : "", margin, imperial ? "mi" : "km");
+            fuelStr = fb;
+        }
+        std::string out;
+        if (!tStr.empty()) out += tStr;
+        if (!dStr.empty()) { if (!out.empty()) out += " "; out += dStr; }
+        if (!fuelStr.empty()) { if (!out.empty()) out += " "; out += fuelStr; }
+        return out;
     }
     if (mode == 4) { // Time + distance (remaining duration + remaining distance)
         std::string dd = destDist;

@@ -168,14 +168,15 @@
       <raAction id="3431"/>
       <!-- "Own navigation arrows instead of BMW's" (Cluster / HUD): flag nav-own-arrows -->
       <raAction id="3601"/>
-      <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Time + distance / Off,
-           file hud-top-mode ("eta-dist" / "eta-time" / "time-dist" / "off", none = Street name); read live by nbt_cluster -->
+      <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Time + distance / Time + dist + fuel / Off,
+           file hud-top-mode ("eta-dist" / "eta-time" / "time-dist" / "time-dist-fuel" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
-      <raAction id="3450"/>
-      <raAction id="3451"/>
-      <raAction id="3452"/>
-      <raAction id="3453"/>
-      <raAction id="3454"/>
+      <raAction id="3470"/>
+      <raAction id="3471"/>
+      <raAction id="3472"/>
+      <raAction id="3473"/>
+      <raAction id="3474"/>
+      <raAction id="3475"/>
       <!-- "Enable web server" (Advanced, user 2026-12-16): off by default, flag web-server when ticked; the plugin runs the
            slot's web-server.sh, which starts nbt_remote (iDrive in the browser) or ends it; live, and boot.sh -->
       <raAction id="3301"/>
@@ -375,11 +376,12 @@
       <textIdModel id="3405" textId="222" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
-      <raBoolModel id="3455"/>
-      <raBoolModel id="3456"/>
-      <raBoolModel id="3457"/>
-      <raBoolModel id="3458"/>
-      <raBoolModel id="3459"/>
+      <raBoolModel id="3480"/>
+      <raBoolModel id="3481"/>
+      <raBoolModel id="3482"/>
+      <raBoolModel id="3483"/>
+      <raBoolModel id="3484"/>
+      <raBoolModel id="3485"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="3508"/>
@@ -632,15 +634,16 @@
           <radiobutton id="2021" action="2025" model="2029" text="HUD only"/>
         </components>
       </hmiState>
-      <!-- HUD top line (Street name / ETA + distance / ETA + time / Time + distance / Off): radiobuttons, live -->
+      <!-- HUD top line (Street name / ETA + distance / ETA + time / Time + distance / Time + dist + fuel / Off): radiobuttons, live -->
       <hmiState id="63" parentId="65" textModel="3406" text="HUD top line">
         <components>
           <label id="3407" model="3408" text="HUD top line"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="3409" action="3450" model="3455" text="Street name"/>
-          <radiobutton id="3410" action="3451" model="3456" text="ETA + distance"/>
-          <radiobutton id="3411" action="3452" model="3457" text="ETA + time"/>
-          <radiobutton id="3460" action="3453" model="3458" text="Time + distance"/>
-          <radiobutton id="3412" action="3454" model="3459" text="Off"/>
+          <radiobutton id="3409" action="3470" model="3480" text="Street name"/>
+          <radiobutton id="3410" action="3471" model="3481" text="ETA + distance"/>
+          <radiobutton id="3411" action="3472" model="3482" text="ETA + time"/>
+          <radiobutton id="3460" action="3473" model="3483" text="Time + distance"/>
+          <radiobutton id="3461" action="3474" model="3484" text="Time + dist + fuel"/>
+          <radiobutton id="3412" action="3475" model="3485" text="Off"/>
         </components>
       </hmiState>
       <!-- HUD arrow style (Classic / Modern 3D / Street 3D / Sport Hollow / Minimal Bold): radiobuttons, live -->
