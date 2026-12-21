@@ -120,13 +120,12 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
-                    {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
+                    {2004,2005,kFlagHudLanes,true},
                     {2007,2008,kFlagStreetName,true},
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
-                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true},
+                    {3001,3002,kFlagCarGps,true},
                     {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
                     {3301,3302,kFlagWebServer,true},{3601,3602,kFlagOwnArrows,true},
-                    {3611,3612,kFlagHud6wa,true},{3614,3615,kFlagHud6wa05,true},
                     {3617,3618,kFlagGuidanceActive,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
@@ -134,11 +133,11 @@ const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15), the two
 // wireless options while wireless is off
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
-                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true},
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2003,kFlagNavOff,true},
+                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},
                         {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true},
                         {3400,kFlagNavOff,true},{3403,kFlagNavOff,true},{3600,kFlagNavOff,true},
-                        {3610,kFlagNavOff,true},{3613,kFlagNavOff,true},{3616,kFlagNavOff,true}};
+                        {3620,kFlagNavOff,true},{3616,kFlagNavOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
@@ -157,6 +156,7 @@ const char* const kSpeedValues[]={"off","both","cluster","hud"};                
 const char* const kHudTopValues[]={"street","eta-dist","eta-time","time-dist","time-dist-fuel","off"}; // nbt_cluster: HUD top line
 const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD layout
 const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
+const char* const kHudHwValues[]={"auto","f15","6wa","6wa05","6wb"};                  // nbt_cluster: mutually exclusive HUD hw mode
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
@@ -165,10 +165,12 @@ const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,91
                          {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
                          {"hud-top-mode","HUD top line",6,0,3470,3480,3405,222,kHudTopValues},
                          {"hud-modern-3d","HUD layout",5,0,3427,3432,3402,212,kHudLayoutValues},
-                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,235,kVolumeValues}};
+                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,235,kVolumeValues},
+                         {"hud-hw-mode","HUD hardware mode",5,0,3625,3630,3622,240,kHudHwValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+6+5+3;
+const int kChoiceSlots=3+3+3+2+2+4+6+5+3+5;
 const int kVolumeChoice=8;   // its index in kChoices
+const int kHudHwChoice=9;    // its index in kChoices
 const int kSpeedChoice=5;   // its index in kChoices
 const int kHudLayoutChoice=7;   // its index in kChoices
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
@@ -222,6 +224,7 @@ static inline Choice dpiChoice() {
 static inline int choiceGet(const Choice& c) {
     char path[128];pkgPath(c.file,path,sizeof(path));
     if(&c==&kChoices[kVolumeChoice])return flagSet(kFlagNoVolume)?2:access(path,F_OK)==0?1:0;
+    if(&c==&kChoices[kHudHwChoice])return flagSet(kFlagF15Hud)?1:flagSet(kFlagHud6wa)?2:flagSet(kFlagHud6wa05)?3:flagSet(kFlagHud6wb)?4:0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
     read(fd,b,sizeof(b)-1);close(fd);
@@ -233,6 +236,13 @@ static inline void choiceSet(const Choice& c,int i) {
     if(&c==&kChoices[kVolumeChoice]){   // Off: decoder.novolume alone; Compact: decoder.volpill alone; BMW: neither
         flagWrite(kFlagNoVolume,i==2);
         if(i!=1){unlink(path);return;}
+    }
+    if(&c==&kChoices[kHudHwChoice]){    // mutually exclusive HUD hardware modes
+        flagWrite(kFlagF15Hud,i==1);
+        flagWrite(kFlagHud6wa,i==2);
+        flagWrite(kFlagHud6wa05,i==3);
+        flagWrite(kFlagHud6wb,i==4);
+        return;
     }
     if(i==c.def){unlink(path);return;}
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
