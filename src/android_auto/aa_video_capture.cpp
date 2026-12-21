@@ -75,6 +75,7 @@ enum NavMessage {
 struct NavInfo {
     int status;         // 1 active, 2 inactive, 3 rerouting (0 = nothing received yet)
     int type;           // maneuver type of the next step
+    int exit_num;       // roundabout exit number (1..9, 0 = unknown)
     int unit;           // display unit of dist_text (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
     int type2;          // maneuver type of the step after (-1 = none)
     int dest_unit;      // display unit of dest_dist (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd)
@@ -290,6 +291,7 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
             return;
         if (pb_sub(st, sn, 1, &d, &n)) { // maneuver
             g_nav.type = 0;
+            g_nav.exit_num = 0;
             g_nav.has_angle = false;
             g_nav.exit_no = 0;
             if (pb_int(d, n, 1, &x))

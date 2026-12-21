@@ -1162,6 +1162,7 @@ bool readNav(Nav& n) {
         else if (!strncmp(line, "type=", 5)) n.type = atoi(line + 5);
         else if (!strncmp(line, "angle=", 6)) n.angle = atoll(line + 6);
         else if (!strncmp(line, "has_angle=", 10)) n.hasAngle = atoi(line + 10) != 0;
+        else if (!strncmp(line, "exit_num=", 9)) n.exitNo = atoi(line + 9);
         else if (!strncmp(line, "dist_m=", 7)) n.dist = atoll(line + 7);
         else if (!strncmp(line, "dist_text=", 10)) n.distText = line + 10;
         else if (!strncmp(line, "unit=", 5)) n.unit = atoi(line + 5);
@@ -2201,7 +2202,7 @@ int main(int argc, char** argv) {
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
-    int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
+    int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0, drawnHudLayout = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
     bool drawnAlert = false, hudAlert = false, drawnModern3d = false, drawnBigLanes3d = false;
     unsigned drawnTune = 0;
     std::string shownStreet = "\x01", shownHudStreet, shown6waStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
@@ -2430,7 +2431,8 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < d.number.size(); ++i) if (d.number[i] == ',') d.number[i] = '.';
             }
             if (g_6wa) {
-                const bool modern3d = access(hud3d::kModern3dFlag, F_OK) == 0;
+                const int hudLayout = hud3d::readHudLayout(); // 0=Regular, 1=Modern 3D, 2=Street 3D
+                const bool modern3d = hudLayout > 0;
                 // BMW's lane row goes in its own pair where that is known (layout.lane), as BMW's navigation draws it
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 || modern3d || g_wide6wa || (layout.lane && g_gv[0].ok && !g_hud05) ? n.lanes : std::string();
                 const bool bigLanes3d = modern3d && !laneText.empty() && n.dist >= 0 && n.dist <= 300;
@@ -2442,7 +2444,7 @@ int main(int argc, char** argv) {
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || laneText != drawnLanes ||
                                      n.exitNo != drawnExitNo ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind ||
-                                     modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d || g_tune.version != drawnTune;
+                                     hudLayout != drawnHudLayout || modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d || g_tune.version != drawnTune;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {   // a distance or unit that is hidden (there is none) stays so, and is shown with its next text
                     lastRefresh = t;
@@ -2478,10 +2480,10 @@ int main(int argc, char** argv) {
                         paletteSquares(nextBuf);
                         if (changed) printf("[cluster] colour test: 0x00..0x1F, 8 a row from the top left\n");
                     } else if (modern3d && big >= 0) {
-                        if (layout.dec && !drawnModern3d) { visible(layout.dec, false); visible(layout.dec + 1, false); }
-                        if (layout.lane && !drawnModern3d) { visible(layout.lane, false); visible(layout.lane + 1, false); }
-                        hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, lanes,
-                                           here ? limit : 0, here && alert, bigLanes3d);
+                        if (layout.dec && drawnHudLayout == 0) { visible(layout.dec, false); visible(layout.dec + 1, false); }
+                        if (layout.lane && drawnHudLayout == 0) { visible(layout.lane, false); visible(layout.lane + 1, false); }
+                        hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, n.exitNo, lanes,
+                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout);
                         g_inst = kDraw;
                     } else if (!ownShape && g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
                         gv::Items v, a, numberOn;   // numberOn: the far view's small symbol, or the near view's items
@@ -2604,7 +2606,7 @@ int main(int argc, char** argv) {
                     drawnTune = g_tune.version;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
                     drawnExitNo = n.exitNo;
-                    drawnWhere = where; drawnKind = kind; drawnModern3d = modern3d; drawnBigLanes3d = bigLanes3d;
+                    drawnWhere = where; drawnKind = kind; drawnHudLayout = hudLayout; drawnModern3d = modern3d; drawnBigLanes3d = bigLanes3d;
                 }
                 std::string dist = d.number;
                 if (dist.size() > 4) dist = dist.substr(0, 4);
@@ -2622,7 +2624,7 @@ int main(int argc, char** argv) {
                 std::string topText;
                 if (topMode == 3) {
                     topText.clear();
-                } else if (topMode == 1 || topMode == 2) {
+                } else if (topMode == 1 || topMode == 2 || topMode == 4) {
                     topText = hud3d::formatTopLine(topMode, n.etaText, n.etaSec, n.destDist, unitText(n.destUnit));
                     if (topText.empty()) topText = streetOf(n.road);
                 } else {

@@ -1212,7 +1212,32 @@ public:
     static bool settingsFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,2,"settings focus"); }
     static bool advancedFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4,"advanced focus"); }
     static bool resetFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,8,"reset page focus"); }
-    static bool featuresFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,128,"features focus"); }
+    void wifiInfoModels() {
+        char vin[16], psk[64], line[112];
+        vin[0]=0; psk[0]=0;
+        {
+            FILE* f=std::fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.vin7","r");
+            if(f){ if(std::fgets(vin,sizeof(vin),f)){ size_t n=std::strlen(vin); while(n&&(vin[n-1]=='\n'||vin[n-1]=='\r'||vin[n-1]==' '))vin[--n]=0; } std::fclose(f); }
+        }
+        {
+            FILE* f=std::fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.psk","r");
+            if(f){ if(std::fgets(psk,sizeof(psk),f)){ size_t n=std::strlen(psk); while(n&&(psk[n-1]=='\n'||psk[n-1]=='\r'||psk[n-1]==' '))psk[--n]=0; } std::fclose(f); }
+        }
+        if(psk[0]){
+            const char* tail=(std::strlen(vin)>=5)?(vin+std::strlen(vin)-5):vin;
+            if(tail[0]) snprintf(line,sizeof(line),"Wi-Fi: BMW %s / %s",tail,psk);
+            else        snprintf(line,sizeof(line),"Wi-Fi password: %s",psk);
+        } else {
+            snprintf(line,sizeof(line),"Wi-Fi password: (starts with Wi-Fi)");
+        }
+        app->updateModel(3150,line);
+    }
+    static bool featuresFocus(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        menuFocusBit(e,p,128,"features focus");
+        if((e->menuMask&128)&&!e->stopping&&e->app)e->wifiInfoModels();
+        return true;
+    }
     static bool compatFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,256,"compatibility focus"); }
     // About: its texts at each focus (the slots only change with an install or a reboot)
     static bool aboutFocus(void* self,const bmw::Parcel& p) {
@@ -3649,6 +3674,10 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     bmw::ActionDelegate onFeatures={&entry,&Entry::featuresFocus};
     bmw::ActionDelegate onCompat={&entry,&Entry::compatFocus};
     app->addHandler(kFeaturesState,kFocus,onFeatures);
+    app->addHandler(65,kFocus,onFeatures);
+    app->addHandler(66,kFocus,onFeatures);
+    app->addHandler(67,kFocus,onFeatures);
+    app->addHandler(68,kFocus,onFeatures);
     app->addHandler(kCompatState,kFocus,onCompat);
     app->addHandler(kResetState,kFocus,onReset);
     for(int i=0;i<kBoxCount;++i){

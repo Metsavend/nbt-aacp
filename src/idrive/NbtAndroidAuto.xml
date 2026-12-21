@@ -39,7 +39,7 @@
       <hmiAction id="1012" target="51"/>
       <!-- "Volume display" (2026-12-19, a checkbox, action 724, until then): page 64, BMW / Compact / Off; decoder.volpill
            (PR 148's top pill) or decoder.novolume, none = BMW's popup, used by nbt_decoder -->
-      <hmiAction id="3500" target="64"/>
+      <hmiAction id="3500" target="71"/>
       <raAction id="3505"/>
       <raAction id="3506"/>
       <raAction id="3507"/>
@@ -153,20 +153,29 @@
       <raAction id="3201"/>
       <raAction id="3204"/>
       <raAction id="3207"/>
-      <!-- "Use Modern 3D HUD layout" (Features): off by default (Regular BMW layout), flag hud-modern-3d when ticked;
-           read live by nbt_cluster -->
-      <raAction id="3401"/>
-      <!-- "Own navigation arrows instead of BMW's" (Features, owner 2026-12-21): off by default (BMW's own shapes where the
-           head unit's navigation has them), flag nav-own-arrows when ticked: nbt_cluster draws its own arrows instead,
-           as without BMW's files; after a reboot -->
+      <!-- Features submenus: Cluster/HUD (65), Wireless/Wi-Fi (66), Display & Overlay (67), Audio & Controls (68) -->
+      <hmiAction id="3440" target="65"/>
+      <hmiAction id="3442" target="66"/>
+      <hmiAction id="3445" target="67"/>
+      <hmiAction id="3448" target="68"/>
+      <!-- "HUD arrow style" (Cluster / HUD -> page 64): Classic / Modern 3D / Street 3D / Sport Hollow / Minimal Bold,
+           file hud-modern-3d ("modern" / "street" / "hollow" / "bold", none = Classic); read live by nbt_cluster -->
+      <hmiAction id="3401" target="64"/>
+      <raAction id="3427"/>
+      <raAction id="3428"/>
+      <raAction id="3429"/>
+      <raAction id="3430"/>
+      <raAction id="3431"/>
+      <!-- "Own navigation arrows instead of BMW's" (Cluster / HUD): flag nav-own-arrows -->
       <raAction id="3601"/>
-      <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Off,
-           file hud-top-mode ("eta-dist" / "eta-time" / "off", none = Street name); read live by nbt_cluster -->
+      <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Time + distance / Off,
+           file hud-top-mode ("eta-dist" / "eta-time" / "time-dist" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
-      <raAction id="3413"/>
-      <raAction id="3414"/>
-      <raAction id="3415"/>
-      <raAction id="3416"/>
+      <raAction id="3450"/>
+      <raAction id="3451"/>
+      <raAction id="3452"/>
+      <raAction id="3453"/>
+      <raAction id="3454"/>
       <!-- "Enable web server" (Advanced, user 2026-12-16): off by default, flag web-server when ticked; the plugin runs the
            slot's web-server.sh, which starts nbt_remote (iDrive in the browser) or ends it; live, and boot.sh -->
       <raAction id="3301"/>
@@ -270,9 +279,9 @@
       <textIdModel id="1122" textId="195" preinst="false"/>
       <textIdModel id="1015" textId="143" preinst="false"/>
       <!-- the volume display's row by the choice (212 .. 214, plugin), its page's title and grey question -->
-      <textIdModel id="3502" textId="212" preinst="false"/>
-      <textIdModel id="3503" textId="215" preinst="false"/>
-      <textIdModel id="3504" textId="216" preinst="false"/>
+      <textIdModel id="3502" textId="235" preinst="false"/>
+      <textIdModel id="3503" textId="238" preinst="false"/>
+      <textIdModel id="3504" textId="239" preinst="false"/>
       <!-- the speed limit's row by the choice (198 .. 201, plugin), its page's title and grey question -->
       <textIdModel id="2011" textId="198" preinst="false"/>
       <textIdModel id="2015" textId="202" preinst="false"/>
@@ -323,6 +332,7 @@
       <raDataModel id="3123"/>
       <raDataModel id="3124"/>
       <raDataModel id="3125"/>
+      <raDataModel id="3150"/>
       <textIdModel id="3132" textId="205" preinst="false"/>
       <textIdModel id="3134" textId="206" preinst="false"/>
       <raBoolModel id="789"/>
@@ -339,15 +349,27 @@
       <raBoolModel id="3205"/>
       <raBoolModel id="3208"/>
       <raBoolModel id="3302"/>
-      <raBoolModel id="3402"/>
+      <textIdModel id="3441" textId="218" preinst="false"/>
+      <textIdModel id="3443" textId="219" preinst="false"/>
+      <textIdModel id="3446" textId="220" preinst="false"/>
+      <textIdModel id="3449" textId="221" preinst="false"/>
+      <textIdModel id="3402" textId="212" preinst="false"/>
+      <textIdModel id="3421" textId="217" preinst="false"/>
+      <textIdModel id="3422" textId="217" preinst="false"/>
+      <raBoolModel id="3432"/>
+      <raBoolModel id="3433"/>
+      <raBoolModel id="3434"/>
+      <raBoolModel id="3435"/>
+      <raBoolModel id="3436"/>
       <raBoolModel id="3602"/>
-      <textIdModel id="3405" textId="207" preinst="false"/>
+      <textIdModel id="3405" textId="222" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
-      <raBoolModel id="3417"/>
-      <raBoolModel id="3418"/>
-      <raBoolModel id="3419"/>
-      <raBoolModel id="3420"/>
+      <raBoolModel id="3455"/>
+      <raBoolModel id="3456"/>
+      <raBoolModel id="3457"/>
+      <raBoolModel id="3458"/>
+      <raBoolModel id="3459"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="3508"/>
@@ -463,64 +485,16 @@
           <button id="86" action="80" model="82" text="Reboot"/>
         </components>
       </hmiState>
-      <!-- Features (2026-12-14, owner: features in one place, compatibility fixes in another, advanced in a third) -->
+      <!-- Features (cleanly grouped into BMW-style submenus so Features fits on one screen) -->
       <hmiState id="58" parentId="40" textModel="2800" text="Features">
         <components>
-          <!-- grey, as page 44's question: the label disabled (RHMI property 1 = enabled) and not selectable (2) -->
           <label id="900" model="901" text="Options marked * apply after Advanced &gt; Reboot"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <!-- the selection rows: their text by the choice (plugin), each opens its page -->
           <button id="910" action="911" model="912" text="Open when connected: At startup"/>
-          <!-- the controller's MEDIA / TEL / NAV open the phone's own app (page 50; TEL and NAV were rows here until
-               2026-12-06); its text says which (plugin: texts 113..120) -->
-          <button id="991" action="992" model="993" text="Forward to CarPlay / Android Auto: None"/>
-          <button id="974" action="975" model="976" text="Color scheme: Automatic"/>
-          <!-- nbt_decoder's trip box on the right (the default) or the left, clear of the phone's navigation bar -->
-          <button id="1011" action="1012" model="1013" text="Trip / Vehicle overlay position: Right"/>
-          <!-- a gauge (user 2026-12-08): -24 .. +24 dB in 3 dB steps, live preview via changeAction 1111, text by value -->
-          <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
-          <checkbox id="1130" action="1131" model="1132" text="Show navigation arrows in cluster / Head-Up Display"/>
-          <!-- greyed out while the arrows are off (plugin) -->
-          <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
-          <!-- the 6WB's HUD (82/02); greyed out while the arrows are off (plugin) -->
-          <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
-          <!-- the plug-in's own arrows, not BMW's shapes; greyed out while the arrows are off (plugin) -->
-          <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
-          <!-- a 6WA whose BMW navigation uses 0x04/0x05, 0x0C, 0x10, 0x0D; greyed out while the arrows are off -->
-          <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
-          <!-- Modern 3D perspective HUD layout (off = Regular BMW layout); live; greyed out while the arrows are off -->
-          <checkbox id="3400" action="3401" model="3402" text="Use Modern 3D HUD layout"/>
-          <!-- a 6WA's lane row; greyed out while the arrows are off (plugin) -->
-          <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
-          <!-- the street line's text; greyed out while the arrows are off (plugin) -->
-          <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
-          <!-- HUD top line (page 63): Street name / ETA + distance / ETA + time / Off; live; greyed out while arrows off -->
-          <button id="3403" action="3404" model="3405" text="HUD top line: Street name"/>
-          <!-- where the speed limit sign shows (page 60), its text by the choice; greyed out while the arrows are off
-               (plugin) -->
-          <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
-          <!-- the car's position to Android Auto's maps instead of the phone's GPS -->
+          <button id="3439" action="3440" model="3441" text="Cluster / Head-Up Display"/>
+          <button id="3444" action="3442" model="3443" text="Wireless / Wi-Fi"/>
+          <button id="3447" action="3445" model="3446" text="Display &amp; Overlay"/>
+          <button id="3450" action="3448" model="3449" text="Audio &amp; Controls"/>
           <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS in CarPlay / Android Auto *"/>
-          <!-- local wireless (a USB Wi-Fi stick or the head unit's own module); the other two greyed out while it is off
-               (plugin) -->
-          <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto"/>
-          <checkbox id="3203" action="3204" model="3205" text="Wireless: use the head unit's own Wi-Fi"/>
-          <checkbox id="3206" action="3207" model="3208" text="Wireless: Android Auto instead of CarPlay"/>
-          <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
-          <checkbox id="905" action="906" model="907" text="Hold voice button for Siri / Android assistant"/>
-          <button id="3501" action="3500" model="3502" text="Volume display: BMW"/>
-          <checkbox id="1117" action="1115" model="1116" text="Always mute audio when announcing navigation"/>
-          <!-- Maintain Bluetooth unticked only (greyed out while it is ticked, plugin): the steering wheel's PHONE key
-               shows the iPhone's favourites first in the cluster -->
-          <checkbox id="845" action="739" model="782" text="Steering wheel button shows Favourites first"/>
-          <!-- the car's icon in CarPlay / Android Auto: favourite button 8 instead of MENU -->
-          <checkbox id="847" action="741" model="784" text="BMW app in CarPlay / Android Auto opens button 8"/>
-          <!-- when a session ends, the audio source it started on comes back (nbt_knob) -->
-          <checkbox id="836" action="733" model="786" text="Restore audio source when disconnected"/>
-          <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
-          <!-- CarPlay's rounded corners (Android Auto has no such request: its text names both all the same, user
-               2026-12-06); unticked square ones, from the next connection on -->
-          <checkbox id="838" action="736" model="788" text="Prefer rounded corners in CarPlay / Android Auto"/>
-          <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
         </components>
       </hmiState>
       <!-- Compatibility: settings for cars and phones that need them -->
@@ -561,7 +535,7 @@
           <radiobutton id="967" action="970" model="973" text="Right"/>
         </components>
       </hmiState>
-      <hmiState id="49" parentId="58" textModel="977" text="Color scheme">
+      <hmiState id="49" parentId="67" textModel="977" text="Color scheme">
         <components>
           <!-- the question of Advanced's row again, grey (user 2026-12-06) -->
           <label id="1007" model="1008" text="Color scheme"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
@@ -571,7 +545,7 @@
         </components>
       </hmiState>
       <!-- the trip box's side (2026-12-06): radiobuttons as the other selection pages -->
-      <hmiState id="51" parentId="58" textModel="1022" text="Overlay position">
+      <hmiState id="51" parentId="67" textModel="1022" text="Overlay position">
         <components>
           <!-- the question of Advanced's row again, grey (user 2026-12-06) -->
           <label id="1014" model="1015" text="Trip / Vehicle overlay position"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
@@ -579,8 +553,41 @@
           <radiobutton id="1017" action="1019" model="1021" text="Left"/>
         </components>
       </hmiState>
-      <!-- the volume display (2026-12-19): radiobuttons as the other selection pages -->
-      <hmiState id="64" parentId="58" textModel="3503" text="Volume display">
+      <!-- Wireless / Wi-Fi submenu (page 66) -->
+      <hmiState id="66" parentId="58" textModel="3443" text="Wireless / Wi-Fi">
+        <components>
+          <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto"/>
+          <checkbox id="3203" action="3204" model="3205" text="Wireless: use the head unit's own Wi-Fi"/>
+          <checkbox id="3206" action="3207" model="3208" text="Wireless: Android Auto instead of CarPlay"/>
+          <label id="3151" model="3150" text="Wi-Fi: -"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+        </components>
+      </hmiState>
+      <!-- Display & Overlay submenu (page 67) -->
+      <hmiState id="67" parentId="58" textModel="3446" text="Display &amp; Overlay">
+        <components>
+          <button id="974" action="975" model="976" text="Color scheme: Automatic"/>
+          <button id="1011" action="1012" model="1013" text="Trip / Vehicle overlay position: Right"/>
+          <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
+          <checkbox id="838" action="736" model="788" text="Prefer rounded corners in CarPlay / Android Auto"/>
+          <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
+        </components>
+      </hmiState>
+      <!-- Audio & Controls submenu (page 68) -->
+      <hmiState id="68" parentId="58" textModel="3449" text="Audio &amp; Controls">
+        <components>
+          <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
+          <button id="991" action="992" model="993" text="Forward to CarPlay / Android Auto: None"/>
+          <button id="3501" action="3500" model="3502" text="Volume display: BMW"/>
+          <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
+          <checkbox id="836" action="733" model="786" text="Restore audio source when disconnected"/>
+          <checkbox id="1117" action="1115" model="1116" text="Always mute audio when announcing navigation"/>
+          <checkbox id="905" action="906" model="907" text="Hold voice button for Siri / Android assistant"/>
+          <checkbox id="845" action="739" model="782" text="Steering wheel button shows Favourites first"/>
+          <checkbox id="847" action="741" model="784" text="BMW app in CarPlay / Android Auto opens button 8"/>
+        </components>
+      </hmiState>
+      <!-- Volume display selection (page 71) -->
+      <hmiState id="71" parentId="68" textModel="3503" text="Volume display">
         <components>
           <label id="3511" model="3504" text="Show volume changes in CarPlay / Android Auto"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <radiobutton id="3512" action="3505" model="3508" text="BMW"/>
@@ -588,8 +595,23 @@
           <radiobutton id="3514" action="3507" model="3510" text="Off"/>
         </components>
       </hmiState>
+      <!-- Cluster / Head-Up Display submenu (page 65): all cluster & HUD navigation settings in one clean page -->
+      <hmiState id="65" parentId="58" textModel="3441" text="Cluster / Head-Up Display">
+        <components>
+          <checkbox id="1130" action="1131" model="1132" text="Show navigation arrows in cluster / Head-Up Display"/>
+          <button id="3400" action="3401" model="3402" text="HUD arrow style: Classic (BMW)"/>
+          <button id="3403" action="3404" model="3405" text="HUD top line: Street name"/>
+          <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
+          <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
+          <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
+          <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
+          <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
+          <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
+          <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
+        </components>
+      </hmiState>
       <!-- where the phone map's speed limit sign shows (2026-12-15): radiobuttons as the other selection pages -->
-      <hmiState id="60" parentId="58" textModel="2015" text="Speed limit">
+      <hmiState id="60" parentId="65" textModel="2015" text="Speed limit">
         <components>
           <label id="2016" model="2017" text="Phone map speed limit (may differ from car's sign)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <radiobutton id="2018" action="2022" model="2026" text="Off"/>
@@ -598,14 +620,26 @@
           <radiobutton id="2021" action="2025" model="2029" text="HUD only"/>
         </components>
       </hmiState>
-      <!-- HUD top line (Street name / ETA + distance / ETA + time / Off): radiobuttons, live -->
-      <hmiState id="63" parentId="58" textModel="3406" text="HUD top line">
+      <!-- HUD top line (Street name / ETA + distance / ETA + time / Time + distance / Off): radiobuttons, live -->
+      <hmiState id="63" parentId="65" textModel="3406" text="HUD top line">
         <components>
           <label id="3407" model="3408" text="HUD top line"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="3409" action="3413" model="3417" text="Street name"/>
-          <radiobutton id="3410" action="3414" model="3418" text="ETA + distance"/>
-          <radiobutton id="3411" action="3415" model="3419" text="ETA + time"/>
-          <radiobutton id="3412" action="3416" model="3420" text="Off"/>
+          <radiobutton id="3409" action="3450" model="3455" text="Street name"/>
+          <radiobutton id="3410" action="3451" model="3456" text="ETA + distance"/>
+          <radiobutton id="3411" action="3452" model="3457" text="ETA + time"/>
+          <radiobutton id="3460" action="3453" model="3458" text="Time + distance"/>
+          <radiobutton id="3412" action="3454" model="3459" text="Off"/>
+        </components>
+      </hmiState>
+      <!-- HUD arrow style (Classic / Modern 3D / Street 3D / Sport Hollow / Minimal Bold): radiobuttons, live -->
+      <hmiState id="64" parentId="65" textModel="3421" text="HUD arrow style">
+        <components>
+          <label id="3423" model="3422" text="HUD arrow style"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="3424" action="3427" model="3432" text="Classic (BMW)"/>
+          <radiobutton id="3425" action="3428" model="3433" text="Modern 3D"/>
+          <radiobutton id="3426" action="3429" model="3434" text="Street 3D"/>
+          <radiobutton id="3437" action="3430" model="3435" text="Sport Hollow"/>
+          <radiobutton id="3438" action="3431" model="3436" text="Minimal Bold"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->
@@ -618,7 +652,7 @@
         </components>
       </hmiState>
       <!-- the forwarded buttons (2026-12-06; renamed and described 2026-12-08): checkboxes, each its own -->
-      <hmiState id="50" parentId="58" textModel="994" text="Forward buttons">
+      <hmiState id="50" parentId="68" textModel="994" text="Forward buttons">
         <components>
           <!-- the question of Advanced's row again, grey (user 2026-12-06) -->
           <label id="1009" model="1010" text="When connected, forward these buttons"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>

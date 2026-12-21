@@ -70,7 +70,7 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
             kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOn, kFlagWifiAa,
-            kFlagWebServer, kFlagHud3d, kFlagOwnArrows, kFlags };
+            kFlagWebServer, kFlagOwnArrows, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -79,7 +79,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
                                      "hud-lanes","nav-street-name","carplay.500ma",
                                      "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.on","wifi-aa",
-                                     "web-server","hud-modern-3d","nav-own-arrows"};
+                                     "web-server","nav-own-arrows"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -125,8 +125,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
                     {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true},
                     {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
-                    {3301,3302,kFlagWebServer,true},{3401,3402,kFlagHud3d,true},
-                    {3601,3602,kFlagOwnArrows,true}};
+                    {3301,3302,kFlagWebServer,true},{3601,3602,kFlagOwnArrows,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
 // while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
@@ -152,7 +151,8 @@ const char* const kSchemeValues[]={"auto","day","night"};                       
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
 const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
-const char* const kHudTopValues[]={"street","eta-dist","eta-time","off"};           // nbt_cluster: HUD top line
+const char* const kHudTopValues[]={"street","eta-dist","eta-time","time-dist","off"}; // nbt_cluster: HUD top line
+const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD layout
 const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
@@ -160,16 +160,14 @@ const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,91
                          {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
                          {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
                          {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
-                         {"hud-top-mode","HUD top line",4,0,3413,3417,3405,207,kHudTopValues},
-                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,212,kVolumeValues}};
+                         {"hud-top-mode","HUD top line",5,0,3450,3455,3405,222,kHudTopValues},
+                         {"hud-modern-3d","HUD layout",5,0,3427,3432,3402,212,kHudLayoutValues},
+                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,235,kVolumeValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+4+3;
-// "Volume display" (2026-12-19, in place of the checkbox "Show volume changes in CarPlay / Android Auto", action 724):
-// BMW (the stock popup, no file), Compact (decoder.volpill: PR 148's top pill) or Off (decoder.novolume), page 64.
-// Two files, not one with the value: nbt_decoder reads each (every second), and an install that had the checkbox
-// unticked (decoder.novolume) shows Off. choiceGet / choiceSet keep exactly one of them (or none).
-const int kVolumeChoice=7;   // its index in kChoices
+const int kChoiceSlots=3+3+3+2+2+4+5+5+3;
+const int kVolumeChoice=8;   // its index in kChoices
 const int kSpeedChoice=5;   // its index in kChoices
+const int kHudLayoutChoice=7;   // its index in kChoices
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
 // or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
 // native_service reads the package file audio-source once at its start (so: * after a reboot). With F6 this plugin
@@ -225,7 +223,7 @@ static inline int choiceGet(const Choice& c) {
     if(fd<0)return c.def;
     read(fd,b,sizeof(b)-1);close(fd);
     for(int i=0;i<c.n;++i){const size_t l=strlen(c.values[i]);if(!strncmp(b,c.values[i],l)&&(b[l]=='\n'||b[l]==0||b[l]=='\r'))return i;}
-    return &c==&kChoices[kSpeedChoice]?1:c.def;   // the speed limit's file is on (nbt_decoder): empty (the old checkbox) = both
+    return (&c==&kChoices[kSpeedChoice]||&c==&kChoices[kHudLayoutChoice])?1:c.def;   // empty legacy checkbox file = option 1
 }
 static inline void choiceSet(const Choice& c,int i) {
     char path[128];pkgPath(c.file,path,sizeof(path));
