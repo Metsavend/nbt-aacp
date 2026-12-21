@@ -14,10 +14,12 @@
 
 namespace btuser {
 
-// sel: what iDrive sent; held: nbt_knob has (or left) this phone at heldSel; otherPhone: not the phone kept so far
+// sel: what iDrive sent; held: nbt_knob has (or left) this phone at heldSel; otherPhone: not the phone kept so far.
+// Another phone's selection, ticked or not, is no choice for the CarPlay phone (owner 2026-12-21: a friend's phone
+// connected in iDrive would have become it); a new CarPlay phone becomes it at its first session (btUserSelFor)
 inline bool isChoice(unsigned sel, bool held, unsigned heldSel, bool otherPhone) {
     if (held && sel == heldSel) return false;
-    return sel || !otherPhone;   // another phone unticked: the kept one stays
+    return !otherPhone;
 }
 inline void format(char* out, size_t n, unsigned sel) { snprintf(out, n, "%02x%s", sel, sel ? "" : " own"); }
 // the text after the address; selOn: for a 00 that may have been ours

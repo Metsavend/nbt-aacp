@@ -74,10 +74,37 @@ inline size_t find(const std::vector<unsigned>& s, const char* latin1) {   // la
     return std::string::npos;
 }
 
+// a symbol the clusters show as '?' (owner 2026-12-19, 6WA: Waze's " • " between two streets, its arrows and » as
+// "?"): « » ·, bullets and the like (not the ellipsis: BMW's own HMI sends it to the cluster, "Dialling number…"),
+// arrows, shapes, dingbats and other signs (♥ came as '?', car 2026-12-19), private use, the replacement mark. Letters of every script stay (Romanian, Cyrillic for PR 133's Yandex streets, CJK and Hangul), and
+// the rest of Latin-1 (´ ° ...) and currency signs, which the 6WB showed (2026-12-12/13)
+inline bool symbol(unsigned c) {
+    return c == 0xAB || c == 0xBB || c == 0xB7 || c == 0xA6 || (c >= 0x2020 && c <= 0x206F && c != 0x2026) ||
+           (c >= 0x2190 && c <= 0x2BFF) || (c >= 0x2E00 && c <= 0x2E7F) || (c >= 0xE000 && c <= 0xF8FF) ||
+           (c >= 0xFE00 && c <= 0xFE0F) || c >= 0xFFF0;
+}
+// dashes and curly quotes as their ASCII (Waze's "Calea X – Y")
+inline unsigned plain(unsigned c) {
+    return c >= 0x2010 && c <= 0x2015 ? '-' : c == 0x2018 || c == 0x2019 || c == 0x201A || c == 0x201B ? '\'' :
+           c >= 0x201C && c <= 0x201F ? '"' : c;
+}
 // the field shows about 15 characters and cuts on the left (as nbt_cluster's fitStreet until 2026-12-11, on bytes); the
 // colour HUD's street line 0x0C about 22 (Rainer's F11, discussion 56, 2026-12-14), the 6WA HUD's top line 21
-// (fskop123-lab's F10, #53, 2026-12-13)
+// (fskop123-lab's F10, #53, 2026-12-13), a plain 6WA's 18. Symbols (above) are left out and the words after them kept
+// (until 2026-12-19 the cluster showed only the first of Waze's streets joined with " • "). What does not fit: as many
+// words as fit, then the next one cut with a point if 3 of its letters fit ("Str. Iuliu Hatieganu" in 18: "Str. Iuliu
+// Hatieg.", owner 2026-12-19; until then whole words only, "Str. Iuliu")
 inline std::vector<unsigned> fitStreet(std::vector<unsigned> s, int cols = 15) {
+    {   // symbols out, spaces single, none at either end
+        std::vector<unsigned> t;
+        for (size_t i = 0; i < s.size(); ++i) {
+            const unsigned c = symbol(s[i]) ? ' ' : plain(s[i]);
+            if (c == ' ' && (t.empty() || t.back() == ' ')) continue;
+            t.push_back(c);
+        }
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+        s.swap(t);
+    }
     const char* longForms[] = { "stra\xDF" "e", "Stra\xDF" "e", "strasse", "Strasse" };
     for (int i = 0; i < 4; ++i) {                    // "...straße" -> "...str."
         const size_t p = find(s, longForms[i]);
@@ -89,14 +116,18 @@ inline std::vector<unsigned> fitStreet(std::vector<unsigned> s, int cols = 15) {
     if (width(s, s.size()) <= cols) return s;
     if (find(s, "Richtung ") == 0) s.erase(s.begin(), s.begin() + 9);   // "Richtung Rhönstr." -> "Rhönstr."
     if (width(s, s.size()) <= cols) return s;
-    size_t cut = std::string::npos;                  // whole words only: the last space with at most cols columns before it
+    size_t cut = 0;                                  // whole words: the last space with at most cols columns before it
     for (size_t i = 0; i < s.size() && width(s, i) <= cols; ++i)
         if (s[i] == ' ') cut = i;
-    if (cut == std::string::npos || width(s, cut) < 6)
-        for (cut = 0; cut < s.size() && width(s, cut + 1) <= cols - 1; ++cut) {}
-    s.resize(cut);
-    while (!s.empty() && (s[s.size() - 1] == ' ' || s[s.size() - 1] == '-')) s.erase(s.end() - 1);
-    return s;
+    // the next word, cut: as many of its characters as fit with the point, if that is 3 or more
+    const size_t from = cut ? cut + 1 : 0;
+    const int room = cols - width(s, from) - 1;      // columns for its characters, the point after them
+    size_t end = from, letters = 0;
+    while (end < s.size() && s[end] != ' ' && width(s, end + 1) - width(s, from) <= room) { ++end; ++letters; }
+    std::vector<unsigned> o(s.begin(), s.begin() + (letters >= 3 ? end : cut));
+    while (!o.empty() && (o.back() == ' ' || o.back() == '-' || o.back() == ',')) o.pop_back();
+    if (letters >= 3 && !o.empty() && o.back() != '.' && width(o.back()) == 1) o.push_back('.');   // none after CJK
+    return o;
 }
 
 // [coding][text][end]: [01][Latin-1][00] when every character has a byte there, else [00][UTF-16BE][00 00]

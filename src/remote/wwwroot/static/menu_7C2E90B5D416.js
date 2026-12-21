@@ -55,10 +55,10 @@ function Menu_Row(row) {
         b.addEventListener("click", async () => {
             if (target) { Menu_Open(target.id || target.getAttribute("id")); return; }
             if (does == "back") { Menu_Back(); return; }
-            if (Menu_Ask[action] && !confirm(Menu_Ask[action])) return;
+            if (Menu_Ask[action] && !(await Ui_Confirm(Menu_Ask[action]))) return;
             b.disabled = true;
             const d = await Menu_Send(action, 1);
-            if (does == "reboot" || does == "slot") alert((d.ok ? "[[The system is now rebooting. Refresh the page after approximately 1 minute.]]" : "[[The head unit could not be rebooted.]]") + "\n\n" + (d.message || ""));
+            if (does == "reboot" || does == "slot") Ui_Alert((d.ok ? "[[The system is now rebooting. Refresh the page after approximately 1 minute.]]" : "[[The head unit could not be rebooted.]]") + "\n\n" + (d.message || ""));
             else if (d.ok) Menu_Back();
         });
         return b;
@@ -95,8 +95,8 @@ function Menu_Row(row) {
         input.checked = value == 1;
         label.className = "form-check-label w-100";
         label.textContent = text;
-        input.addEventListener("change", () => {
-            if (!input.checked && Menu_Ask[action] && !confirm(Menu_Ask[action])) { input.checked = true; return; }
+        input.addEventListener("change", async () => {
+            if (!input.checked && Menu_Ask[action] && !(await Ui_Confirm(Menu_Ask[action]))) { input.checked = true; return; }
             Menu_Send(action, input.checked ? 1 : 0);
         });
         box.append(input, label);

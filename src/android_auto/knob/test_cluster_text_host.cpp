@@ -75,14 +75,25 @@ int main() {
     // 15-character cut on words and hard, empty)
     const char* same[] = {
         "", "Hauptstra\xc3\x9f" "e", "Bahnhofstrasse 12", "Richtung Rh\xc3\xb6nstra\xc3\x9f" "e", "Richtung Frankfurt am Main",
-        "Avenue des Champs-\xc3\x89lys\xc3\xa9" "es", "Calle de Alcal\xc3\xa1", "Kungsgatan", "S\xc3\xb8ndre gate",
-        "Rue du Faubourg Saint-Honor\xc3\xa9", "Donaudampfschifffahrtsgesellschaftsweg", "A 66 Frankfurt", "B 40",
-        "Am Gro\xc3\x9f" "en Wannsee - Nord", "Pr\xc3\xa4sident-Kennedy-Platz", "ab cdefghijklmnopqr",
-        "abcde fghijklmnopqr", "Alte Leipziger Stra\xc3\x9f" "e", "  Leerzeichen  vorne und hinten   ",
+        "Calle de Alcal\xc3\xa1", "Kungsgatan", "S\xc3\xb8ndre gate",
+        "Rue du Faubourg Saint-Honor\xc3\xa9", "A 66 Frankfurt", "B 40",
+        "Alte Leipziger Stra\xc3\x9f" "e",
         "Rua Jos\xc3\xa9 de Alencar n\xc2\xba 12",
     };
     for (size_t i = 0; i < sizeof(same) / sizeof(same[0]); ++i)
         check(same[i], ctext::street(same[i]), before::street(same[i]));
+    // since 2026-12-19 (owner): the word that does not fit cut with a point when 3 of its letters fit; spaces at the ends
+    // gone (before: whole words only, or a hard cut of a word)
+    const char* cut[][2] = {
+        { "Avenue des Champs-\xc3\x89lys\xc3\xa9" "es", "Avenue des Cha." },
+        { "Donaudampfschifffahrtsgesellschaftsweg", "Donaudampfschi." },
+        { "Am Gro\xc3\x9f" "en Wannsee - Nord", "Am Gro\xc3\x9f" "en Wann." },
+        { "Pr\xc3\xa4sident-Kennedy-Platz", "Pr\xc3\xa4sident-Kenn." },
+        { "ab cdefghijklmnopqr", "ab cdefghijklm." }, { "abcde fghijklmnopqr", "abcde fghijklm." },
+        { "  Leerzeichen  vorne und hinten   ", "Leerzeichen" },
+    };
+    for (size_t i = 0; i < sizeof(cut) / sizeof(cut[0]); ++i)
+        check(cut[i][0], ctext::street(cut[i][0]), ctext::coded(ctext::codePoints(cut[i][1])));
     check("Hauptstrasse spelled out", ctext::street("Hauptstra\xc3\x9f" "e"), bytes("01 48 61 75 70 74 73 74 72 2e 00"));
 
     // the 6WB reads coding 01 as Latin-1 (car 2026-12-13: š and Ž came out as Latin-1's ¨ and ´): Š š Ž ž Œ œ € send
@@ -128,7 +139,7 @@ int main() {
     check("22 columns: cut on a word", ctext::coded(ctext::fitStreet(ctext::codePoints("Zum G\xc3\xbcterbahnhof der Deutschen Bahn AG"), 22)),
           bytes("01 5a 75 6d 20 47 fc 74 65 72 62 61 68 6e 68 6f 66 20 64 65 72 00"));
     check("22 columns: Richtung dropped", ctext::coded(ctext::fitStreet(ctext::codePoints("Richtung Frankfurt am Main Flughafen"), 22)),
-          bytes("01 46 72 61 6e 6b 66 75 72 74 20 61 6d 20 4d 61 69 6e 00"));
+          ctext::coded(ctext::codePoints("Frankfurt am Main Flu.")));
     check("22 columns: 22 stay", ctext::coded(ctext::fitStreet(ctext::codePoints("Konstitucijos pr. 7A-1"), 22)),
           bytes("01 4b 6f 6e 73 74 69 74 75 63 69 6a 6f 73 20 70 72 2e 20 37 41 2d 31 00"));
     // nav-street-name (Rainer Tok's, discussion 56): the first part that is more than a road number, as Android Auto's
@@ -139,6 +150,23 @@ int main() {
         { "Road 45", "Road 45" }, { "A 66 Frankfurt", "A 66 Frankfurt" }, { "Hauptstr.", "Hauptstr." }, { "", "" } };
     for (size_t i = 0; i < sizeof(prefer) / sizeof(prefer[0]); ++i)
         check(prefer[i][0], ctext::preferStreet(prefer[i][0]), prefer[i][1]);
+    // owner 2026-12-19 (6WA, 18 columns): the word that does not fit cut with a point when 3 of its letters fit; symbols
+    // left out and the words after them kept (Waze's two streets of one turn joined with " • ")
+    const std::string two = "Pia\xc8\x9b" "a Unirii \xe2\x80\xa2" " Bd. Corneliu Coposu / Bd. M\xc4\x83r\xc4\x83\xc8\x99" "e\xc8\x99ti";
+    check("18: cut word", ctext::coded(ctext::fitStreet(ctext::codePoints("Str. Iuliu Hatieganu"), 18)), std::string("\x01") + "Str. Iuliu Hatieg." + '\0');
+    check("18: the bullet left out", ctext::coded(ctext::fitStreet(ctext::codePoints(two), 18)),
+          ctext::coded(ctext::codePoints("Pia\xc8\x9b" "a Unirii Bd.")));
+    check("18: arrows and guillemets left out", ctext::coded(ctext::fitStreet(ctext::codePoints("\xc8\x98os. Olteni\xc8\x9b" "ei \xc2\xbb \xe2\x86\x92 Centru"), 18)),
+          ctext::coded(ctext::codePoints("\xc8\x98os. Olteni\xc8\x9b" "ei")));   /* "Cen." would take 19 */
+    check("18: fits whole", ctext::coded(ctext::fitStreet(ctext::codePoints("Popesti Leordeni"), 18)), std::string("\x01") + "Popesti Leordeni" + '\0');
+    check("18: 2 letters only: the word dropped", ctext::coded(ctext::fitStreet(ctext::codePoints("Bd. Theodor Pallady"), 15)),
+          std::string("\x01") + "Bd. Theodor" + '\0');
+    check("18: Str. keeps its point", ctext::coded(ctext::fitStreet(ctext::codePoints("Str. Xy Abcdefghijklmnopqrst"), 9)),
+          std::string("\x01") + "Str. Xy" + '\0');
+    check("one long word cut", ctext::coded(ctext::fitStreet(ctext::codePoints("Abcdefghijklmnopqrstuvwxyz"), 18)),
+          std::string("\x01") + "Abcdefghijklmnopq." + '\0');
+    check("Cyrillic kept", ctext::coded(ctext::fitStreet(ctext::codePoints("\xd0\x9b\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xbd\xd0\xb0"), 18)),
+          ctext::coded(ctext::codePoints("\xd0\x9b\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xbd\xd0\xb0")));
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
                     (ctext::wide(ctext::street("Hauptstr.")) ? "1" : "0"), "10");
 
@@ -148,8 +176,8 @@ int main() {
     check("26 characters, 21 columns", ctext::street(mlk, 21), std::string("\x01") + "Martin Luther King Jr" + std::string(1, '\0'));
     check("19 characters fit 21", ctext::street("Pennsylvania Avenue", 21),
           std::string("\x01") + "Pennsylvania Avenue" + std::string(1, '\0'));
-    check("one long word, 21 columns: hard cut at 20", ctext::street("Abcdefghijklmnopqrstuvwxyz", 21),
-          std::string("\x01") + "Abcdefghijklmnopqrst" + std::string(1, '\0'));
+    check("one long word, 21 columns: cut at 20 with a point", ctext::street("Abcdefghijklmnopqrstuvwxyz", 21),
+          std::string("\x01") + "Abcdefghijklmnopqrst." + std::string(1, '\0'));
 
     // the distance as BMW's guidance shows it (docs/2026-12-17-bmw-guidance-behaviour.md section 1, profile 0): every
     // row's first and last metre, worked out by hand from the doc ...

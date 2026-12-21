@@ -526,6 +526,22 @@ static int log_has(const char* path, const char* token)
     return hit;
 }
 
+/* nbt_carplay ended early (under 60 s), car 2026-12-17 (7 captures): the next run found the iPhone still in its CarPlay
+ * configuration as the failed run left it; its multiplexor answered, lockdown did not ("tcp: port 62078 did not
+ * answer" in all 4 second runs, with no transfer lost in the slog then), most likely the iPhone still had the failed
+ * run's state. After three such runs in 50 s the iPhone was left alone until it was unplugged. Now each early end
+ * resets the iPhone's USB port first (as for Android since 2026-11-12: the software version of pulling the cable; it
+ * comes back with a fresh multiplexor, and the car tries high speed again) and waits longer each time: 2, 4, 8, 16,
+ * 30 s. The 6th early end in a row still leaves it alone until it is unplugged, so a phone that never works does not
+ * reset and start for ever (6 runs: about 3 minutes). A real unplug (gone > 10 s) gives all 6 tries again. A run
+ * ended on purpose within 60 s counts as early too, as before; it now costs a USB reset. Not car-tested. */
+#define CARPLAY_TRIES 6
+static int carplay_retry_s(int failures)
+{
+    const int s = 2 << (failures > 1 ? failures - 1 : 0);
+    return s > 30 ? 30 : s;
+}
+
 /* USB reset of the phone through oneplus_native --reset (see oneplus_aoa.c); log of the last one in reset.log */
 static void reset_phone(int bus, int device, int type, int n)
 {
@@ -543,9 +559,9 @@ static void reset_phone(int bus, int device, int type, int n)
         setenv("NBT_PHONE_ID", id, 1);
         unsetenv("NBT_RESET_AOA");
     }
-    if (n)
+    if (n > 0)
         printf("native_service: failed attempt, USB reset %d of 3 (bus %d device %d)\n", n, bus, device);
-    else   /* a new connection for a setting (reconnect) */
+    else if (!n)   /* a new connection for a setting (reconnect); n < 0: the caller said why */
         printf("native_service: USB reset for a new connection (bus %d device %d)\n", bus, device);
     c = spawn(args, 0, "reset.log");
     limit = ms() + 10000;
@@ -1579,6 +1595,7 @@ int main(int argc, char** argv)
                 absent_since = ms();
             if (ms() - absent_since > 10000) {
                 resets = 0;
+                carplay_failures = 0;   /* unplugged: the next iPhone starts with all its tries */
                 /* manual connection: the press on "Use ..." was for that phone; the next one waits for another */
                 if (access(GATE_FILE, F_OK) == 0 && unlink(HMI_REQUEST_FILE) == 0)
                     printf("[native] phone gone: the HMI request is used up\n");
@@ -1590,7 +1607,7 @@ int main(int argc, char** argv)
         absent_since = 0;
         /* An iPhone (CarPlay mode): nbt_carplay does everything itself (USB configuration, pairing, iAP2, AirPlay)
          * and writes the picture into annexb.fifo for nbt_decoder, as oneplus_native does; it ends when the iPhone is
-         * unplugged or the session fails. Three short runs in a row: the iPhone is left alone until it is unplugged. */
+         * unplugged or the session fails. A short run: USB reset and again, later each time (see CARPLAY_TRIES). */
         if (type == PHONE_CARPLAY || type == PHONE_BRIDGE) {
             long long began;
             if (!held)
@@ -1629,11 +1646,25 @@ int main(int argc, char** argv)
             }
             if (ms() - began >= 60000)
                 carplay_failures = 0;
-            else if (++carplay_failures >= 3) {
-                printf("[native] nbt_carplay ended early 3 times: the iPhone is left alone until it is unplugged\n");
+            else if (++carplay_failures >= CARPLAY_TRIES) {
+                printf("[native] nbt_carplay ended early %d times: the iPhone is left alone until it is unplugged\n",
+                       carplay_failures);
                 if (find_phone(&bus, &device) == PHONE_CARPLAY)   /* its address after the CarPlay re-connect */
                     ignore_dev(bus, device, found_v, found_p);
                 carplay_failures = 0;
+            } else if (!stopping) {
+                const int wait_s = carplay_retry_s(carplay_failures);
+                int t;
+                if (find_phone(&bus, &device) == PHONE_CARPLAY) {
+                    printf("[native] nbt_carplay ended early (%d of %d): USB reset of the iPhone (bus %d device %d), "
+                           "again in %d s\n", carplay_failures, CARPLAY_TRIES, bus, device, wait_s);
+                    reset_phone(bus, device, PHONE_CARPLAY, -1);
+                } else
+                    printf("[native] nbt_carplay ended early (%d of %d): again in %d s\n", carplay_failures,
+                           CARPLAY_TRIES, wait_s);
+                for (t = 0; t < wait_s && !stopping; ++t)
+                    sleep(1);
+                continue;
             }
             if (!stopping)
                 sleep(2);

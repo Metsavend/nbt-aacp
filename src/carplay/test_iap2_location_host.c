@@ -4,7 +4,7 @@
  *
  *   gcc -std=gnu99 -Wall -Wextra -pthread -Isrc/carplay src/carplay/test_iap2_location_host.c src/carplay/cp_iap2.c \
  *       src/carplay/cp_location.c src/carplay/cp_dr.c src/carplay/cp_loc_feed.c -DLOC_RAM='"/tmp/loc"' -lm \
- *       -o test_iap2_loc
+ *       -DBT_OTHER_HOLD_MS=4000 -o test_iap2_loc
  *   mkdir -p /tmp/loc && ./test_iap2_loc        (exit 0 = every check passed)
  *
  * Plays the iPhone on each kind of link against iap2_run(). With the setting off every byte we send (identification,
@@ -63,10 +63,23 @@ void put16(unsigned char* p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] 
 void put32(unsigned char* p, unsigned v) { put16(p, v >> 16); put16(p + 2, v & 0xffff); }
 unsigned get16(const unsigned char* p) { return (unsigned)p[0] << 8 | p[1]; }
 unsigned get32(const unsigned char* p) { return get16(p) << 16 | get16(p + 2); }
+static const char* g_bt_user;          /* nbt_knob's files for the Bluetooth link: the driver's CarPlay phone ... */
+static const unsigned char* g_bt_list;  /* ... and the car's device list (0: none) */
+static unsigned g_bt_list_n;
 int file_read(const char* path, void* buf, unsigned size)
 {
-    FILE* f = fopen(path, "rb");
+    FILE* f;
     int n;
+    if (!strcmp(path, BT_USER) || !strcmp(path, BT_LIST)) {   /* as the test sets them */
+        const int user = !strcmp(path, BT_USER);
+        n = user ? (g_bt_user ? (int)strlen(g_bt_user) : -1) : (g_bt_list ? (int)g_bt_list_n : -1);
+        if (n > (int)size)
+            n = (int)size;
+        if (n > 0)
+            memcpy(buf, user ? (const void*)g_bt_user : (const void*)g_bt_list, (size_t)n);
+        return n;
+    }
+    f = fopen(path, "rb");
     if (!f)
         return -1;
     n = (int)fread(buf, 1, size, f);
@@ -83,8 +96,9 @@ int file_write(const char* path, const void* d, unsigned n)
 }
 int state_read(const char* name, void* buf, unsigned size) { (void)name; (void)buf; (void)size; return -1; }
 int state_write(const char* name, const void* d, unsigned n) { (void)name; (void)d; (void)n; return 0; }
-void flag_set(const char* path, const char* t) { (void)path; (void)t; }
-void flag_clear(const char* path) { (void)path; }
+static int g_bt_wait;   /* BT_WAIT_FLAG is there (nbt_knob asks the car for the driver's phone) */
+void flag_set(const char* path, const char* t) { (void)t; g_bt_wait |= !strcmp(path, BT_WAIT_FLAG); }
+void flag_clear(const char* path) { g_bt_wait &= strcmp(path, BT_WAIT_FLAG) != 0; }
 
 /* ---- what cp_iap2.c calls in the other parts ---- */
 void cp_reached(int step) { (void)step; }
@@ -92,9 +106,11 @@ int usb_gone(void) { return 0; }
 int acp_cert(const unsigned char** c, unsigned* n) { *c = (const unsigned char*)"cert"; *n = 4; return 0; }
 int acp_sign(const unsigned char* c, unsigned n, unsigned char* s, unsigned* sl) { (void)c; (void)n; s[0] = 1; *sl = 1; return 0; }
 void airplay_tunnel_ready(void) {}
+int airplay_event_backlog(void) { return 0; }   /* the iPhone answers at once here */
 int airplay_sessions(void) { return 0; }
 long long wifi_link_lease_ms(void) { return 0; }
-long long wifi_link_heard_ms(void) { return 0; }
+static long long g_heard;   /* a station on our Wi-Fi heard then */
+long long wifi_link_heard_ms(void) { return g_heard; }
 void wifi_link_ask(void) {}
 void mdns_reannounce(void) {}
 void audio_track_changed(void) {}
@@ -115,6 +131,8 @@ struct phone {
     unsigned refused_n;
     const unsigned char* script;        /* sent after the authentication: one control message */
     unsigned script_n;
+    const unsigned char* more[4];       /* ... then these, as script */
+    unsigned more_n[4];
     long long until, stop_at;
     int stop_sent;
 };
@@ -186,9 +204,13 @@ static int phone_write(void* ctx, const unsigned char* b, unsigned n)
             message(p, 0x1d02, 0, 0);
             message(p, 0xaa05, 0, 0);
         }
-    } else if (id == 0x6800 && p->script)
-        message(p, p->script[0] << 8 | p->script[1], p->script + 2, p->script_n - 2);
-    else
+    } else if (id == 0x6800 && (p->script || p->more[0])) {
+        unsigned i;
+        if (p->script)
+            message(p, p->script[0] << 8 | p->script[1], p->script + 2, p->script_n - 2);
+        for (i = 0; i < 4 && p->more[i]; ++i)
+            message(p, p->more[i][0] << 8 | p->more[i][1], p->more[i] + 2, p->more_n[i] - 2);
+    } else
         packet(p, 0x40, 0, 0);
     return 0;
 }
@@ -226,14 +248,14 @@ static struct iap2_carplay carplay(int wireless, int offer)
     return cp;
 }
 
-static void run(struct phone* p, int mode, int offer, int ms)
+static int run(struct phone* p, int mode, int offer, int ms)
 {
     struct iap2_io io = {phone_write, phone_read, 0};
     struct iap2_carplay cp = carplay(mode != IAP2_WIRED, offer);
     io.ctx = p;
     p->mode = mode;
     p->until = ms_now() + ms;
-    iap2_run(&io, &cp, mode);
+    return iap2_run(&io, &cp, mode);
 }
 
 static unsigned sum(const struct phone* p)
@@ -562,9 +584,10 @@ int main(void)
     check("the status file goes", access(LOC_RAM "/nbt-aa-location-status", F_OK) != 0);
     check("no position in the log", !strstr(g_said, "4807") && !strstr(g_said, "4811") && !strstr(g_said, "48.11"));
     /* Bluetooth CarPlayStartSession retry / timeout decision */
-    check("bt start: not held, nothing to send", !iap2_bt_start_now(90000, 0, 0));
-    check("bt start: held until 2 s after the iPhone is heard", !iap2_bt_start_now(4999, 1000, 3000) && iap2_bt_start_now(5000, 1000, 3000));
-    check("bt start: not heard: after 15 s", !iap2_bt_start_now(15999, 1000, 0) && iap2_bt_start_now(16000, 1000, 0));
+    check("bt start: not held, nothing to send", !iap2_bt_start_now(90000, 0, 0, 0));
+    check("bt start: held until 2 s after the iPhone is heard", !iap2_bt_start_now(4999, 1000, 3000, 2500) && iap2_bt_start_now(5000, 1000, 3000, 2500));
+    check("bt start: not heard: after 15 s", !iap2_bt_start_now(15999, 1000, 0, 0) && iap2_bt_start_now(16000, 1000, 0, 0));
+    check("bt start: its address from before it asked: at once when heard", !iap2_bt_start_now(1100, 1000, 0, 500) && iap2_bt_start_now(1200, 1000, 1200, 500));
     check("bt retry: nothing before first start", iap2_bt_start_retry(10000, 0, 0, 5000, 0, 0) == 0);
     check("bt retry: nothing once AirPlay is up", iap2_bt_start_retry(60000, 1000, 1000, 2000, 1, 1) == 0);
     check("bt retry: wait <3 s after DHCP lease", iap2_bt_start_retry(4999, 1000, 1000, 2000, 1, 0) == 0);
@@ -573,6 +596,63 @@ int main(void)
     check("bt retry: periodic retry 10 s after last send", iap2_bt_start_retry(15000, 1000, 5000, 2000, 2, 0) == 1);
     check("bt retry: stop retrying after 4 sends until timeout", iap2_bt_start_retry(40000, 1000, 25000, 0, 4, 0) == 0);
     check("bt retry: timeout after 45 s without AirPlay", iap2_bt_start_retry(46000, 1000, 25000, 0, 4, 0) == -1);
+    {   /* two phones (owner 2026-12-21): the iPhone on the car's Bluetooth is another of the car's phones */
+        static const unsigned char ask_wifi[] = {0x57, 0x02}, available[] = {0x43, 0x00};
+        static unsigned char ids[3][12], list[2 + 2 * 24];
+        static const char* const names[3] = {"the driver's", "a friend's", "a stranger's"};
+        unsigned char a[6];
+        int k, r[4];
+        for (k = 0; k < 3; ++k) {   /* 4e0e: parameter 0, the address (made up) */
+            static const unsigned char head[6] = {0x4e, 0x0e, 0, 10, 0, 0}, addr[5] = {0x02, 0x11, 0x22, 0x33, 0x44};
+            memcpy(ids[k], head, 6);
+            memcpy(ids[k] + 6, addr, 5);
+            ids[k][11] = (unsigned char)(k + 1);
+        }
+        memset(list, 0x99, sizeof(list));   /* the car's list, as BMW's: the driver's and the friend's */
+        memcpy(list + 2, ids[0] + 6, 6);
+        memcpy(list + 26, ids[1] + 6, 6);
+        g_bt_list = list;
+        g_bt_list_n = sizeof(list);
+        g_bt_user = "02:11:22:33:44:01 03\n";
+        g_heard = 1LL << 50;   /* a station is on our Wi-Fi */
+        g_opt.wireless = g_opt.wireless_local = 1;
+        for (k = 0; k < 4; ++k) {
+            p = fresh();
+            p->script = ask_wifi;
+            p->script_n = sizeof(ask_wifi);
+            p->more[0] = available;
+            p->more_n[0] = sizeof(available);
+            p->more[1] = k < 3 ? ids[k] : ids[1];
+            p->more_n[1] = sizeof(ids[0]);
+            g_bt_wait = 0;
+            r[k] = run(p, IAP2_BLUETOOTH, 0, k == 3 ? 7500 : 3300);
+            snprintf(b, sizeof(b), "two phones, %s iPhone: %u x 5703, %u x 4301, wait flag %d, %d", k < 3 ? names[k] : "the friend's, alone",
+                     count(p, 0x5703), count(p, 0x4301), g_bt_wait, r[k]);
+            check(b, k == 0   ? count(p, 0x5703) == 2 && count(p, 0x4301) == 1 && !g_bt_wait && !r[k]
+                     : k == 1 ? !count(p, 0x5703) && !count(p, 0x4301) && g_bt_wait && r[k] < 0
+                     : k == 2 ? count(p, 0x5703) == 2 && count(p, 0x4301) == 1 && !g_bt_wait && !r[k]
+                              : count(p, 0x5703) == 1 && count(p, 0x4301) == 1 && !g_bt_wait && !r[k]);
+        }
+        check("two phones: the log names the friend's", strstr(g_said, "02:11:22:33:44:02 (4e0e parameter 0): another") != 0);
+        p = fresh();   /* no 4e0e: the Wi-Fi 2 s after 5702 */
+        p->script = ask_wifi;
+        p->script_n = sizeof(ask_wifi);
+        run(p, IAP2_BLUETOOTH, 0, 2600);
+        check("two phones: no 4e0e, the Wi-Fi after 2 s", count(p, 0x5703) == 1);
+        g_opt.wireless = g_opt.wireless_local = 0;
+        g_heard = 0;
+        check("bt phone: 6 bytes, the driver's", iap2_bt_phone(ids[0] + 6, 6, list, sizeof(list), g_bt_user, a) == 1);
+        check("bt phone: as text, in the list", iap2_bt_phone((const unsigned char*)"02:11:22:33:44:02", 17, list, sizeof(list),
+                                                              g_bt_user, a) == 2 && a[5] == 2);
+        check("bt phone: no driver's phone kept: not known", iap2_bt_phone(ids[1] + 6, 6, list, sizeof(list), 0, a) == 0);
+        check("bt phone: not in the list: not known", iap2_bt_phone(ids[2] + 6, 6, list, sizeof(list), g_bt_user, a) == 0);
+        check("bt phone: no list: not known", iap2_bt_phone(ids[1] + 6, 6, 0, -1, g_bt_user, a) == 0);
+        check("bt phone: something else", iap2_bt_phone((const unsigned char*)"0123456789abcdef01234567", 24, list, sizeof(list),
+                                                         g_bt_user, a) < 0 &&
+                                              iap2_bt_phone((const unsigned char*)"\x01\x02\x03\x04", 4, list, sizeof(list), g_bt_user, a) < 0);
+        g_bt_user = 0;
+        g_bt_list = 0;
+    }
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

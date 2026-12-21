@@ -68,6 +68,7 @@ struct ap_sta {
     } psq[AP_PSQ];
     unsigned ps_head, ps_count;
     unsigned long long rx_frames, tx_frames, rx_bad_mic, rx_replays, ps_dropped;
+    unsigned long long rx_pn_max, rx_missed;   /* the highest PN taken; PNs below it not taken (lost on the way) */
 };
 
 struct ap {

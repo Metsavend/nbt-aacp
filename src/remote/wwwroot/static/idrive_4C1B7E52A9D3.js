@@ -278,7 +278,7 @@ function Mic_Show(text) {
 async function Mic_Start() {
     if (!window.isSecureContext || !navigator.mediaDevices) {
         const https = "https://" + window.location.hostname + ":" + (window.location.port || 80) + window.location.pathname + window.location.search;
-        if (confirm("[[Browsers give the microphone only to https pages. Open this page over https? The browser asks once whether to trust the car's certificate.]]")) window.location.href = https;
+        if (await Ui_Confirm("[[Browsers give the microphone only to https pages. Open this page over https? The browser asks once whether to trust the car's certificate.]]")) window.location.href = https;
         return;
     }
     try {
@@ -308,3 +308,136 @@ async function Mic_Start() {
 }
 document.getElementById("micButton").addEventListener("click", () => { if (mic_socket) Mic_Stop(); else Mic_Start(); });
 document.getElementById("voiceButton").addEventListener("click", () => Idrive_Send("voice", {}));
+
+// ---- the simulated instrument cluster (nbt_remote's cluster_scene / cluster_list while this page shows the picture): what
+// nbt_cluster drew there, as the commands that went to the cluster (cluster_scene.hpp), and nbt_knob's list. Placed as on
+// a plain 6WA with BMW's shapes (its areas measured off the owner's photos, 2026-12-19: the picture's area 0x09 / 0x0A
+// at 0,0, 227 x 161; BMW's bar 0x16 at 200,42, 14 x 82; the distance right-aligned to x 306, its unit from x 316, both on
+// y 86..114; the street from x 235, y 124..157). The car's own gauges and traffic signs are not known: the signs' column
+// is only outlined. Other clusters: the areas at 0,0.
+var cluster_scene = null, cluster_list = null;
+const Cluster_K = 2, Cluster_X = 34, Cluster_Y = 10;   // canvas pixels per cluster pixel, where the area's 0,0 is
+const Cluster_Colours = { 2: "#e12237", 3: "#5c1417", 4: "#f2f2e6", 5: "#bcbcbc", 6: "#787878", 7: "#c6c6c6", 8: "#444444",
+                          10: "#0a0a0a", 11: "#e3262b" };   // the 6WA's: 04 white, 0A black, 0B red (car-tested)
+function Cluster_Colour(i) { return Cluster_Colours[i] || "#f2f2e6"; }
+function Cluster_Draw() {
+    const cv = document.getElementById("clusterSim");
+    if (!cv) return;
+    const g = cv.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.setTransform(Cluster_K, 0, 0, Cluster_K, Cluster_X * Cluster_K, Cluster_Y * Cluster_K);
+    const L = cluster_list;
+    if (L && L.open && L.format) Cluster_List(g, L);
+    else Cluster_Nav(g, cluster_scene);
+}
+function Cluster_Text(g, text, x, y, size, align, colour) {
+    g.font = "bold " + size + "px Arial, Helvetica, sans-serif";
+    g.textAlign = align;
+    g.textBaseline = "alphabetic";
+    g.fillStyle = colour || "#f2f2e6";
+    g.fillText(text, x, y);
+}
+function Cluster_Nav(g, sc) {
+    g.strokeStyle = "rgba(255,255,255,0.12)";   // the car's own sign column (not ours), outlined
+    g.lineWidth = 1;
+    for (const y of [44, 96]) { g.beginPath(); g.arc(27, y, 26, 0, 2 * Math.PI); g.stroke(); }
+    if (!sc) { Cluster_Text(g, "[[Nothing from us in the cluster]]", 120, 90, 12, "center", "#666"); return; }
+    const wide = sc.kind == "6wa-wide", sixwa = sc.kind != "6wb", inst = sc.inst || {};
+    const shown = (n) => !inst[n] || inst[n].v == 1;
+    for (const n of Object.keys(inst)) {
+        const it = inst[n];
+        if (!it.v || (wide && n != 9 && n != 10)) continue;
+        for (const p of it.p) {
+            const type = p[0], fill = p[1], line = p[2], width = p[3], xy = p.slice(4);
+            if (type == 9) {   // a circle: its centre and size
+                g.fillStyle = Cluster_Colour(fill);
+                g.beginPath(); g.arc(xy[0], xy[1], xy[2] / 2, 0, 2 * Math.PI); g.fill();
+                continue;
+            }
+            if (xy.length < 4) continue;
+            g.beginPath();
+            g.moveTo(xy[0], xy[1]);
+            for (let k = 2; k + 1 < xy.length; k += 2) g.lineTo(xy[k], xy[k + 1]);
+            if (type == 3) { g.closePath(); g.fillStyle = Cluster_Colour(fill); g.fill(); }
+            else if (!sixwa) { g.strokeStyle = Cluster_Colour(line); g.lineWidth = Math.max(1, width); g.stroke(); }   // a 6WA draws no lines
+        }
+    }
+    const text = sc.text || {}, bar = sc.bar || {};
+    if (wide && bar[22] !== undefined && inst[22] && inst[22].v) {   // BMW's distance bar: its frame, filled to its value
+        g.strokeStyle = "#f2f2e6"; g.lineWidth = 1.5;
+        g.strokeRect(200, 42, 14, 82);
+        const h = Math.max(0, Math.min(1, bar[22] / 255)) * 78;
+        g.fillStyle = "#4b5a3c";
+        g.fillRect(202, 122 - h, 10, h);
+    }
+    if (wide) {
+        // the photos: digits 27 high (Arial bold 38), the unit as big, the street's capitals 16 (22)
+        if (text[3] && shown(3)) Cluster_Text(g, text[3], 306, 113, 38, "right");
+        if (text[4] && shown(4)) Cluster_Text(g, text[4], 316, 113, 38, "left");
+        if (text[2] && shown(2)) Cluster_Text(g, text[2], 235, 148, 22, "left");
+    } else {
+        let y = 180;
+        for (const n of Object.keys(text)) if (text[n] && shown(n)) { Cluster_Text(g, text[n], 240, y - 120, 16, "left"); y += 22; }
+    }
+}
+// a list as the cluster lays it out (owner's photos): its symbol top left (02 telephone, 03 entertainment), the phone's
+// signal bars top right, the row in focus between two orange lines with the one before above and the one after below,
+// a symbol row's arrow (next top right, previous bottom left), a selection list's scroll bar on the right
+function Cluster_List(g, L) {
+    const x0 = -20, x1 = 340, rows = L.rows || [], f = Math.max(1, Math.min(rows.length, L.focus || 1));
+    g.strokeStyle = "#f2f2e6"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x0, 60); g.lineTo(x0, 165); g.moveTo(x1 + 22, 60); g.lineTo(x1 + 22, 165); g.stroke();
+    Cluster_Text(g, L.e5 == 2 ? "☎" : L.e5 == 3 ? "♫" : "", x0 + 8, 40, 30, "left", L.e5 == 2 ? "#8ee0e0" : "#e8e8b0");
+    if (L.phone) for (let i = 0; i < 5; ++i) {
+        g.fillStyle = i < (L.signal || 0) ? "#f2f2e6" : "#55554a";
+        g.fillRect(250 + i * 11, 40 - (i + 1) * 6, 7, (i + 1) * 6);
+    }
+    // a list of up to 3 rows that is no selection list (the track list: next, the title, previous) does not scroll:
+    // each row keeps its place and the orange lines go round the one in focus (owner 2026-12-19); the others scroll,
+    // the focus in the middle
+    const fixed = L.e3 != 3 && rows.length <= 3, slots = [84, 124, 160], fy = fixed ? slots[f - 1] : 124;
+    g.strokeStyle = "#e07020"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x0 + 6, fy - 28); g.lineTo(x1, fy - 28); g.moveTo(x0 + 6, fy + 10); g.lineTo(x1, fy + 10); g.stroke();
+    const row = (r, y, inFocus) => {
+        if (!r) return;
+        const [text, ct, tf1, sym] = r;
+        // the symbol rows (nbt_knob's mediaList: next first, symbol 1, its arrow top right; previous last, symbol 2,
+        // bottom left, as the owner's photo)
+        if (sym == 1) Cluster_Text(g, "▶|", x1 - 6, y, inFocus ? 26 : 20, "right");
+        else if (sym == 2) Cluster_Text(g, "|◀", x0 + 8, y, inFocus ? 26 : 20, "left");
+        if (text) Cluster_Text(g, text, x0 + 8, y, inFocus ? 26 : 20, "left", tf1 ? "#bdbdb0" : "#f2f2e6");
+    };
+    if (fixed) rows.forEach((r, i) => row(r, slots[i], i == f - 1));
+    else {
+        row(rows[f - 2], 84, false);
+        row(rows[f - 1], 124, true);
+        row(rows[f], 160, false);
+    }
+    if (rows.length > 1 && L.e3 == 3) {   // a selection list's scroll bar (the phone list's; the track list has none)
+        g.strokeStyle = "#8a8a80"; g.lineWidth = 1;
+        g.strokeRect(x1 + 8, 62, 6, 100);
+        const h = Math.max(8, 100 / rows.length);
+        g.fillStyle = "#f2f2e6";
+        g.fillRect(x1 + 8, 62 + (100 - h) * (f - 1) / (rows.length - 1), 6, h);
+    }
+}
+cbSocketOnMessage.push((event) => {
+    if (typeof event.data != "string") return;
+    if (event.data.startsWith('{"action":"cluster_scene"')) { cluster_scene = JSON.parse(event.data).data; Cluster_Draw(); }
+    else if (event.data.startsWith('{"action":"cluster_list"')) { cluster_list = JSON.parse(event.data).data; Cluster_Draw(); }
+});
+// the steering wheel's roller: one step up or down a click, the push as long as it is held (700 ms: the long push)
+for (const b of document.querySelectorAll("[data-wheel]")) {
+    const key = b.dataset.wheel;
+    if (key == "push" || key == "phone") {
+        let down = false;
+        const up = () => { if (down) { down = false; Idrive_Send("wheel", { key: key, down: 0 }); } };
+        b.addEventListener("pointerdown", (e) => { if (e.button) return; down = true; Idrive_Send("wheel", { key: key, down: 1 }); });
+        b.addEventListener("pointerup", up);
+        b.addEventListener("pointerleave", up);
+        b.addEventListener("pointercancel", up);
+    } else b.addEventListener("click", () => Idrive_Send("wheel", { key: key }));
+}
+Cluster_Draw();

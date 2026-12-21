@@ -28,12 +28,13 @@ static void check(const char* what, const std::vector<uint8_t>& got, const char*
 int main() {
     using namespace kombi;
     std::vector<Row> r;
-    // the HMI's phone list (Bluetooth phone, trace 1, list 02)
+    // the HMI's phone list (Bluetooth phone, trace 1, list 02); "Iubi \u2665" goes as "Iubi" since 2026-12-19 (the
+    // cluster showed the heart as '?')
     const char* names[9] = { "+40750456696", "Radu, Mircea", "300", "Tati", "Iubi \xe2\x99\xa5", "+40752778542",
                              "0740659895", "0219752", "0219544" };
     for (int i = 0; i < 9; ++i) r.push_back(textRow(names[i], true));
     check("phone list", content(0x02, r),
-          "00000000010202000100002b00340030003700350030003400350036003600390036000000000202020001000052006100640075002c0020004d00690072006300650061000000000302020001000033003000300000000004020200010000540061007400690000000005020200010000490075006200690020266500000000060202000100002b00340030003700350032003700370038003500340032000000000702020001000030003700340030003600350039003800390035000000000802020001000030003200310039003700350032000000000902020001000030003200310039003500340034000000ffff02ffffff000000ff");
+          "00000000010202000100002b00340030003700350030003400350036003600390036000000000202020001000052006100640075002c0020004d006900720063006500610000000003020200010000330030003000000000040202000100005400610074006900000000050202000100004900750062006900000000060202000100002b00340030003700350032003700370038003500340032000000000702020001000030003700340030003600350039003800390035000000000802020001000030003200310039003700350032000000000902020001000030003200310039003500340034000000ffff02ffffff000000ff");
     Info pi = phoneListInfo(); pi.phone = 1; pi.signal = 2;
     check("phone list info", info(0x02, pi), "0208010002000000000000030102");
     check("phone list position", position(0x02, 9, 0, 1), "02000900000001");
@@ -86,11 +87,16 @@ int main() {
     check("closed content", content(0x81, std::vector<Row>()), "000000ffff81ffffff000000ff");
     check("closed position", position(0x81, 0, 0, 0), "81000000000000");
     check("closed info", info(0x81, closedInfo(2)), "8100000002000000000000000000");
-    // broken UTF-8 and characters outside the BMP become '?'
+    // broken UTF-8, characters outside the BMP (emoji) and symbols are left out, a space in their place (since
+    // 2026-12-19: '?' until then, "Iubi ?" on the car)
     r.clear();
     r.push_back(textRow("a\xff" "b\xf0\x9f\x98\x80" "c", true));
     s = content(0x01, r);
-    check("broken text", std::vector<uint8_t>(s.begin() + 10, s.begin() + 20), "0061003f0062003f0063");
+    check("broken text", std::vector<uint8_t>(s.begin() + 10, s.begin() + 20), "00610020006200200063");
+    r.clear();
+    r.push_back(textRow("Iubi \xe2\x9d\xa4\xef\xb8\x8f", true));   // Iubi and a red heart (U+2764 U+FE0F)
+    s = content(0x01, r);
+    check("a heart after a name", std::vector<uint8_t>(s.begin() + 10, s.begin() + 22), "0049007500620069000000ff");
     printf("%d of %d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }

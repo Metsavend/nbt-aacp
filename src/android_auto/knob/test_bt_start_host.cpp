@@ -25,6 +25,9 @@ int main() {
     check("connected 1 s later, else the car first", btstart::connectAfter(true) == 1000 && btstart::connectAfter(false) == 5000);
     check("a start without a leftover: the car has 10 s", btstart::firstRound(false) == 10000);
     check("after a session as before", btstart::firstRound(true) == 15000);
+    check("the start's give-back: a phone the car's telephone leaves it, as before", btstart::leaveAsItIs(true, false));
+    check("... not while nbt_carplay waits: that phone may be a friend's (2026-12-21)", !btstart::leaveAsItIs(true, true));
+    check("... no phone: given back", !btstart::leaveAsItIs(false, false) && !btstart::leaveAsItIs(false, true));
     check("reclaim: fires immediately when busy and idle", btstart::shouldReclaimIap(5000, 0, 0, true, true));
     check("reclaim: skipped when not busy", !btstart::shouldReclaimIap(5000, 0, 0, false, true));
     check("reclaim: skipped when BT command already running", !btstart::shouldReclaimIap(5000, 0, 0, true, false));

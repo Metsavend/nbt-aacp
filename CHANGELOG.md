@@ -42,6 +42,97 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
+  went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
+  roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
+  cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
+- The web page's messages and questions (reboot, replace files, install, the menu's confirmations, the microphone's
+  https) in Bootstrap dialogs instead of the browser's alert / confirm boxes: host (drawn in a browser).
+- Live view: the steering wheel's PHONE too (our phone list, or answer / end the iPhone's call); a list moved from the
+  page no longer closes with the HMI's own (which never saw the page's keys), only 5 s after the page's last key; the
+  track list drawn as the cluster shows it, its three rows in place, the focus moving: host.
+- The cluster's lists leave emoji and symbols out ("Iubi ♥" showed as "Iubi ?"); "…" stays (BMW's own texts have it):
+  host.
+- Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
+  characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
+  are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
+- Plain 6WA, roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near (from 320 m)
+  our own roundabout, BMW's small one drawn large (three arcs with arrowheads), the exit number in its middle. Straight
+  on near: BMW's near view's arrow alone, no longer the same picture as far away. Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
+- BMW's own drawing is the default again: a plain turn keeps BMW's far arrow from 320 m (no big turn arrow) and a
+  destination BMW's own arrival view (no chequered flag), on every car. With BMW's files the 6WB and its HUD get the
+  same messages as the 12-17 build that was driven (28 of 28 simulator runs, street text aside): simulated. The filled
+  blob at sharp turns on a 6WA (discussion 102) came from the big arrow.
+- Features > "Own navigation arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
+- 6WB Head-Up Display: BMW's line colours, so a roundabout's road stubs are orange with a dark core instead of white
+  bars over the ring. The HUD takes a line colour (218) only as a Start, as BMW's navigation sends it; sent as a
+  StartResultAck it was refused every time (error 04, car logs) and the lines kept the HUD's white: simulated.
+- 6WB: after an icon we do not know (Waze's flag), the next turn showed BMW's small symbol without its arrow: fixed,
+  simulated.
+- 6WB and its HUD in Sport or at night: some parts orange, some white. Our own arrow and lanes now use BMW's arrow
+  colour and our lines get their own colour; and the cluster keeps the colour a part had when it was drawn, so
+  everything is drawn again when day / night or the drive mode changes: simulated. Whether the head unit tells the
+  plug-in the drive mode is not known yet (`/fs/ram3/nbt-aa-drivemode` shows it).
+- The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
+  where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
+- The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
+- While Waze computes its route again ("Rerouting", "Proceed to route" on the AltScreen) the cluster keeps the card it
+  shows, as long as Waze does; it went blank at each recalculation. An empty AltScreen (the navigation ended) still
+  clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
+  unchanged).
+- The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
+  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
+  added as a known icon: host.
+- CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. While the iPhone has more than 4
+  messages unanswered, turns are held and added up, then sent as one report when it has caught up (car 2026-12-19:
+  sent at once, two messages a step, the iPhone fell 129 behind in 7 s, stopped reading and ended the session). The
+  event connection is sent on outside the session lock: a send the iPhone did not take held that lock for ever and
+  the session's end hung. A backlog of unanswered messages is logged. While the iPhone is behind, the car's position
+  is held back too (4 sentences a second over the same connection), and a send it does not take is given up only
+  after 20 s (3 s cut a stall a throttled iPhone would have come out of; it ended the session 30 s later: car
+  2026-12-19): host.
+- Volume display: Settings > Features > "Volume display: BMW / Compact / Off" in place of the checkbox "Show volume
+  changes": Compact is a small CarPlay-style bar at the top of the picture (376x48, slides in and fades out, with an
+  icon for music, a call or a voice prompt), by RobertStaceyCodes (PR 148); an install with the checkbox unticked
+  shows Off: host (drawn on the PC), not yet in a car.
+- Wireless CarPlay on a still screen: the picture no longer blinks off. The iPhone's empty message each second goes on
+  to nbt_decoder as a keep-alive that keeps its last picture; the key frames asked for to keep it are gone (one
+  answer over 5 s hid the picture: 6 times in 7 minutes, car 2026-12-19): host.
+- Waze's speed sign is looked for only in the top half of the picture (top right on the map, elsewhere on the home
+  screen), not on the whole picture: red with white digits low on the map was read as a limit (90 as 50 and 5 right
+  after recalculations): host.
+- The alert also while Waze pulses a new speed limit (and 4 s after), and with Waze's report cards ("Still there" /
+  "Not there": a pothole, police, a hazard), found by their blue button; the amber badge as before: host.
+- The alert triangle's rim as three sides meeting in mitred corners (its base showed doubled), its "!" narrowing
+  downwards with a round dot; the sign's digits round (curves in 15 degree steps), the 4 without its notch, no slit in
+  the 8: host.
+- The speed sign's fast path (readback, reading the car's decoded surface) is on by default: off only with
+  `decoder.snreadback-off` in the package folder; the old opt-in `decoder.snreadback` is ignored. It still falls back
+  to key frames by itself where the surface cannot be read (owner: it works fine): host.
+- Waze's speed sign on the fast path (readback): read every 500 ms, a new one confirmed after 150 ms (was
+  1000 / 250 ms), each read the whole picture: host.
+- The web page's Cluster tab: a demo of our scenes, exactly what is set (every turn nbt_cluster knows, exit number
+  and angle, distance, street, lanes, speed limit, alert) or a colour test (the 32 colour numbers as squares, to see
+  each by day and by night), not kept after a restart; and a 6WA's layout (the drawing's move and size, the speed sign's and
+  the alert's place and size), kept until "Revert to defaults" (docs/CLUSTER-GUIDANCE.md): host (the page drawn in a
+  browser), not yet in a car.
+- **Waze's turn card off the iPhone's second screen.** With "Show Waze arrows from the CarPlay picture", nbt_carplay
+  gives the iPhone CarPlay's instrument-cluster screen (1280 x 200) with the turn card alone, and reads it: the arrow
+  or the roundabout with its number, the distance, the whole street with its Romanian letters, the lanes and the next
+  turn, whatever the main screen shows (another app, iDrive's own pages). Apple Maps and Google Maps still come first;
+  without that screen nothing is shown. The main picture is no longer read for the card. Host: a drive recorded
+  through ChairPlay (2929 pictures, 530 cards reviewed, all read right; 49 streets and 54 rings drawn with the
+  iPhone's font), the stream as the iPhone sends it through nbt_carplay's own code; not yet in a car.
+- Waze's speed sign: read off the main picture only while Waze guides, with one key frame every 2 s (was one every
+  second whenever the Waze arrows were on, guided or not): host.
+- 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
+- Route (the tab was "Route Simulation"): a right click on the map picks where the drive starts (again: clears it); a left click is still
+  the destination: host (the page's script checked, not tried in a browser).
+- Waze's speeding pulse (the new limit as a big red disc for 2 to 3 s) is read as the speed sign, so a lower limit
+  counts at once: host (drawn discs 49 and 120 px high, 30 to 130).
+- A roundabout's exit number in BMW's pictures (6WA): beside the far view's small roundabout, in the middle of the near
+  view's ring; from Android Auto's maneuver and the iPhone's route guidance: host (drawn from BMW's files on a PC).
+- A street line of several streets joined with " • " shows the first (`nav-street-segment` picks another).
 - Waze's roundabouts read again: the ring half dim grey, in every frame (at times the map's grey was taken for the
   card's), and the ring with the exit's number (taken as a four-way roundabout's: 1 right, 2 straight on, 3 left);
   a slight turn no longer read as a destination flag, and "7,8 km" read (its comma under the 7): host, on 13
@@ -52,8 +143,6 @@ switched on.
   road sign (white, a red ring, black digits). BMW's lines and circles go as filled shapes (a 6WA draws no lines:
   roundabouts showed only their white parts). Areas of the cluster left on by others are switched off at each
   start of the guidance (they lay over the sign as dark strips): car (one 6WA).
-- A plain turn shows BMW's turn arrow big from 320 m, as roundabouts, forks and exits show their big symbol
-  (BMW's big view has no turn picture: it shows a map of the junction there): car (6WA).
 - Waze's speed limit off the CarPlay picture: its narrow digits (90 read as 10 or 80 before), the 5 km/h sign,
   CarPlay at 800x480; a new limit only after two reads that agree: host (252 signs drawn from 9 fonts it has no
   pattern of: 206 right, 2 wrong, 44 not read; before 158, 56 and 38).
@@ -112,6 +201,8 @@ switched on.
 - After a CarPlay call with "Maintain Bluetooth" off, no music comes out of the car's call channel for a moment
   any more: car. The music is back about a second sooner after hanging up: host.
 - Recent calls and favourites in the cluster close together with iDrive's list instead of blinking back: host.
+- The track list after a roller turn no longer shows iDrive's "no result" till a push, on cars whose iDrive never
+  answers our list requests (discussion 40): host.
 - The Bluetooth source is asked for again when it was not back yet after a session: host.
 
 **Parking assistant and camera**
@@ -122,13 +213,24 @@ switched on.
   back from the park display or the side view: host (third fix: the page under the picture has no text while a
   session runs; the first two came too late in a car).
 - The side view and night vision take CarPlay's picture off as they open, like the park display: host.
+- BACK in R: CarPlay's picture comes back at once (a car log showed the page blank for 57 s, keys dropped, till the
+  gear left R), and the old picture shows about 170 ms less on a return: host.
+- Opening the park display twice no longer loses the way back to our page (pawel20let-jpg, discussion 151): host.
 
 **Connection and start**
 
+- Wireless: a friend's iPhone on the car's Bluetooth no longer takes the Wi-Fi and CarPlay from the driver's
+  (both kept failing, every 45 s); it waits while the car is asked for the driver's phone, and a phone picked in
+  iDrive no longer becomes the CarPlay phone: host.
+- Wireless: an iPhone still on our Wi-Fi from the session before starts again at once (2.1 s sooner): host.
 - Apple Maps' guidance into the cluster over wireless CarPlay: car. Its request is logged and asked again when
   nothing comes for 15 s.
 - CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
   plug-in): car, once (first picture 9.1 s after the head unit was ready).
+- After a failed CarPlay run the iPhone is reset over USB and tried again, later each time, 6 runs in all, instead of
+  being left alone after 3: not driven.
+- Wired CarPlay when the iPhone runs at full speed (12 Mbit/s): no more lost multiplexor and NCM data, which ended
+  sessions at the TLS or lockdown step: host.
 - Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
   the 1000 mA offer: car, on one F10.
 - The authentication chip's certificate is read when the iPhone asks, and a signature that BMW's iPod driver got in
@@ -146,6 +248,8 @@ switched on.
 - Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots, and its ZIP
   appears under its name only when it is complete.
 - The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
+- Wireless: the log says how the iPhone ended a session (how long since its last message, what it left unanswered),
+  and the 30 s line counts the iPhone's frames, the ones that never came and the other traffic on the channel.
 
 **For people who build it**
 
@@ -154,6 +258,80 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **BMW's own drawing the default again, own arrows as a setting (simulated):** `gv::bigTurn` and the chequered flag
+  are taken out on every car (`viewOf` keeps the far view for a plain turn, `ownShape` is only an unknown icon), so
+  with BMW's files the 6WB and its HUD send what the driven 12-17 build sent. The plain 6WA keeps its own near ring,
+  straight-on arrow and lane row (its whole-field layout has no BMW trace). After an unknown icon the 6WB's far branch
+  redraws BMW's arrow (`drawn == -1`). Features > "Own navigation arrows instead of BMW's *" (`nav-own-arrows`)
+  leaves BMW's shapes unread.
+- **One colour in Sport and at night on the 6WB (simulated):** the KOMBI (16E6 007.000.001) gives a fill its 21B
+  colour and a line its 218 colour, each resolved in the current mode when the setter comes; our arrow and lanes used
+  index 02, not BMW's 04, and our lines had no 218. Now 04 and a 218 after each colour. A setter went only on a change,
+  so parts drawn before a day / night or drive mode change kept the old colour: on a change of
+  `/fs/ram3/nbt-aa-headlights` or `/fs/ram3/nbt-aa-drivemode` (CDS `driving.mode`, logged) the 6WB's navigation is
+  drawn again with fresh setters. Tests `regress/cluster_colours`, `regress/mode_redraw`.
+- **Reverse and the park display (host):** `pdc_state.hpp` no longer keeps the picture off while the gear is R after
+  BACK; nbt_carplay looks for our page at every message while paused instead of every 200 ms; a park display opened
+  again keeps the saved return (pawel20let-jpg's preserveParkReturn, discussion 151). The emulator has no gear, PDC
+  or camera: not driven.
+- **A friend's iPhone on the car's Bluetooth (host):** the iPhone's iAP2 4e0e names its Bluetooth address; one that is
+  not `bt-user` gets no Wi-Fi details for 45 s while nbt_knob asks the car for the driver's phone, and a phone picked in
+  iDrive is no longer written as `bt-user`. Our access point takes one station, so the friend's phone kicked the
+  driver's off every 45 s.
+- **Wireless restarts and logs (host):** an iPhone whose lease came before it asked starts without the 2 s wait; the
+  log says how the iPhone ended a session, and the 30 s line counts its frames, lost frames by PN and the channel's
+  other traffic. In the driven logs of 12-18 every drop was the iPhone ending a healthy session.
+
+- **Start-up after switching off in CarPlay (logisk, PR 113; car-tested on an F31 NBT_B13185A):** iDrive reopened our
+  page as its last screen before the plugin had it and fell back to Settings > Control display. The plugin now makes
+  iDrive store home as its last screen (a hook on its last-screen save, found at run time), presses MENU at the
+  switch-off, and sends MENU once at the next start as the fallback. Show requests wait while the key is off (a phone
+  that connects after unlocking comes to the front after START), and "Open when connected" waits for the first picture,
+  so the status pages no longer flash up. The last-screen lines go to `lum.log` in the package. `build_all.py
+  --install --port` for head units with SSH on another port. Other cars: the hook attaches where iDrive's save is found
+  the same way; not tested on other builds.
+
+- **Waze's turn card off the iPhone's second screen (host, not driven):** Waze gives CarPlay's route guidance nothing
+  but its name. With "Show Waze arrows from the CarPlay picture" nbt_carplay declares CarPlay's instrument-cluster screen
+  in /info (stream 111, 1280 x 200, 292 x 46 mm, the turn card alone: `maps:/car/instrumentcluster/instructioncard`),
+  decodes it on the CPU (FFmpeg 2.8, linked into nbt_carplay), reads each changed picture against templates recorded
+  off Waze's card (`cp_alt_card.h`, `cp_alt_tpl.h` from `scripts/alt_card_templates.py`; unseen letters from Inter
+  4.1, SIL OFL) and writes it into nav.state once it stood 300 ms (`cp_alt.c`, `cp_alt_pub.h`), never over the
+  iPhone's own route guidance. Recorded through ChairPlay (local, not committed): 2929 pictures, 530 cards reviewed,
+  all read right, 0.7 ms a picture on a PC, 62 % of the pictures not read again; 49 streets and 54 rings drawn with
+  the iPhone's font. The main picture is read for the speed sign alone, while Waze guides, a key frame each 2 s.
+- **A roundabout's exit number in BMW's pictures (host, 6WA):** nav.state gets `exitno=` (the AltScreen card's ring;
+  Android Auto's maneuver exit_number and its older turn event's turn_number; the iPhone's exits 1..19); a 6WA with BMW's shapes draws it in white
+  stroke digits (the speed sign's) right of the far view's small roundabout symbol, and centred in the near view's ring
+  (`gv::exitNumberAt`), on roundabouts only. The 6WB is not done.
+- **CarPlay tries again after a failed run, with a USB reset (not driven):** after a run that failed, the next
+  nbt_carplay found the iPhone still in its CarPlay configuration; its multiplexor answered but lockdown did not (`tcp:
+  port 62078 did not answer`, all 4 second runs of 2026-12-17), and after 3 short runs in about 50 s native_service left
+  the iPhone alone until it was unplugged. Now each run that ends within 60 s is followed by a USB reset of the iPhone
+  (`oneplus_native --reset`, as for Android phones since 2026-11-12: it comes back fresh, and the car tries high speed
+  again) and a wait of 2, 4, 8, 16, then 30 s. The 6th early end in a row still leaves it alone until it is unplugged
+  (about 3 minutes in all); unplugging gives all tries again. native.log: `[native] nbt_carplay ended early (1 of 6):
+  USB reset of the iPhone (bus B device D), again in 2 s`, the reset's own output in `reset.log`
+  (`nbt_native_service.c`).
+- **The multiplexor's TCP takes only the next bytes (host-tested, not driven):** `tcp_poll()` took every payload
+  whatever its sequence number, so a piece lost on the USB link (see the entry below) or a repeated one went into the
+  lockdown / TLS stream unnoticed and the handshake only timed out. Now only what follows what came so far is taken; a
+  repeat (or the part of a segment that was had already) is dropped, a segment after a gap too, and the last
+  acknowledgement goes out again. The log says so, 3 times each per connection: `tcp 62078: N bytes that start M bytes
+  after the next one expected (lost on the way): dropped`, `tcp 62078: N bytes that had come already: dropped`
+  (`cp_lockdown.c`, `tcp_new_part` in `cp_lockdown.h`, `test_tcpseq_host.c`).
+- **Wired CarPlay on a full-speed USB link (host-tested, not driven):** in 7 captures of 2026-12-17 every session that got as
+  far as "mux: version 2" ended with `tls: handshake: -0x6800 SSL - The operation timed out` or `lockdown: answer of N
+  bytes not read`. In all of them the iPhone had failed to start at high speed (`EHCI - Error on Control Transfer`,
+  `Get device descriptor failed 5`) and ran on the full-speed companion controller (slog `bus 1 ... speed 0`, 64-byte
+  packets). There io-usb lost the start of the iPhone's next transfer after a short one (`udi__async_cbf: invalid urb
+  ... (path 1, ...)`: 327 of 328 such lines on that bus; TLS timed out 8 s and lockdown 10 s after an ep 133 line, their
+  waits; each `ncm: N bytes outside a block skipped` came in the same second as an ep 136 one). Most likely a read of
+  16384 / 18432 bytes is several OHCI transfer descriptors and those after a short packet take the next data. On a
+  full-speed link a read now asks for 4096 bytes at most (one descriptor); the multiplexor and NCM put their frames
+  together as before. The log says `usb: interface N is on a full-speed link ...`, and a transfer that does not end
+  complete is logged (`usb: pipe 85: a transfer ended with status ...`, 5 times per pipe). High speed is unchanged. Why
+  the iPhone does not get high speed there is not known (`cp_usb.c`, `cp_usb.h`, `test_usb_host.c`).
 - **Route Simulation in the web page (host):** a tab of `nbt_remote` with an OpenStreetMap map (Leaflet 1.9.4): click
   the destination, the browser asks OSRM for the route and makes the drive as `scripts/fake_drive.py` does (the same
   points: compared on one route), from the simulated position while a drive is there, else the car's. Start sends it in

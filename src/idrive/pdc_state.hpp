@@ -10,7 +10,7 @@
 // - second reverse: R, N, P; neither PDCStatus 2 nor the display's close (open=0) came, so "on" never ended. The
 //   hidden flag stayed: CarPlay sent no pictures, nbt_knob dropped every key as "page not on screen", and the
 //   full-screen hold page kept MENU from iDrive until the engine went off. Now our page getting the focus ends it when
-//   the gear is not R and it has been on for a while: iDrive is showing our page, so its park display is not.
+//   it has been on for a while: iDrive is showing our page, so its park display is not.
 #ifndef PDC_STATE_HPP
 #define PDC_STATE_HPP
 
@@ -46,19 +46,30 @@ inline bool cameraDisplayOpening(int macroApp, bool open, const int apps[3], boo
     return open && (macroApp == apps[0] || (overOurPage && oeIsMacroApp(macroApp, apps)));
 }
 
-// our page got the focus while the parking assistant counts as on: over when the gear is not R (gear -1 = not known
-// yet) and it has been on for kPdcFocusMinMs
-inline bool pdcOverOnOurFocus(bool pdcOn, int gear, long long msSinceOn)
+// iDrive opening its park display again while it still counts as on: the return to our page saved by the first open
+// stays. Car F06 (discussion 151, three of four cycles): a second open=1 2.6 to 2.9 s after the first, with
+// holdFocused=0 (the first had taken the focus), saved no return, and at the close iDrive did not bring our page back
+// within 6 s. From pawel20let-jpg's F06-001 patch.
+inline bool preserveParkReturn(int macroApp, int parkApp, bool pdcOn, bool savedHold)
 {
-    return pdcOn && gear != kGearReverse && msSinceOn >= kPdcFocusMinMs;
+    return macroApp == parkApp && pdcOn && savedHold;
 }
 
-// the same while our page keeps the focus (TargetPoll, every 250 ms). Car 2026-12-16: BACK in R brought our page back
-// (still R: stays on), then N and P with no off and no new focus: the hold page without the picture, every key dropped,
-// until the driver opened our page again 11 s later. Our page in front: the park display is not.
-inline bool pdcOverInFront(bool pdcOn, bool ourPageFocused, int gear, long long msSinceOn)
+// our page got the focus while the parking assistant counts as on: over when it has been on for kPdcFocusMinMs, in R
+// too. Car 2026-12-18 (f10test33): BACK in R brought our page back at 210.410 and the car stayed in R until 267.181;
+// with R keeping it on, that was 56.8 s of the hold page without the picture, every key dropped. BMW's camera stream
+// ends within a second of BACK (car 2026-12-16, system log 00:06:46), and our picture coming back while it closes is
+// the usual return (car 2026-12-17, f10test31: window 1024 shown before the capture thread stopped).
+inline bool pdcOverOnOurFocus(bool pdcOn, long long msSinceOn)
 {
-    return ourPageFocused && pdcOverOnOurFocus(pdcOn, gear, msSinceOn);
+    return pdcOn && msSinceOn >= kPdcFocusMinMs;
+}
+
+// the same while our page keeps the focus (TargetPoll, every 250 ms): a focus that came within kPdcFocusMinMs. Our page
+// in front: the park display is not.
+inline bool pdcOverInFront(bool pdcOn, bool ourPageFocused, long long msSinceOn)
+{
+    return ourPageFocused && pdcOverOnOurFocus(pdcOn, msSinceOn);
 }
 
 // The hold page's lines (user 2026-12-17: "Device connected" flashed at R and at every return from the park display

@@ -32,10 +32,11 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav only (Features: "Show Waze arrows from the CarPlay picture", and the arrows
- *     not off: no cluster-nav-off), reads Waze's turn card, and with decoder.speedlimit ("Phone map speed limit") its
- *     speed limit sign, off the picture ("the turn card read off the picture"); with --hw and decoder.snreadback reads
- *     directly from the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
+ *   screen-nav: with decoder.screennav (Features: "Show Waze arrows from the CarPlay picture", and the arrows not
+ *     off: no cluster-nav-off) and decoder.speedlimit ("Phone map speed limit"), reads Waze's speed limit sign off the
+ *     picture while Waze guides ("the speed sign read off the picture"; Waze's turn card is read off the iPhone's
+ *     second screen by nbt_carplay since 2026-12-19, cp_alt.c); with --hw and readback (on unless decoder.snreadback-off) reads directly from
+ *     the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -149,7 +150,7 @@ enum { DECODER_H264 = 3, HW_HANDLES = 20, HW_GIVE_UP = 10 };
 static void* nv_method(void* obj, int index) { return (*(void***)obj)[index]; }
 
 /* Serializes all libnmsdk INvVideo / NVVA calls (g_car.nv methods, sub_mixer, NVVAVideoSurfaceGetBits, nvvaMemfetch2D)
- * ONLY while hardware surface readback is active (g_nv_lock_on == 1: CarPlay + --hw + decoder.snreadback + Waze
+ * ONLY while hardware surface readback is active (g_nv_lock_on == 1: CarPlay + --hw + readback on + Waze
  * screennav/speedlimit on). CNvVideoKDWM executes every INvVideo call synchronously (QueueTaskAndWait) on one worker
  * thread and writes to NVVA's GPU DMA channel (device + 0x534) without internal locking (car 2026-12-16: unlocked
  * concurrent GetBits wedged VideoRenderFrame with 0x80190053 after ~17 s). When g_nv_lock_on == 0, nv_lock / nv_unlock
@@ -239,7 +240,8 @@ static struct {
     long long refresh_at, hide_from, last_picture, state_read, stopped_since;
     long long away_at;   /* the last moment our page was not on the screen (nbt_picture_stale.h) */
     int running, stale_said;
-} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0};
+    long long last_alive;   /* the phone's last keep-alive (CP_ALIVE): its last picture stands */
+} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0};
 
 /* the window and the subpicture are changed by the main thread (window_policy, a new or reconfigured stream, the end
  * of a session) and by the notice thread (notice_apply): one at a time. Taken before g_box.lock, never after it.
@@ -1146,6 +1148,15 @@ static const unsigned char g_vol_rgb[6][3] = {
     {250, 246, 196},  /* VOL_CREAM: the bar's fill */
     {252, 253, 246},  /* VOL_PALE: the fill's edges and bright end, the speaker */
 };
+/* Opt-in compact top pill palette (decoder.volpill): neutral obsidian/white, immune to R/B swap. */
+static const unsigned char g_vol_pill_rgb[6][3] = {
+    {16, 18, 22},     /* VOL_DARK: obsidian glass pill (also notice bg) */
+    {96, 102, 112},   /* VOL_LIGHT: crisp 1 px pill outline + muted text */
+    {170, 178, 188},  /* VOL_EDGE: mid-tone anti-alias */
+    {42, 48, 56},     /* VOL_TRACK: slim rounded empty track */
+    {245, 247, 250},  /* VOL_CREAM: crisp CarPlay white bar fill */
+    {255, 255, 255},  /* VOL_PALE: pure white icon, highlight & % text */
+};
 
 static struct {
     void* stream;   /* the stream the subpicture belongs to */
@@ -1166,12 +1177,16 @@ static struct {
 static struct {
     long seq;          /* the last line's number; -1 = none read yet (the first is only the starting point) */
     int level, max, muted, type;
-    int fade;          /* the fade-out step in the frame, 0 = not fading */
-    long long until;   /* shown until (monotonic ms), then faded out */
+    int fade;          /* stock: fade-out step (0 = not fading); pill: phase (0 idle, 1 in, 2 hold, 3 out) */
+    long long until;   /* stock: shown until (monotonic ms); pill: monotonic ms when current phase began */
+    int drawn_x, drawn_y, drawn_w, drawn_h; /* last blitted rectangle in g_sub.frame for clean erase */
+    int last_alpha;    /* pill: last rendered 4-bit alpha scale (0..15) */
+    int disp_fill;     /* pill: smoothly eased bar fill in pixels (x16 fixed-point) */
     long long read_at; /* the file is read at most every VOL_POLL_MS */
     int off;           /* decoder.novolume */
+    int pill;          /* decoder.volpill: compact CarPlay-style top pill with slide/fade animation */
     unsigned shown;    /* how many times, for the log */
-} g_vol = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+} g_vol = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the frame rate overlay's state (fps_policy) */
 enum { FPS_W = 232, FPS_H = 34, FPS_X = 12, FPS_Y = 12, FPS_RADIUS = 8 };
@@ -1380,8 +1395,9 @@ static void sub_palette_make(uint8_t palette[48])
     for (int k = 0; k < SUB_BOX_STEPS; ++k)
         sub_ycrcb(g_bg_r + (fg - g_bg_r) * k / n, g_bg_g + (fg - g_bg_g) * k / n, g_bg_b + (fg - g_bg_b) * k / n,
                   palette + 3 * (SUB_BOX_FIRST + k));
+    const unsigned char (*const vrgb)[3] = g_vol.pill ? g_vol_pill_rgb : g_vol_rgb;
     for (int k = 0; k < 6; ++k)
-        sub_ycrcb(g_vol_rgb[k][0], g_vol_rgb[k][1], g_vol_rgb[k][2], palette + 3 * (VOL_DARK + k));
+        sub_ycrcb(vrgb[k][0], vrgb[k][1], vrgb[k][2], palette + 3 * (VOL_DARK + k));
     if (g_notice_colour) {   /* OnSubPicturePalette writes [R, G, B, 0xff] from (Y, Cr, Cb) without clamping, while
                               * NVVAOutputSurfacePutBitsIndexed reads little-endian 0xAARRGGBB ([B, G, R, A]). Swap
                               * R and B on input so the output stays in 0-255 (swapping Cr/Cb after sub_ycrcb wrapped
@@ -1439,6 +1455,7 @@ static void panel_open(void)
         say("panel: out of memory");
         return;
     }
+    g_vol.pill = access(RT_DIR "/decoder.volpill", F_OK) == 0;
     uint8_t palette[48];
     sub_palette_make(palette);
     void* nv = g_car.nv;
@@ -1592,10 +1609,40 @@ static void vol_text(const char* t, int x, int top)
     }
 }
 
-/* centred, its middle at 2/3 of the height; clear of the navigation bar (g_lay). "Alternative overlay position"
- * leaves it alone (only the trip box moves). */
+/* Opt-in compact CarPlay-style top pill (decoder.volpill): 376 x 48, full-radius pill centred across the non-dock
+ * area at y = 14, sliding down with cubic ease-out + fade-in and sliding back up on dismiss. Reuses the same static
+ * pixel buffers as the stock 540 x 84 popup (376 x 48 < 540 x 84). */
+enum { PILL_W = 376, PILL_H = 48, PILL_RADIUS = 24, PILL_ALPHA = 13 };
+enum { PILL_SHOW_MS = 1800, PILL_IN_MS = 180, PILL_OUT_MS = 220 };
+enum { PILL_Y_TARGET = 14, PILL_Y_START = -24, PILL_Y_END = -18 };
+enum { PILL_ICON_X = 20, PILL_ICON_W = 24, PILL_ICON_H = 24 };
+enum { PILL_BAR_X = 56, PILL_BAR_W = 228, PILL_BAR_H = 10, PILL_BAR_Y = (PILL_H - PILL_BAR_H) / 2, PILL_BAR_R = 5 };
+enum { PILL_TEXT_RIGHT = PILL_W - 18, PILL_TEXT_TOP = (PILL_H - PANEL_FONT_HEIGHT) / 2 + 1 };
+
+static int vol_w(void) { return g_vol.pill ? PILL_W : VOL_W; }
+static int vol_h(void) { return g_vol.pill ? PILL_H : VOL_H; }
+
+static int pill_text_width(const char* t)
+{
+    int w = 0;
+    for (; *t; ++t)
+        w += panel_glyphs[panel_glyph((unsigned char)*t)].advance;
+    return w;
+}
+
+/* Centred: stock at 2/3 height (clear of navbar), pill at top centred across the non-dock area. */
 static int vol_x(void)
 {
+    if (g_vol.pill) {
+        const int avail = g_sub.fw - g_lay.bar;
+        const int base = g_lay.right ? 0 : g_lay.bar;
+        int x = base + (avail - PILL_W) / 2;
+        if (x < 0)
+            x = 0;
+        if (x + PILL_W > g_sub.fw)
+            x = g_sub.fw - PILL_W;
+        return x;
+    }
     const int x = (g_sub.fw - VOL_W) / 2;
     if (!g_lay.right && x < g_lay.bar)
         return g_lay.bar;
@@ -1606,7 +1653,7 @@ static int vol_x(void)
 
 static int vol_y(void)
 {
-    return g_sub.fh * 2 / 3 - VOL_H / 2;
+    return g_vol.pill ? PILL_Y_TARGET : g_sub.fh * 2 / 3 - VOL_H / 2;
 }
 
 /* squared distance of the point from the segment a-b */
@@ -1656,9 +1703,190 @@ static int vol_cover(int col, int row, double inset)
 /* the popup without its fill (alpha << 4 | index): only when the speaker or the name changes; the corners, outline,
  * speaker and name take some 20 ms on the car's processor, too long for every step (user 2026-11-27: laggy) */
 static uint8_t g_vol_base[VOL_W * VOL_H];
-static int g_vol_base_muted = -1, g_vol_base_type = -1;
+static int g_vol_base_muted = -1, g_vol_base_type = -1, g_vol_base_pill = -1, g_vol_base_wave = -1;
+
+/* 24x24 vector icon for pill mode: speaker (+ waves / mute X), tilted telephone handset, or prompt microphone. */
+static int pill_icon(double x, double y, int muted, int type, int wave_tier)
+{
+    if (type == 2 && !muted) {
+        const double ux = (x - 12.0) * 0.7071 + (y - 12.0) * 0.7071;
+        const double uy = -(x - 12.0) * 0.7071 + (y - 12.0) * 0.7071;
+        if (ux >= -7.0 && ux <= 7.0) {
+            const double bend = -2.0 + 0.045 * ux * ux;
+            if (fabs(uy - bend) <= 2.1)
+                return 1;
+        }
+        if ((ux + 6.4) * (ux + 6.4) / 6.2 + (uy - 1.6) * (uy - 1.6) / 10.5 <= 1.0)
+            return 1;
+        if ((ux - 6.4) * (ux - 6.4) / 6.2 + (uy - 1.6) * (uy - 1.6) / 10.5 <= 1.0)
+            return 1;
+        return 0;
+    }
+    if (type != 1 && type != 2 && !muted) {
+        if (x >= 9.0 && x <= 15.0 && y >= 5.0 && y <= 12.5)
+            return 1;
+        if ((x - 12.0) * (x - 12.0) + (y - 5.0) * (y - 5.0) <= 9.0)
+            return 1;
+        if ((x - 12.0) * (x - 12.0) + (y - 12.5) * (y - 12.5) <= 9.0)
+            return 1;
+        const double dx = x - 12.0, dy = y - 11.5;
+        const double r = sqrt(dx * dx + dy * dy);
+        if (dy >= 0.0 && fabs(r - 6.0) <= 1.15)
+            return 1;
+        if (seg_dist2(x, y, 12.0, 17.5, 12.0, 21.0) <= 1.2)
+            return 1;
+        if (seg_dist2(x, y, 8.5, 21.0, 15.5, 21.0) <= 1.2)
+            return 1;
+        return 0;
+    }
+    if (x >= 2.0 && x <= 6.5 && y >= 8.5 && y <= 15.5)
+        return 1;
+    if (x >= 6.5 && x <= 12.5) {
+        const double half = 3.5 + 5.0 * (x - 6.5) / 6.0;
+        if (fabs(y - 12.0) <= half)
+            return 1;
+    }
+    if (muted || wave_tier == 0) {
+        return seg_dist2(x, y, 15.0, 8.0, 22.0, 16.0) <= 1.35 ||
+               seg_dist2(x, y, 22.0, 8.0, 15.0, 16.0) <= 1.35;
+    }
+    const double dx = x - 12.0, dy = y - 12.0;
+    if (dx > 1.5 && fabs(dy) <= dx * 0.95) {
+        const double r = sqrt(dx * dx + dy * dy);
+        if (fabs(r - 4.8) <= 1.05)
+            return 1;
+        if (wave_tier >= 2 && fabs(r - 8.6) <= 1.05)
+            return 1;
+    }
+    return 0;
+}
+
+static int pill_cover(double col, double row, double w, double h, double rad, double inset)
+{
+    int in = 0;
+    const double r = rad - inset;
+    const double eff_r = r > 0 ? r : 0;
+    for (int sy = 0; sy < 4; ++sy)
+        for (int sx = 0; sx < 4; ++sx) {
+            const double x = col + (sx + 0.5) / 4.0, y = row + (sy + 0.5) / 4.0;
+            if (x < inset || y < inset || x > w - inset || y > h - inset)
+                continue;
+            const double cx = x < rad ? rad : x > w - rad ? w - rad : x;
+            const double cy = y < rad ? rad : y > h - rad ? h - rad : y;
+            in += (x - cx) * (x - cx) + (y - cy) * (y - cy) <= eff_r * eff_r;
+        }
+    return in;
+}
+
+static void pill_base(int muted, int type, int wave_tier)
+{
+    const int iy = (PILL_H - PILL_ICON_H) / 2;
+    for (int row = 0; row < PILL_H; ++row)
+        for (int col = 0; col < PILL_W; ++col) {
+            const int cover = pill_cover(col, row, PILL_W, PILL_H, PILL_RADIUS, 0.0);
+            if (!cover) {
+                g_vol_base[row * PILL_W + col] = 0;
+                continue;
+            }
+            const int inner = pill_cover(col, row, PILL_W, PILL_H, PILL_RADIUS, 1.15);
+            const double a = PILL_ALPHA / 15.0, ola = (1.0 + a) / 2.0;
+            const double w = cover > inner ? (double)(cover - inner) / cover : 0.0;
+            const double oa = ola * w, na = oa + a * (1.0 - oa);
+            int index = na > 0 && oa / na >= 0.45 ? VOL_LIGHT : VOL_DARK;
+            int alpha = (int)(na * 15.0 + 0.5);
+
+            const int bx = col - PILL_BAR_X, bry = row - PILL_BAR_Y;
+            if (bx >= 0 && bx < PILL_BAR_W && bry >= 0 && bry < PILL_BAR_H &&
+                pill_cover(bx, bry, PILL_BAR_W, PILL_BAR_H, PILL_BAR_R, 0.0) >= 8) {
+                index = VOL_TRACK;
+                alpha = 15;
+            }
+
+            const int ix = col - PILL_ICON_X, iry = row - iy;
+            if (ix >= 0 && ix < PILL_ICON_W && iry >= 0 && iry < PILL_ICON_H &&
+                pill_icon(ix + 0.5, iry + 0.5, muted, type, wave_tier)) {
+                index = muted ? VOL_LIGHT : VOL_PALE;
+                alpha = 15;
+            }
+
+            alpha = (alpha * cover + 8) / 16;
+            g_vol_base[row * PILL_W + col] = alpha ? (uint8_t)(alpha << 4 | index) : 0;
+        }
+    g_vol_base_muted = muted;
+    g_vol_base_type = type;
+    g_vol_base_pill = 1;
+    g_vol_base_wave = wave_tier;
+}
+
+static int vol_pct(int level, int max)
+{
+    if (max <= 0 || level <= 0)
+        return 0;
+    if (level >= max)
+        return 100;
+    return (level * 100 + max / 2) / max;
+}
+
+static void pill_draw(int fill_px, int pct, int muted, int type)
+{
+    const int wave_tier = (muted || pct <= 0) ? 0 : (pct > 35 ? 2 : 1);
+    if (g_vol_base_pill != 1 || muted != g_vol_base_muted || type != g_vol_base_type || wave_tier != g_vol_base_wave)
+        pill_base(muted, type, wave_tier);
+    memcpy(g_vol_px, g_vol_base, PILL_W * PILL_H);
+
+    if (!muted && fill_px > 0) {
+        if (fill_px > PILL_BAR_W)
+            fill_px = PILL_BAR_W;
+        const double fr = fill_px < PILL_BAR_H ? fill_px * 0.5 : (double)PILL_BAR_R;
+        for (int bry = 0; bry < PILL_BAR_H; ++bry) {
+            const int row = PILL_BAR_Y + bry;
+            for (int bx = 0; bx < fill_px; ++bx) {
+                if (pill_cover(bx, bry, fill_px, PILL_BAR_H, fr, 0.0) >= 8) {
+                    const int idx = (bry == 1 || bx >= fill_px - 2) ? VOL_PALE : VOL_CREAM;
+                    g_vol_px[row * PILL_W + PILL_BAR_X + bx] = (uint8_t)(15 << 4 | idx);
+                }
+            }
+        }
+    }
+
+    char label[12];
+    if (muted)
+        snprintf(label, sizeof(label), "MUTE");
+    else
+        snprintf(label, sizeof(label), "%d%%", pct < 0 ? 0 : pct > 100 ? 100 : pct);
+    int x = PILL_TEXT_RIGHT - pill_text_width(label);
+    const int hi = muted ? VOL_EDGE : VOL_PALE;
+    const int mid = muted ? VOL_LIGHT : VOL_EDGE;
+    for (const char* t = label; *t; ++t) {
+        const int g = panel_glyph((unsigned char)*t);
+        const unsigned char* bits = panel_bits + panel_glyphs[g].offset;
+        const int gw = panel_glyphs[g].width;
+        const int gx = x + panel_glyphs[g].left;
+        for (int row = 0; row < PANEL_FONT_HEIGHT; ++row) {
+            const int py = PILL_TEXT_TOP + row;
+            if (py < 0 || py >= PILL_H)
+                continue;
+            for (int col = 0; col < gw; ++col) {
+                const int px = gx + col;
+                if (px < PILL_BAR_X + PILL_BAR_W + 4 || px >= PILL_W - 6)
+                    continue;
+                const unsigned cov = bits[row * gw + col];
+                if (cov >= 56) {
+                    const int idx = cov >= 175 ? hi : (cov >= 105 ? mid : VOL_LIGHT);
+                    g_vol_px[py * PILL_W + px] = (uint8_t)(15 << 4 | idx);
+                }
+            }
+        }
+        x += panel_glyphs[g].advance;
+    }
+}
+
 static void vol_base(int muted, int type)
 {
+    if (g_vol.pill) {
+        pill_base(muted, type, muted ? 0 : 2);
+        return;
+    }
     const int by = VOL_BAR_Y, iy = VOL_BAR_Y + (VOL_BAR_H - VOL_ICON_H) / 2;
     vol_text(type == 1 ? "Entertainment" : type == 2 ? "Telephone call" : "Volume", VOL_BAR_X, VOL_TEXT_TOP);
     for (int row = 0; row < VOL_H; ++row)
@@ -1697,6 +1925,8 @@ static void vol_base(int muted, int type)
         }
     g_vol_base_muted = muted;
     g_vol_base_type = type;
+    g_vol_base_pill = 0;
+    g_vol_base_wave = -1;
 }
 
 /* the popup for level / max into g_vol_px: the base, then the fill (cream, its top and bottom rows and its end
@@ -1704,7 +1934,7 @@ static void vol_base(int muted, int type)
 static void vol_draw(int level, int max, int muted, int type)
 {
     static const unsigned char bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    if (muted != g_vol_base_muted || type != g_vol_base_type)
+    if (g_vol_base_pill != 0 || muted != g_vol_base_muted || type != g_vol_base_type)
         vol_base(muted, type);
     memcpy(g_vol_px, g_vol_base, sizeof(g_vol_px));
     const int inner = VOL_BAR_W - 4;   /* outline and a 1 px gap on each side */
@@ -1718,6 +1948,43 @@ static void vol_draw(int level, int max, int muted, int type)
             g_vol_px[row * VOL_W + col] = (uint8_t)(15 << 4 | index);
         }
     }
+}
+
+static void vol_clear(void)
+{
+    if (g_sub.vol_in) {
+        sub_put(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, 0);
+        g_sub.vol_in = 0;
+    }
+    g_vol.fade = 0;
+    g_vol.last_alpha = 0;
+}
+
+static void vol_put_rect(int x, int y, int w, int h, const uint8_t* src, int alpha15)
+{
+    if (g_sub.vol_in)
+        sub_put(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, 0);
+    if (alpha15 <= 0) {
+        g_sub.vol_in = 0;
+        g_vol.last_alpha = 0;
+        return;
+    }
+    const uint8_t* ptr = src;
+    if (alpha15 < 15) {
+        const int n = w * h;
+        for (int i = 0; i < n; ++i) {
+            const int a = ((src[i] >> 4) * alpha15 + 7) / 15;
+            g_vol_faded[i] = a ? (uint8_t)(a << 4 | (src[i] & 15)) : 0;
+        }
+        ptr = g_vol_faded;
+    }
+    sub_put(x, y, w, h, ptr);
+    g_vol.drawn_x = x;
+    g_vol.drawn_y = y;
+    g_vol.drawn_w = w;
+    g_vol.drawn_h = h;
+    g_vol.last_alpha = alpha15;
+    g_sub.vol_in = 1;
 }
 
 /* every window policy round: a new line in VOL_FILE shows the popup, VOL_SHOW_MS after the last one it goes */
@@ -1745,6 +2012,7 @@ static void vol_policy(long long now)
 {
     if (g_vol.off)
         return;
+    int dirty = 0;
     if (now >= g_vol.read_at) {
         g_vol.read_at = now + VOL_POLL_MS;
         char line[64] = "";
@@ -1765,27 +2033,114 @@ static void vol_policy(long long now)
             if (!first && g_win.shown == 1) {
                 if (g_vol.shown++ < 20)
                     say("volume: %d of %d%s", level, max, muted ? ", muted" : "");
-                if (!g_sub.vol_in || g_vol.fade || level != g_vol.level || max != g_vol.max ||
-                    muted != g_vol.muted || type != g_vol.type) {
-                    vol_draw(level, max, muted, type);
-                    sub_put(vol_x(), vol_y(), VOL_W, VOL_H, g_vol_px);
-                    if (g_notice_started)
-                        notice_on_top();
+                if (g_vol.pill) {
+                    const int pct = muted ? 0 : vol_pct(level, max);
+                    const int target_fill = (pct * PILL_BAR_W + 50) / 100;
+                    if (g_vol.fade == 0) {
+                        g_vol.disp_fill = target_fill * 16;
+                        g_vol.fade = 1;
+                        g_vol.until = now;
+                    } else if (g_vol.fade == 3) {
+                        double out_t = (double)(now - g_vol.until) / PILL_OUT_MS;
+                        if (out_t < 0.0) out_t = 0.0;
+                        if (out_t > 1.0) out_t = 1.0;
+                        g_vol.fade = 1;
+                        g_vol.until = now - (long long)((1.0 - out_t) * PILL_IN_MS);
+                    } else if (g_vol.fade == 2) {
+                        g_vol.until = now;
+                    }
+                    g_vol.level = level;
+                    g_vol.max = max;
+                    g_vol.muted = muted;
+                    g_vol.type = type;
+                    pill_draw(g_vol.disp_fill >> 4, pct, muted, type);
+                    dirty = 1;
+                } else {
+                    if (!g_sub.vol_in || g_vol.fade || level != g_vol.level || max != g_vol.max ||
+                        muted != g_vol.muted || type != g_vol.type) {
+                        vol_draw(level, max, muted, type);
+                        vol_put_rect(vol_x(), vol_y(), VOL_W, VOL_H, g_vol_px, 15);
+                        if (g_notice_started)
+                            notice_on_top();
+                    }
+                    g_vol.level = level;
+                    g_vol.max = max;
+                    g_vol.muted = muted;
+                    g_vol.type = type;
+                    g_vol.until = now + VOL_SHOW_MS;
+                    g_vol.fade = 0;
                 }
-                g_vol.level = level;
-                g_vol.max = max;
-                g_vol.muted = muted;
-                g_vol.type = type;
-                g_vol.until = now + VOL_SHOW_MS;
-                g_vol.fade = 0;
-                g_sub.vol_in = 1;
             }
         }
     }
+    if (g_vol.pill) {
+        if (g_vol.fade == 0)
+            return;
+        const int pct = g_vol.muted ? 0 : vol_pct(g_vol.level, g_vol.max);
+        const int target16 = ((pct * PILL_BAR_W + 50) / 100) * 16;
+        if (g_vol.disp_fill != target16) {
+            const int diff = target16 - g_vol.disp_fill;
+            int step = (diff * 3) / 8;
+            if (step == 0)
+                step = diff > 0 ? 1 : -1;
+            const int prev_px = g_vol.disp_fill >> 4;
+            g_vol.disp_fill += step;
+            if (abs(target16 - g_vol.disp_fill) <= 4)
+                g_vol.disp_fill = target16;
+            if ((g_vol.disp_fill >> 4) != prev_px) {
+                pill_draw(g_vol.disp_fill >> 4, pct, g_vol.muted, g_vol.type);
+                dirty = 1;
+            }
+        }
+        int y = PILL_Y_TARGET, alpha15 = 15;
+        if (g_vol.fade == 1) {
+            const long long dt = now - g_vol.until;
+            if (dt >= PILL_IN_MS) {
+                g_vol.fade = 2;
+                g_vol.until = now;
+            } else {
+                const double t = dt <= 0 ? 0.0 : (double)dt / PILL_IN_MS;
+                const double u = 1.0 - t;
+                const double e = 1.0 - u * u * u;
+                y = PILL_Y_START + (int)((PILL_Y_TARGET - PILL_Y_START) * e + 0.5);
+                alpha15 = (int)(e * 15.0 + 0.5);
+                if (alpha15 < 1)
+                    alpha15 = 1;
+            }
+        } else if (g_vol.fade == 2) {
+            if (now - g_vol.until >= PILL_SHOW_MS) {
+                g_vol.fade = 3;
+                g_vol.until = now;
+            }
+        }
+        if (g_vol.fade == 3) {
+            const long long dt = now - g_vol.until;
+            if (dt >= PILL_OUT_MS) {
+                vol_clear();
+                if (g_notice_started)
+                    notice_on_top();
+                return;
+            }
+            const double t = dt <= 0 ? 0.0 : (double)dt / PILL_OUT_MS;
+            const double e = t * t * t;
+            y = PILL_Y_TARGET + (int)((PILL_Y_END - PILL_Y_TARGET) * e + 0.5);
+            alpha15 = (int)((1.0 - e) * 15.0 + 0.5);
+            if (alpha15 <= 0) {
+                vol_clear();
+                if (g_notice_started)
+                    notice_on_top();
+                return;
+            }
+        }
+        if (dirty || !g_sub.vol_in || y != g_vol.drawn_y || vol_x() != g_vol.drawn_x || alpha15 != g_vol.last_alpha) {
+            vol_put_rect(vol_x(), y, PILL_W, PILL_H, g_vol_px, alpha15);
+            if (g_notice_started)
+                notice_on_top();
+        }
+        return;
+    }
     if (g_sub.vol_in && now >= g_vol.until + VOL_FADE_MS) {
-        sub_put(vol_x(), vol_y(), VOL_W, VOL_H, 0);
-        g_sub.vol_in = 0;
-        g_vol.fade = 0;
+        vol_clear();
         if (g_notice_started)
             notice_on_top();
     } else if (g_sub.vol_in && now >= g_vol.until) {   /* fading: each step its alpha scaled down */
@@ -1797,7 +2152,8 @@ static void vol_policy(long long now)
                 const int a = (g_vol_px[i] >> 4) * keep / VOL_FADE_STEPS;
                 g_vol_faded[i] = a ? (uint8_t)(a << 4 | (g_vol_px[i] & 15)) : 0;
             }
-            sub_put(vol_x(), vol_y(), VOL_W, VOL_H, g_vol_faded);
+            sub_put(g_vol.drawn_x, g_vol.drawn_y, VOL_W, VOL_H, g_vol_faded);
+            g_vol.last_alpha = 15 * keep / VOL_FADE_STEPS;
             if (g_notice_started)
                 notice_on_top();
         }
@@ -1955,12 +2311,9 @@ static void layout_poll(void)
     if (right == g_lay.right && bar == g_lay.bar && left == g_lay.left)
         return;
     /* out of the picture at the old places, back in at the new ones */
-    const int vol_in = g_sub.vol_in && !g_vol.fade, fps_in = g_sub.fps_in;
-    if (g_sub.vol_in) {
-        sub_put(vol_x(), vol_y(), VOL_W, VOL_H, 0);
-        g_sub.vol_in = 0;
-        g_vol.fade = 0;
-    }
+    const int vol_in = g_sub.vol_in && (g_vol.pill ? g_vol.fade == 2 : !g_vol.fade), fps_in = g_sub.fps_in;
+    if (g_sub.vol_in)
+        vol_clear();
     if (fps_in)
         sub_put(fps_x(), fps_y(), FPS_W, FPS_H, 0);
     box_take();
@@ -1970,8 +2323,9 @@ static void layout_poll(void)
     panel_geometry();
     g_sub.dirty = 1;   /* the box back at its new place (panel_policy) */
     if (vol_in) {
-        sub_put(vol_x(), vol_y(), VOL_W, VOL_H, g_vol_px);
-        g_sub.vol_in = 1;
+        if (g_vol.pill)
+            g_vol.fade = 2;
+        vol_put_rect(vol_x(), vol_y(), vol_w(), vol_h(), g_vol_px, 15);
     }
     if (fps_in)
         sub_put(fps_x(), fps_y(), FPS_W, FPS_H, g_fps_px);
@@ -1981,34 +2335,27 @@ static void layout_poll(void)
         fps_y());
 }
 
-/* ---- the turn card read off the picture (2026-12-14) ----
- * Navigation apps that give the iPhone no route guidance for the car (Waze): their turn card, read off the CarPlay
- * picture (nbt_screen_nav.h) into nav.state for nbt_cluster, with decoder.screennav in RT_DIR. Twice a second the luma
- * is copied for a thread of its own (the decoder never waits for it), at priority 8: below every thread of iDrive
- * (HmiMain3D 9 to 12, car 2026-12-14; at the decoder's 11 less 1 it ran beside iDrive's 10s: with the software decoder
- * the head unit restarted about 4.5 minutes after each start, cause not known).
- * With the car's hardware decoder (the default) there is no CPU picture:
- * - with decoder.snreadback in RT_DIR (opt-in during car bring-up, nbt_sn_readback.h): the newest hardware-decoded
- *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma (and NV12 chroma, de-interleaved to
- *   planar U/V when the speed sign is on) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then
- *   releases the frame immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the
- *   symbol is missing or GetBits fails SN_RB_FAIL_LIMIT times in a row, decoder.snreadfail is written in RAM and the
- *   session falls back to the key-frame path below;
- * - otherwise (default while bringing up readback, or after fallback): the access unit of each key frame is handed over
- *   and the thread decodes it itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay
- *   asks the iPhone for one every second while decoder.screennav is there, and at once for the one that confirms a new
- *   reading (reader.key). The thread takes each one or every third (sn_gap_ms: near the turn or to confirm a reading,
- *   else every third), and decodes none while another source guides.
- * Over a still picture (no new one for a second, for at most a minute; CPU decoder path only) the last one is read
- * again. A reading counts once two in a row agree (or the second counts the distance down: sn_same), and is written on
- * a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google
- * Maps): what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/
- * (in the logs' ZIP), every 30 s, on a new arrow and on a lost card, at most 16; none while another source guides.
- * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
- * the same thread reads them off the same pictures, with their chroma (copied/de-interleaved only while the sign is
- * on), into /fs/ram3/nbt-aa-speedlimit for nbt_cluster. Only for Waze: with the reader on (CarPlay, decoder.screennav)
- * and while no other source guides; Apple Maps and Google Maps, CarPlay's or Android Auto's, get their own guidance
- * only (owner 2026-12-15). Nothing of it runs or is allocated without decoder.speedlimit. */
+/* ---- the speed sign read off the picture (2026-12-14; the turn card until 2026-12-19) ----
+ * Waze gives the car's route guidance nothing: its turn card was read here off the CarPlay picture until 2026-12-19,
+ * and is read off the iPhone's second screen (AltScreen) by nbt_carplay now (cp_alt.c, owner 2026-12-19: the same card
+ * at every turn there, whatever the main screen shows), into nav.state with src=screen. What stays here is Waze's speed
+ * limit sign and alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14), which only the
+ * main screen shows: with the Waze arrows on (decoder.screennav), CarPlay, and only while Waze guides (sn_waze_guiding:
+ * nav.state is its AltScreen card), never for Apple Maps or Google Maps (owner 2026-12-15), into /fs/ram3/nbt-aa-speedlimit
+ * for nbt_cluster. Twice a second at most the picture goes to a thread of its own (the decoder never waits for it), at
+ * priority 8: below every thread of iDrive (HmiMain3D 9 to 12, car 2026-12-14). With the car's hardware decoder (the
+ * default) there is no CPU picture:
+ * - with readback (the default since 2026-12-19; off with decoder.snreadback-off in RT_DIR, nbt_sn_readback.h): the newest hardware-decoded
+ *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma and NV12 chroma (de-interleaved to
+ *   planar U/V) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then releases the frame
+ *   immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the symbol is missing or
+ *   GetBits fails SN_RB_FAIL_LIMIT times in a row, decoder.snreadfail is written in RAM and the session falls back to
+ *   the key-frame path below;
+ * - otherwise: the access unit of each key frame is handed over and the thread decodes it itself with FFmpeg (an IDR
+ *   picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one every 2 s while Waze guides
+ *   and the sign is on (SN_SIGN_KEY_MS; before 2026-12-19 one a second whenever the Waze arrows were on, guided or not),
+ *   and at once for the one that confirms a new sign (reader.key, sn_gap_ms).
+ * Nothing of it runs or is allocated without decoder.speedlimit. */
 #include "nbt_sli.h"
 enum sn_work { SN_WORK_NONE = 0, SN_WORK_CPU = 1, SN_WORK_AU = 2, SN_WORK_HW = 3 };
 static struct {
@@ -2029,13 +2376,13 @@ static struct {
     size_t au_n, au_cap;
     AVCodecContext* dec;    /* the thread's own decoder for those (opened by the main thread, as FFmpeg 2.8 wants) */
     AVFrame* pic;
-    /* --hw surface readback (decoder.snreadback): single snapshot slot + in-flight frame */
+    /* --hw surface readback (on unless decoder.snreadback-off): single snapshot slot + in-flight frame */
     struct sn_hw_slot hw_slot;
     AVFrame* hw_taken;      /* owned by sn_thread during GetBits, unref'd immediately after */
     int hw_reading;         /* 1 while sn_thread holds hw_taken / calls GetBits */
     int in_flight;          /* 1 while sn_thread is executing a work item (still using g_sn.y / g_sn.uv) */
     pthread_cond_t hw_done; /* signaled when hw_reading clears (for sn_hw_drain) */
-    volatile int rb_enabled;/* 1 when decoder.snreadback is active and usable */
+    volatile int rb_enabled;/* 1 when readback is on and usable */
     volatile int rb_failed; /* 1 after SN_RB_FAIL_LIMIT consecutive GetBits failures in this session */
     int rb_fail_file;       /* 1 if this process wrote decoder.snreadfail */
     int rb_reset_streak;    /* 1: sn_thread resets fail_streak on next wake (new session / re-enabled) */
@@ -2108,7 +2455,7 @@ static void sn_readback_session_reset(void)
         g_sn.rb_first_logged = 0;
         g_sn.rb_sign_logged = 0;
         unlink(SN_READBACK_FAIL_FILE);
-    } else if (access(SN_READBACK_FLAG, F_OK) == 0) {
+    } else if (sn_readback_on()) {
         sn_rb_write_fail_file();
     } else {
         unlink(SN_READBACK_FAIL_FILE);
@@ -2120,12 +2467,12 @@ static void sn_readback_session_reset(void)
  * on CarPlay hardware decoding, and keep decoder.snreadfail in sync for nbt_carplay */
 static void sn_readback_poll(int reader_on)
 {
-    const int flag = access(SN_READBACK_FLAG, F_OK) == 0;
+    const int flag = sn_readback_on();
     const enum sn_rb_state st = sn_rb_decide(flag, g_car.get_bits != 0, g_sn.rb_failed);
     const int want = sn_rb_want_active(flag, g_car.get_bits != 0, g_sn.rb_failed, reader_on, g_carplay, g_hw.active);
     if (st == SN_RB_OFF) {
         if (g_sn.rb_enabled)
-            say("screen-nav: readback off (decoder.snreadback removed): key frames again");
+            say("screen-nav: readback off (decoder.snreadback-off): key frames again");
         if (g_sn.rb_failed || g_sn.rb_fail_file || access(SN_READBACK_FAIL_FILE, F_OK) == 0) {
             unlink(SN_READBACK_FAIL_FILE);
             pthread_mutex_lock(&g_sn.lock);
@@ -2451,7 +2798,7 @@ static void* sn_thread(void* arg)
         while (!g_sn.busy)
             pthread_cond_wait(&g_sn.go, &g_sn.lock);
         g_sn.in_flight = 1;
-        const int card = g_sn.on;
+        const int card = 0;   /* Waze's turn card: the AltScreen's now (nbt_carplay, cp_alt.c, 2026-12-19) */
         const int sign = g_sn.sign;
         const enum sn_work work = g_sn.work;
         if (g_sn.rb_reset_streak) {
@@ -2484,15 +2831,17 @@ static void* sn_thread(void* arg)
             continue;
         }
         const long long t0 = now_us();
-        /* while Apple or Google Maps guide (sn_other) neither the card nor the sign is read: no decoding / readback */
-        const int other = card && sn_other(), need = card && !other;
+        /* the sign only while Waze guides (its AltScreen card in nav.state): not for Apple or Google Maps, and not
+         * without a route (before: whenever the Waze arrows were on) */
+        const int other = 0, need = sign && sn_waze_guiding();
         if (!need)
             prev_sig.valid = 0;
         int pic = 0, got_chroma = 0;
         if (work == SN_WORK_HW) {
             if (need && !g_quit) {
-                const int sli_confirm = g_sli.hits == 1 && g_sli.cand != g_sli.limit;
-                const int want_full = sn_rb_want_full_frame(sign, sli_confirm, now_ms(), last_sli_ms, SN_RB_SLI_MS);
+                /* the sign needs the colour: every read the whole picture (the luma-only reads in between were the
+                 * turn card's, read off the AltScreen now) */
+                const int want_full = sign;
                 pic = sn_readback_surface(rb_surf, rb_w, rb_h, want_full, &got_chroma, &rb_st);
             } else {
                 sn_hw_release_taken();
@@ -2617,8 +2966,8 @@ static void* sn_thread(void* arg)
             bytes = max_bytes = 0;
             sn_rb_stats_reset_window(&rb_st);
         }
-        g_sn.gap = sn_gap_ms(same == 1 || (sign && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
-                             shown.dist_m, work == SN_WORK_AU && g_sn.gap, sn_readback_active());   /* still busy: uv and g_sli are the thread's */
+        g_sn.gap = sn_gap_ms(sign && g_sli.hits == 1 && g_sli.cand != g_sli.limit, work == SN_WORK_AU && g_sn.gap,
+                             sn_readback_active());   /* still busy: uv and g_sli are the thread's */
         if (!g_sn.gap)
             close(open("/fs/ram3/nbt-aa-native/reader.key", O_WRONLY | O_CREAT, 0644));   /* nbt_carplay's cp_screen */
         pthread_mutex_lock(&g_sn.lock);
@@ -2638,12 +2987,12 @@ static void* sn_thread(void* arg)
     return 0;
 }
 
-/* --hw with decoder.snreadback: pin the newest hardware-decoded frame in the single snapshot slot (latest wins)
+/* --hw with readback on: pin the newest hardware-decoded frame in the single snapshot slot (latest wins)
  * and wake the reader thread to read it back from the car's NVVA surface; never blocks on GetBits */
 static void sn_post_hw(const AVFrame* f)
 {
     const long long now = now_ms();
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < g_sn.gap || g_sn.thread < 0)
+    if (!g_sn.sign || now - g_sn.at < g_sn.gap || g_sn.thread < 0)
         return;
     const int handle = (int)(intptr_t)f->data[3];
     if (handle < 1 || handle > HW_HANDLES || !g_hw.surf[handle])
@@ -2687,7 +3036,7 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 {
     const long long now = now_ms();
     const int fresh = f || au;
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
+    if (!g_sn.sign || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
         (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
         (!fresh && (now - g_win.last_picture > 60000 || g_hw.active || g_sn.dec || g_win.shown != 1)))
         return;   /* --hw: key frames or surface frames arrive on their own, and re-reading g_sn.y would agree with
@@ -2762,7 +3111,7 @@ static void settings_poll(long long now)
     }
     if (sign != g_sn.sign)
         say("speed limit sign %s", sign ? "on" : "off");
-    sn_readback_poll(sn_on || sign);
+    sn_readback_poll(sign);
     g_sn.sign = sign;
     g_sn.on = sn_on;
     pthread_mutex_lock(&g_sn.lock);
@@ -2782,15 +3131,26 @@ static void settings_poll(long long now)
     if (vol_off != g_vol.off) {
         g_vol.off = vol_off;
         say("volume popup %s", vol_off ? "off" : "on");
-        if (vol_off && g_sub.vol_in) {
-            sub_put(vol_x(), vol_y(), VOL_W, VOL_H, 0);
-            g_sub.vol_in = 0;
-            g_vol.fade = 0;
-        }
+        if (vol_off && g_sub.vol_in)
+            vol_clear();
         if (!vol_off) {
             g_vol.seq = -1;   /* the next line is only the starting point again */
             vol_base(0, 1);
         }
+    }
+    const int vol_pill = access(RT_DIR "/decoder.volpill", F_OK) == 0;
+    if (vol_pill != g_vol.pill) {
+        if (g_sub.vol_in)
+            vol_clear();
+        g_vol.pill = vol_pill;
+        say("volume popup style: %s", vol_pill ? "top pill" : "stock");
+        if (g_car.nv && g_car.stream) {
+            uint8_t palette[48];
+            sub_palette_make(palette);
+            ((nv_sub_palette_fn)nv_method(g_car.nv, NV_SUB_PALETTE))(g_car.nv, g_car.stream, palette);
+        }
+        if (!g_vol.off)
+            vol_base(0, 1);
     }
     const int fps_on = access(RT_DIR "/decoder.showfps", F_OK) == 0;
     if (fps_on != g_fps.on) {
@@ -2922,15 +3282,15 @@ static void notice_under_again(void)
         sub_put(g_sub.x, g_sub.y, g_panel.w, g_panel.h, g_sub.last);
     if (!g_sub.vol_in)
         return;
-    const uint8_t* const src = g_vol.fade ? g_vol_faded : g_vol_px;
-    const int x = vol_x(), y = vol_y();
-    for (int row = 0; row < VOL_H; ++row) {
+    const uint8_t* const src = (g_vol.pill ? g_vol.last_alpha < 15 : g_vol.fade != 0) ? g_vol_faded : g_vol_px;
+    const int x = g_vol.drawn_x, y = g_vol.drawn_y, w = g_vol.drawn_w, h = g_vol.drawn_h;
+    for (int row = 0; row < h; ++row) {
         const int fy = y + row;
         if (fy < 0 || fy >= g_sub.fh)
             continue;
-        for (int col = 0; col < VOL_W; ++col) {
+        for (int col = 0; col < w; ++col) {
             const int fx = x + col;
-            const uint8_t p = src[row * VOL_W + col];
+            const uint8_t p = src[row * w + col];
             if (p && fx >= 0 && fx < g_sub.fw)
                 g_sub.frame[(size_t)fy * g_sub.fw + fx] = p;
         }
@@ -3376,7 +3736,9 @@ static void window_policy_locked(void)
     int show = g_win.last_picture && page && session_running(now) && !debug_interaction(now) && camera != 2;
     if (!page)
         g_win.away_at = now;
-    if (show && picture_stale(now, g_win.last_picture, g_win.away_at, g_opt.stale_ms)) {
+    /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
+    const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
+    if (show && picture_stale(now, seen, g_win.away_at, g_opt.stale_ms)) {
         if (!g_win.stale_said)
             say("window: no picture for %ld ms, hidden", g_opt.stale_ms);
         g_win.stale_said = 1;
@@ -3873,8 +4235,11 @@ static void nal_unit(const uint8_t* nal, size_t len)
     if (len <= head)
         return;
     const int type = nal[head] & 0x1f;
-    if (type == 12)
-        return;   /* filler */
+    if (type == 12) {   /* filler; with nothing after its header, the phone's keep-alive (CP_ALIVE) */
+        if (len == head + 1 && nal[head] == (uint8_t)CP_ALIVE[4])
+            g_win.last_alive = now_ms();
+        return;
+    }
     const int mark = len == head + 1 && nal[head] == (uint8_t)SN_MARK[4];
     if (g_au_mark > 0 && !mark && type != 9) {
         if (g_au_len + len <= AU_SIZE) {

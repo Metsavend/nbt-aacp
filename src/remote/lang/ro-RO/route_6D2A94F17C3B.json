@@ -1,5 +1,5 @@
 {
-	"Route Simulation": "Simulare traseu",
+	"Route": "Traseu",
 	"Tick Settings > Features > \"Use the car's GPS in CarPlay / Android Auto\" first: without it the iPhone gets no position from the car.": "Bifează întâi Setări > Funcții > \"Use the car's GPS in CarPlay / Android Auto\": fără ea iPhone-ul nu primește poziția de la mașină.",
 	"Click the map where the drive should go.": "Apasă pe hartă unde să meargă traseul.",
 	"Speed": "Viteză",
@@ -14,7 +14,6 @@
 	"s: is CarPlay connected?": "s: e conectat CarPlay?",
 	"From the simulated position": "De la poziția simulată",
 	"From the car's position": "De la poziția mașinii",
-	"No position from the car yet.": "Încă nicio poziție de la mașină.",
 	"Asking OSRM for the route...": "Se cere traseul de la OSRM...",
 	"No route:": "Niciun traseu:",
 	"Sending the drive to the car...": "Se trimite traseul la mașină...",
@@ -22,5 +21,11 @@
 	"its file was removed": "a fost oprit",
 	"no points": "fără puncte",
 	"The route is too long.": "Traseul e prea lung.",
-	"The route could not be written.": "Traseul nu a putut fi scris."
+	"The route could not be written.": "Traseul nu a putut fi scris.",
+	"Start picked: now click where the drive should go.": "Plecare aleasă: acum apasă pe hartă unde să meargă traseul.",
+	"No position from the car yet: right click the map to pick a start.": "Încă nicio poziție de la mașină: clic dreapta pe hartă pentru a alege plecarea.",
+	"From the start picked": "De la plecarea aleasă",
+	"the start is": "plecarea e la",
+	"km from where the iPhone is: it may not follow a jump that far": "km de unde e iPhone-ul: s-ar putea să nu urmeze un salt atât de mare",
+	"Right click to pick where it starts (again to clear it).": "Clic dreapta pentru a alege de unde pleacă (din nou pentru a o șterge)."
 }

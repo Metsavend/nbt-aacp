@@ -107,6 +107,8 @@ int net_accept(int s, struct net_addr* peer, int timeout_ms);       /* socket, -
 int net_recv(int s, void* b, int n, int timeout_ms);                /* bytes, 0 closed, -1 error, -2 timeout */
 int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
 int net_send(int s, const void* b, int n);                          /* 0, -1 */
+void net_send_timeout(int s, int ms);                               /* a send gives up after ms (0: never) */
+void net_shutdown(int s);                                           /* both ways: a recv on it returns 0 */
 int net_udp(unsigned short port, unsigned short* bound);
 int net_recvfrom(int s, void* b, int n, int timeout_ms, struct net_addr* from);
 int net_sendto(int s, const void* b, int n, const struct net_addr* to);
@@ -157,13 +159,22 @@ struct iap2_io {
 };
 enum { IAP2_WIRED, IAP2_BLUETOOTH, IAP2_TUNNEL };
 int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode);   /* until the link ends;
-                                                                                 0 = authenticated */
+                                                    0 = authenticated (not held for another phone) */
+/* local wireless, nbt_knob's files: */
+#define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* there: it asks the car to connect the driver's phone */
+#define BT_USER "/var/opt/hmi/data/rw/NbtAndroidAutoRT/bt-user"   /* the driver's CarPlay phone ("aa:bb:cc:dd:ee:ff 03") */
+#define BT_LIST "/fs/ram3/nbt-bt-list"           /* the car's device list (54/00 C10) as its Bluetooth unit sent it */
+/* the iPhone on the car's Bluetooth by one parameter of its 4e0e (pure, tested on host): 2 = another of the car's phones
+ * (in list) than the driver's (user: BT_USER's text, 0 none), 1 = the driver's, 0 = not known, -1 = no address in it;
+ * the address into a */
+int iap2_bt_phone(const unsigned char* v, unsigned n, const unsigned char* list, int list_n, const char* user,
+                  unsigned char a[6]);
 /* Bluetooth CarPlayStartSession retry / timeout decision (pure, tested on host): 0 = wait, 1 = send again, -1 = give up */
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
                         int airplay_up);
 /* local wireless: CarPlayStartSession held back since held_at (the iPhone's 4300) until the iPhone is on our Wi-Fi: 1 = send
- * it now. heard_at: when its address was first heard after held_at (0: not yet) */
-int iap2_bt_start_now(long long now, long long held_at, long long heard_at);
+ * it now. heard_at: when its address was first heard after held_at (0: not yet); lease_at: its DHCP lease (0: none) */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at, long long lease_at);
 int usb_gone(void);                                              /* cp_usb.c: the iPhone was unplugged */
 
 /* ---- cp_airplay.c ---- */
@@ -179,6 +190,7 @@ void airplay_night_poll(void);                       /* the iPhone's night mode,
 void audio_gain_poll(void);                          /* "Audio gain", live RAM / flash poll (cp_audio.c) */
 void airplay_key_frame(void);
 int airplay_connected(void);            /* the event channel is up */
+int airplay_event_backlog(void);        /* event messages sent and not answered by the iPhone yet (0 without a session) */
 int airplay_sessions(void);             /* sessions (control connections) so far */
 int airplay_open(void);                 /* control connections currently open */
 void airplay_tunnel_ready(void);        /* iAP2 over AirPlay is authenticated (logged) */
@@ -196,6 +208,16 @@ extern volatile int g_call_status;
 
 /* ---- cp_screen.c ---- */
 
+struct bp;
+/* the iPhone's second screen (stream 111) with its turn card, read for the cluster (cp_alt.c) */
+#define ALT_UUID "3c9e5d27-8a41-4f6b-b2d0-7e15a9c4f803"
+void airplay_alt_key_frame(void);       /* forceKeyFrame for the AltScreen (cp_airplay.c) */
+void airplay_alt_show(const char* url); /* showUI on the AltScreen */
+int alt_wanted(void);                   /* declared in /info: built with it, and the Waze arrows on */
+void alt_display(struct bp* displays);  /* its display in /info's displays */
+int alt_open(const unsigned char key[32], unsigned short* port);
+void alt_close(void);
+int iap2_nav_active(void);              /* the iPhone's own route guidance is in nav.state (cp_iap2.c) */
 int screen_open(const unsigned char key[32], unsigned short* port);
 void screen_close(void);
 long long screen_last_message(void);   /* ms_now() of the iPhone's last screen message (one comes every second), 0 =

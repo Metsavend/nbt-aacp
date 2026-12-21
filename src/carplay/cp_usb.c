@@ -407,6 +407,14 @@ static int open_bulk(struct usbd_device* dev, unsigned cfg, unsigned ifc, unsign
     p_in->in = 1;
     p_out->in = 0;
     p_in->size = p_out->size = size;
+    p_in->ep = bin->endpoint.bEndpointAddress;
+    p_out->ep = bout->endpoint.bEndpointAddress;
+    p_in->packet = bin->endpoint.wMaxPacketSize & 0x7ff;
+    p_out->packet = bout->endpoint.wMaxPacketSize & 0x7ff;
+    p_in->max_in = usb_fs_read(p_in->packet, size);
+    if (p_in->max_in != size)
+        say("usb: interface %u is on a full-speed link (%u-byte packets, 12 Mbit/s, not 480): reads of %u bytes "
+            "at most", ifc, p_in->packet, p_in->max_in);
     p_in->urb = usbd_alloc_urb(0);
     p_out->urb = usbd_alloc_urb(0);
     p_in->buf = (unsigned char*)usbd_alloc(size);
@@ -505,6 +513,7 @@ static void ncm_notifications(struct usb* u)
         return;
     u->ncm_int.in = u->ncm_int.interrupt = 1;
     u->ncm_int.size = 64;
+    u->ncm_int.ep = e->endpoint.bEndpointAddress;
     u->ncm_int.urb = usbd_alloc_urb(0);
     u->ncm_int.buf = (unsigned char*)usbd_alloc(64);
     pthread_mutex_init(&u->ncm_int.m, 0);
@@ -758,6 +767,8 @@ int usb_xfer(struct usb_pipe* p, void* data, unsigned n, unsigned ms, unsigned* 
     if (!p->pending) {
         if (!p->in)
             memcpy(p->buf, data, n);
+        else if (p->max_in && n > p->max_in)
+            n = p->max_in;   /* full-speed link: see usb_fs_read */
         p->done = 0;
         if (p->interrupt)
             usbd_setup_interrupt(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, n);
@@ -779,6 +790,11 @@ int usb_xfer(struct usb_pipe* p, void* data, unsigned n, unsigned ms, unsigned* 
         rc = ETIMEDOUT;
     }
     p->pending = 0;
+    /* for the next car log (2026-12-17): a transfer that did not end as complete, other than the abort of a write that
+     * timed out above and those of usb_close */
+    if (rc == EOK && !g_closing && (p->status & USBD_URB_STATUS_MASK) != USBD_STATUS_CMP && p->odd++ < 5)
+        say("usb: pipe %02x: a transfer ended with status %08x, %u bytes moved%s", p->ep, p->status, p->actual,
+            p->odd == 5 ? " (not logged any more)" : "");
     *actual = p->actual;
     if (p->in && p->actual)
         memcpy(data, p->buf, p->actual);

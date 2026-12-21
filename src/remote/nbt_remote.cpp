@@ -77,7 +77,7 @@
 #include "update.hpp"
 
 // the page's features: default_navs_<f>.html, default_tabs_<f>.html, static/<f>.js, lang/<language>/<f>.json
-const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", "route_6D2A94F17C3B", 0 };
+const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", "route_6D2A94F17C3B", "cluster_9E3B6A51C2D8", 0 };
 #define WEBUI "webui_EEA35724E237"
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define APP_NAME "iDrive"
@@ -999,7 +999,8 @@ struct Conn {
     int file;                 // http: GET /download: the rest of it is still to be sent
     long long fileLeft;
     Str drive;                // ws: the Route Simulation's drive as its parts come (routeDrive)
-    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) {}
+    unsigned clusterSeen[2];  // ws: the simulated cluster's scene and list versions its page has (clusterWork)
+    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
     ~Conn() { delete shell; delete upload; delete tls; if (file >= 0) close(file); }
 };
 std::vector<Conn*> g_conns;
@@ -1750,6 +1751,92 @@ void routeState(Conn* c) {
     wsSend(c, "route_state", out);
 }
 
+// ---- Cluster (default_tabs_cluster_*.html): nbt_cluster's demo and a plain 6WA's layout, tried from the page ----------
+// The demo goes into RAM (gone after a restart): our scenes, or exactly what the page sets; none, the phone's guidance.
+// The layout is kept in the package folder (cluster-6wa-tune), removed by "Revert to defaults"; nbt_cluster writes the
+// values it uses into CLUSTER_LAYOUT, so the page shows those (its defaults are nbt_cluster's own). nbt_cluster reads
+// both every 100 ms while the demo is on, else every 2 s.
+#define CLUSTER_DEMO RAM3 "nbt-cluster-demo"
+#define CLUSTER_LAYOUT RAM3 "nbt-cluster-layout"
+#define CLUSTER_TUNE RT_DIR "/cluster-6wa-tune"
+// a file of key=value lines as a JSON object of strings
+Str keyValues(const Str& text) {
+    Str out = "{";
+    for (size_t i = 0; i < text.size();) {
+        size_t e = text.find('\n', i);
+        if (e == Str::npos) e = text.size();
+        const Str line = text.substr(i, e - i);
+        i = e + 1;
+        const size_t q = line.find('=');
+        if (q == Str::npos || q == 0) continue;
+        if (out.size() > 1) out += ",";
+        out += web::Json::quote(line.substr(0, q)) + ":" + web::Json::quote(line.substr(q + 1));
+    }
+    return out + "}";
+}
+void clusterState(Conn* c) {
+    Str demo, layout;
+    readFile(CLUSTER_DEMO, &demo);
+    readFile(CLUSTER_LAYOUT, &layout);
+    wsSend(c, "cluster_state", "{\"demo\":" + keyValues(demo) + ",\"layout\":" + keyValues(layout) + "}");
+}
+// a number from the page within its bounds, as text
+Str clamped(const Str& v, double lo, double hi) {
+    double x = atof(v.c_str());
+    if (x < lo) x = lo;
+    if (x > hi) x = hi;
+    char b[32];
+    snprintf(b, sizeof(b), "%ld", (long)(x < 0 ? x - 0.5 : x + 0.5));
+    return b;
+}
+// one line of text from the page: no line breaks, at most n bytes (cut at a whole UTF-8 character)
+Str oneLine(Str v, size_t n) {
+    for (size_t i = 0; i < v.size(); ++i) if (v[i] == '\n' || v[i] == '\r') v[i] = ' ';
+    if (v.size() > n) {
+        v.resize(n);
+        while (!v.empty() && ((unsigned char)v[v.size() - 1] & 0xC0) == 0x80) v.resize(v.size() - 1);
+        if (!v.empty() && ((unsigned char)v[v.size() - 1] & 0x80)) v.resize(v.size() - 1);
+    }
+    return v;
+}
+void clusterDemo(const Map& a) {
+    const Map::const_iterator mode = a.find("mode");
+    const Str file = CLUSTER_DEMO;
+    if (mode == a.end() || (mode->second != "demo" && mode->second != "manual" && mode->second != "colours")) {
+        unlink(file.c_str());
+        say("cluster: demo off");
+        return;
+    }
+    Str out = "mode=" + mode->second + "\n";
+    if (mode->second == "manual") {
+        Str lanes;   // "1o,1h": per lane a shape 1..9 and h (to take) or o, at most 8; anything else left out
+        const Str l = a.count("lanes") ? a.find("lanes")->second : Str();
+        int k = 0;
+        for (size_t i = 0; i + 1 < l.size() && k < 8; ++i)
+            if (l[i] >= '1' && l[i] <= '9' && (l[i + 1] == 'h' || l[i + 1] == 'o')) {
+                lanes += (k++ ? "," : "") + l.substr(i, 2);
+                ++i;
+            }
+        const Str get[] = { "type", "exitno", "speed", "alert", "dist", "street", "angle" };
+        Str v[7];
+        for (int i = 0; i < 7; ++i) v[i] = a.count(get[i]) ? a.find(get[i])->second : Str();
+        out += "type=" + clamped(v[0], 0, 46) + "\nexitno=" + clamped(v[1], 0, 19) + "\nspeed=" + clamped(v[2], 0, 300) +
+               "\nalert=" + (v[3] == "1" ? "1" : "0") + "\ndist=" + oneLine(v[4], 16) + "\nstreet=" + oneLine(v[5], 120) +
+               "\nlanes=" + lanes + "\nangle=" + (v[6].find_first_of("0123456789") == Str::npos ? Str() : clamped(v[6], 0, 360)) + "\n";
+    }
+    if (!writeFile(file, out)) say("cluster: the demo NOT written");
+}
+void clusterLayout(const Map& a) {
+    Str v[9];
+    const Str key[] = { "dx", "dy", "scale", "sx", "sy", "sr", "ax", "ay", "ar" };
+    for (int i = 0; i < 9; ++i) v[i] = a.count(key[i]) ? a.find(key[i])->second : Str("0");
+    const Str out = "dx=" + clamped(v[0], -150, 150) + " dy=" + clamped(v[1], -100, 100) + " scale=" + clamped(v[2], 30, 150) +
+                    " sign=" + clamped(v[3], -50, 300) + "," + clamped(v[4], -50, 250) + "," + clamped(v[5], 0, 60) +
+                    " alert=" + clamped(v[6], -50, 300) + "," + clamped(v[7], -50, 250) + "," + clamped(v[8], 0, 60) + "\n";
+    if (!writeFile(settings::g_top + Str(CLUSTER_TUNE), out)) say("cluster: the layout NOT written");
+    else say("cluster: layout %s", out.substr(0, out.size() - 1).c_str());
+}
+
 void message(Conn* c, const Str& text) {
     Map m, a;
     if (!web::Json::parse(text, &m) || !web::Json::parse(m["content"], &a)) return;
@@ -1784,6 +1871,15 @@ void message(Conn* c, const Str& text) {
         char b[32];
         snprintf(b, sizeof(b), "%.2f\n", f);
         if (!writeFile(ROUTE_FACTOR, b)) say("route simulation: the factor NOT written");
+    } else if (m["action"] == "cluster_state") {
+        clusterState(c);
+    } else if (m["action"] == "cluster_demo") {
+        clusterDemo(a);
+    } else if (m["action"] == "cluster_layout") {
+        clusterLayout(a);
+    } else if (m["action"] == "cluster_revert") {   // the built-in layout again: nbt_cluster's own values
+        unlink((settings::g_top + Str(CLUSTER_TUNE)).c_str());
+        say("cluster: layout back to the built-in values");
     } else if (m["action"] == "route_stop") {
         unlink(ROUTE_FILE);
         say("route simulation: stopped from the page");
@@ -1796,6 +1892,19 @@ void message(Conn* c, const Str& text) {
         const int key = atoi(a["key"].c_str());
         g_volume.press(key > 0 ? 1 : key < 0 ? -1 : 0);
         volumeWork(false);
+    } else if (m["action"] == "wheel") {
+        // the steering wheel's roller as the page's rocker: one step up / down, the push pressed / released; nbt_knob
+        // takes them as the car's (its main loop reads the file, appended to here)
+        const Str k = a["key"];
+        const bool down = a["down"] == "1";
+        const char* line = k == "up" ? "C30 80\n" : k == "down" ? "C30 7e\n" : k == "push" ? (down ? "C31 01\n" : "C31 00\n") :
+                           k == "phone" ? (down ? "400 01\n" : "400 00\n") : 0;
+        if (line) {
+            const int fd = open(RAM3 "nbt-aa-wheel", O_WRONLY | O_CREAT | O_APPEND, 0644);
+            const bool ok = fd >= 0 && write(fd, line, strlen(line)) == (ssize_t)strlen(line);
+            if (fd >= 0) close(fd);
+            say("key: steering wheel %s%s", k.c_str(), ok ? (k == "push" || k == "phone" ? (down ? " pressed" : " released") : "") : ": NOT written");
+        }
     } else if (m["action"] == "voice") {
         // as the steering wheel's voice button held (nbt_knob: SEARCH 84): Siri in CarPlay (cp_input.c, airplay_siri),
         // the Google Assistant in Android Auto
@@ -2042,6 +2151,41 @@ void gpuWatch(long long now) {
 void gpuWatch(long long) {}
 #endif
 // the keys held too long, the turn that ended, a picture that is due; how long poll may wait (-1: nothing to do)
+// ---- the simulated cluster in Live view (owner 2026-12-19) ----------------------------------------------------------------
+// nbt_cluster writes what it drew in the cluster (cluster_scene.hpp) to nbt-cluster-scene, nbt_knob its list to
+// nbt-cluster-list, in RAM, when they change. While a page shows Live view (its view), both are read every 100 ms and a
+// change goes to that page (cluster_scene / cluster_list); with nobody looking nothing is read.
+struct ClusterFeed { const char* path; const char* action; Str data; unsigned version; };
+ClusterFeed g_clusterFeeds[2] = { { RAM3 "nbt-cluster-scene", "cluster_scene", Str(), 0 },
+                                  { RAM3 "nbt-cluster-list", "cluster_list", Str(), 0 } };
+void clusterWork(long long now, long long* wait) {
+    static long long checked = 0;
+    bool any = false;
+    for (size_t i = 0; i < g_conns.size() && !any; ++i) any = g_conns[i]->ws && g_conns[i]->view;
+    if (!any) return;
+    if (now - checked >= 100) {
+        checked = now;
+        for (int f = 0; f < 2; ++f) {
+            Str d;
+            if (!readFile(g_clusterFeeds[f].path, &d)) d.clear();
+            if (d != g_clusterFeeds[f].data || !g_clusterFeeds[f].version) {
+                g_clusterFeeds[f].data = d;
+                ++g_clusterFeeds[f].version;
+            }
+        }
+    }
+    for (size_t i = 0; i < g_conns.size(); ++i) {
+        Conn* c = g_conns[i];
+        if (!c->ws || !c->view) { c->clusterSeen[0] = c->clusterSeen[1] = 0; continue; }
+        for (int f = 0; f < 2; ++f)
+            if (c->clusterSeen[f] != g_clusterFeeds[f].version) {
+                c->clusterSeen[f] = g_clusterFeeds[f].version;
+                wsSend(c, g_clusterFeeds[f].action, g_clusterFeeds[f].data.empty() ? Str("null") : g_clusterFeeds[f].data);
+            }
+    }
+    if (*wait < 0 || *wait > 100) *wait = 100;
+}
+
 long long housekeeping() {
     const long long now = nowMs();
     std::vector<ccs::Out> out;
@@ -2080,6 +2224,7 @@ long long housekeeping() {
     if (busy && (wait < 0 || wait > 100)) wait = 100;
     if ((g_volume.busy() || g_pdcResetAt) && (wait < 0 || wait > 20)) wait = 20;
     if (!g_conns.empty() && (wait < 0 || wait > 5000)) wait = 5000;
+    clusterWork(now, &wait);
     return wait;
 }
 int usage() {

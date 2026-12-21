@@ -46,6 +46,17 @@ static bool same(const carrow::Shapes& a, const carrow::Shapes& b) {
 }
 
 int main() {
+    for (int type = 32; type <= 34; type += 2) {
+        for (int i = 1; i <= 19; ++i) {
+            const carrow::Style a = carrow::style6wa(), b = carrow::style6wb();
+            check("numbered ring 6WA", inside(carrow::maneuver(type, false, 0, "", a, i), a));
+            check("numbered ring 6WB", inside(carrow::maneuver(type, false, 0, "", b, i), b));
+        }
+        // Filled ring: four bands, entry stem and five segments for 3. No invented straight exit.
+        const carrow::Style s = carrow::style6wa();
+        check("third exit only", carrow::shapes(type, false, 180, "", s, 3).size() == 10);
+        check("explicit straight exit", carrow::shapes(type, true, 180, "", s, 3).size() > 10);
+    }
     const carrow::Style styles[3] = { carrow::style6wb(), carrow::style6wa(), carrow::styleColourHud() };
     const char* const names[3] = { "6WB", "6WA", "colour HUD" };
     const char* const exits[] = { "", "90,180,270", "45,135,225,315", "60,120,240,300", "0", "360,720,-90", "x,,9999999,180" };

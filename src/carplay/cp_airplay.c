@@ -20,6 +20,7 @@
  * "comm" are iAP2 bytes. Ours go back as the command iAPSendMessage {data} on the event connection. cp_iap2.c runs
  * the link (identification, authentication again) as long as the stream lasts.
  */
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -240,6 +241,9 @@ struct session {
     int ev_listen, ev_s;
     struct cipher ev;
     unsigned ev_cseq;
+    int ev_busy;              /* event_send()s on this session right now (under g_m): it is freed only at 0 */
+    unsigned ev_answered;     /* the iPhone's answers to them (event_thread) */
+    long long ev_backlog_ms;  /* when the backlog was last logged */
     pthread_t ev_thread;
     int ev_thread_on;
     /* timing */
@@ -248,7 +252,8 @@ struct session {
     pthread_t ntp_rx, ntp_tx;
     int ntp_on;
     /* streams */
-    int screen, audio[3], mic_pending, mic_call;
+    int screen, alt, audio[3], mic_pending, mic_call;   /* alt: the AltScreen's stream (111, cp_alt.c) is open */
+    int alt_decided, alt_on;   /* the session's SETUP decided on the AltScreen (altScreen enabled): /info follows it */
     struct net_addr mic_to;
     unsigned char mic_key[32];
     int mic_rate, mic_channels, mic_frames, mic_codec;
@@ -259,7 +264,18 @@ struct session {
     volatile int closing;
 };
 
-static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur and event sends */
+static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur, g_open, g_sessions, a session's ev_s / ev_busy */
+/* The event connection's sending (its sealing counter and the socket), ours and our answers: taken before g_m, never
+ * while g_m is held. Until 2026-12-19 event_send sent while holding g_m, with no time limit: a send the iPhone did not
+ * take (the knob turned fast, two messages a step, over Wi-Fi) held g_m, and with it the control connection's requests
+ * (is_current), so the iPhone stopped its picture and the session ended, its end hanging (car 2026-12-19, 19:32) */
+static pthread_mutex_t g_ev_tx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_ev_idle = PTHREAD_COND_INITIALIZER;   /* a session's ev_busy went down (session_thread waits) */
+/* an event message the iPhone has not taken in this long: the event connection is broken. 3 s until 2026-12-19 cut a
+ * stall the iPhone would have come out of (car 2026-12-19: throttled, 19 pictures a second, it stopped answering for
+ * 25 s; with the old code the same stall passed in another session): only the sending thread waits meanwhile, the
+ * session goes on, and the senders hold back while it is behind (cp_input.c turns, cp_iap2.c the car's position) */
+#define EV_SEND_MS 20000
 /* The current session: the last one that finished pair-verify (2026-12-03; before, the last connection, also one that
  * only asked for /info). The screen, the audio streams and the microphone belong to the whole process: only the
  * current session sets them up (SETUP of streams), tears them down (TEARDOWN) or ends them with its own end; a SETUP of
@@ -268,6 +284,7 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur and event sen
 static struct session* g_cur;
 static int g_sessions;
 static int g_open;
+static int g_alt;                                           /* /info declared the AltScreen (cp_alt.c) */
 static const struct iap2_carplay* g_wireless;              /* wireless: the iAP2 tunnel's CarPlay parameters */
 
 /* ---- encrypted frames: {u16 LE length, ciphertext, 16-byte tag}, AAD = the length, nonce = counter ---- */
@@ -778,8 +795,9 @@ static void oem_icon(struct bp* d)
     say("airplay: /info the car's icon \"%s\"", label);
 }
 
-static struct bp* info_plist(void)
+static struct bp* info_plist(const struct session* s)
 {
+    struct bp* displays;
     struct bp* d = bp_dict();
     struct bp *modes, *list, *disp, *area, *safe;
     const int w = g_opt.wireless;
@@ -862,6 +880,7 @@ static struct bp* info_plist(void)
     bp_add(list, bp_str("vocoderInfo"));
     bp_add(list, bp_str("enhancedRequestCarUI"));
     list = bp_set(d, "displays", bp_array());
+    displays = list;
     disp = bp_add(list, bp_dict());
     bp_set(disp, "uuid", bp_str(MAIN_UUID));
     bp_set(disp, "type", bp_int(110));
@@ -912,6 +931,13 @@ static struct bp* info_plist(void)
     if (!g_opt.rounded)   /* square corners: the screen masks its own (see above) */
         bp_set(disp, "cornerMasks", bp_bool(1));
     say("airplay: /info corners: %s", g_opt.rounded ? "rounded (Prefer rounded corners)" : "square (cornerMasks)");
+    /* the second screen with the turn card, read for the cluster (cp_alt.c): as the session's SETUP enabled it (the iPhone
+     * asks for /info after it, car 2026-12-19: a display declared there without altScreen enabled in SETUP, and the
+     * iPhone ended the session at RECORD, again and again); before a SETUP, by the setting */
+    g_alt = s && s->alt_decided ? s->alt_on : alt_wanted();
+    if (g_alt)
+        alt_display(displays);
+    say("airplay: /info AltScreen (turn card for the cluster): %s", g_alt ? "1280x200 declared" : "not declared");
     list = bp_set(d, "hidDevices", bp_array());
     bp_add(list, hid_device(HID_KNOB, "BMW iDrive Controller", KNOB_DESCRIPTOR, sizeof(KNOB_DESCRIPTOR)));
     bp_add(list, hid_device(HID_MEDIA, "BMW Media Keys", MEDIA_DESCRIPTOR, sizeof(MEDIA_DESCRIPTOR)));
@@ -1181,40 +1207,63 @@ static void auth_setup(const struct request* q, struct response* a)
 
 /* ---- the event connection ---- */
 
-/* a command to the current session's iPhone over the event connection (any thread); takes command */
+/* a command to the current session's iPhone over the event connection (any thread); takes command. Sent outside g_m
+ * (g_ev_tx), at most EV_SEND_MS: a message not taken by then leaves a part of a frame on the wire, so the connection
+ * is shut down (event_thread ends it, the session goes on without it until it ends) rather than waiting for ever */
 static int event_send(struct bp* command)
 {
     char head[200];
     unsigned char *body, *plain, *wire;
-    unsigned bn, wn;
-    int k, r = -1;
+    unsigned bn, wn, sent;
+    int k, fd, r = -1;
     struct session* s;
     body = bp_encode(command, &bn);
     bp_free(command);
     if (!body)
         return -1;
-    pthread_mutex_lock(&g_m);   /* the session is not freed while this is held (session_end) */
+    pthread_mutex_lock(&g_ev_tx);
+    pthread_mutex_lock(&g_m);
     s = g_cur;
     if (!s || s->ev_s < 0) {
         pthread_mutex_unlock(&g_m);
+        pthread_mutex_unlock(&g_ev_tx);
         free(body);
         return -1;
     }
+    fd = s->ev_s;
+    ++s->ev_busy;   /* the session is not freed until this send is over (session_thread) */
     k = snprintf(head, sizeof(head), "POST /command RTSP/1.0\r\nContent-Type: " PLIST
                                      "\r\nContent-Length: %u\r\nCSeq: %u\r\n\r\n",
                  bn, ++s->ev_cseq);
+    sent = s->ev_cseq;
+    pthread_mutex_unlock(&g_m);
+    /* the backlog: messages the iPhone has not answered yet, logged at most once in 5 s from 20 on */
+    if (sent - s->ev_answered >= 20 && ms_now() - s->ev_backlog_ms >= 5000) {
+        s->ev_backlog_ms = ms_now();
+        say("airplay: event connection: %u messages not answered yet", sent - s->ev_answered);
+    }
     plain = (unsigned char*)malloc((unsigned)k + bn);
     if (plain) {
         memcpy(plain, head, (unsigned)k);
         memcpy(plain + k, body, bn);
         wire = seal_frames(&s->ev, plain, (unsigned)k + bn, &wn);
         if (wire) {
-            r = net_send(s->ev_s, wire, (int)wn);
+            const long long t0 = ms_now();
+            r = net_send(fd, wire, (int)wn);
+            if (r) {
+                say("airplay: event connection: a message not taken in %lld ms (%u not answered): shut down",
+                    ms_now() - t0, sent - s->ev_answered);
+                net_shutdown(fd);
+            }
             free(wire);
         }
         free(plain);
     }
+    pthread_mutex_lock(&g_m);
+    --s->ev_busy;
+    pthread_cond_broadcast(&g_ev_idle);
     pthread_mutex_unlock(&g_m);
+    pthread_mutex_unlock(&g_ev_tx);
     free(body);
     return r;
 }
@@ -1241,6 +1290,7 @@ static void* event_thread(void* arg)
     hkdf512(s->shared, 32, "Events-Salt", "Events-Write-Encryption-Key", s->ev.key_write, 32);
     hkdf512(s->shared, 32, "Events-Salt", "Events-Read-Encryption-Key", s->ev.key_read, 32);
     s->ev.n_read = s->ev.n_write = 0;
+    net_send_timeout(c, EV_SEND_MS);
     pthread_mutex_lock(&g_m);
     s->ev_s = c;
     pthread_mutex_unlock(&g_m);
@@ -1259,7 +1309,9 @@ static void* event_thread(void* arg)
             break;
         }
         while ((used = parse_request(plain, pn, &q)) > 0) {
-            if (strncmp(q.method, "RTSP/", 5) && strncmp(q.method, "HTTP/", 5)) {   /* a request, not an answer */
+            if (!strncmp(q.method, "RTSP/", 5) || !strncmp(q.method, "HTTP/", 5))
+                ++s->ev_answered;   /* the iPhone's answer to one of ours (event_send's backlog) */
+            else {   /* a request, not an answer */
                 struct response a;
                 unsigned char* wire;
                 unsigned wn;
@@ -1274,13 +1326,14 @@ static void* event_thread(void* arg)
                 if (wire) {
                     unsigned sealed_n;
                     unsigned char* sealed;
-                    pthread_mutex_lock(&g_m);
+                    pthread_mutex_lock(&g_ev_tx);
                     sealed = seal_frames(&s->ev, wire, wn, &sealed_n);
                     if (sealed) {
-                        net_send(c, sealed, (int)sealed_n);
+                        if (net_send(c, sealed, (int)sealed_n))
+                            say("airplay: event connection: our answer not taken in %d ms", EV_SEND_MS);
                         free(sealed);
                     }
-                    pthread_mutex_unlock(&g_m);
+                    pthread_mutex_unlock(&g_ev_tx);
                     free(wire);
                 }
             }
@@ -1293,10 +1346,12 @@ static void* event_thread(void* arg)
         }
     }
     say("airplay: event connection closed");
+    pthread_mutex_lock(&g_ev_tx);   /* no send on it any more (event_send holds g_ev_tx while it sends) */
     pthread_mutex_lock(&g_m);
     s->ev_s = -1;
     pthread_mutex_unlock(&g_m);
     net_close(c);
+    pthread_mutex_unlock(&g_ev_tx);
     return 0;
 }
 
@@ -1332,6 +1387,23 @@ void airplay_siri(void)
 void airplay_key_frame(void)
 {
     send_simple("forceKeyFrame", 0);
+}
+
+/* the AltScreen's: forceKeyFrame and showUI with its uuid, as ChairPlay (GPL-3.0, upstream showClusterUrl) sends them */
+void airplay_alt_key_frame(void)
+{
+    struct bp* p = bp_dict();
+    bp_set(p, "uuid", bp_str(ALT_UUID));
+    send_simple("forceKeyFrame", p);
+}
+
+void airplay_alt_show(const char* url)
+{
+    struct bp* p = bp_dict();
+    bp_set(p, "uuid", bp_str(ALT_UUID));
+    bp_set(p, "url", bp_str(url));
+    send_simple("showUI", p);
+    say("airplay: showUI %s on the AltScreen", url);
 }
 
 /* the iPhone is asked to show one of its CarPlay apps by its URL ("mobilephone:" for Phone, "maps:" for Maps; none:
@@ -1409,6 +1481,17 @@ void airplay_night_poll(void)
     send_simple("setNightMode", p);
     g_night_told = n;
     say("airplay: night mode %s (%s)", n ? "on" : "off", why);
+}
+
+/* the current session's event messages the iPhone has not answered yet (cp_input.c holds turns while it is behind) */
+int airplay_event_backlog(void)
+{
+    int r = 0;
+    pthread_mutex_lock(&g_m);
+    if (g_cur && g_cur->ev_s >= 0)
+        r = (int)(g_cur->ev_cseq - g_cur->ev_answered);
+    pthread_mutex_unlock(&g_m);
+    return r;
 }
 
 int airplay_connected(void)
@@ -1884,6 +1967,18 @@ static void setup_session(struct session* s, const struct bp* d, struct response
      * ChairPlay (GPL-3.0, read as the reference) does. The board keeps iAP2 on its own Bluetooth, as tested. */
     if (g_opt.wireless_local)
         bp_add(features, bp_str("iAPChannel"));
+    {   /* the AltScreen: decided here, /info follows (ChairPlay enables it here too): with the Waze arrows on and the
+         * iPhone offering it */
+        int offered = 0;
+        for (i = 0; asked && asked->type == BP_ARRAY && i < asked->n; ++i)
+            offered |= asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "altScreen");
+        s->alt_on = offered && alt_wanted();
+        s->alt_decided = 1;
+        g_alt = s->alt_on;
+        if (g_alt)
+            bp_add(features, bp_str("altScreen"));
+        say("airplay: AltScreen %s", g_alt ? "enabled" : !offered ? "not offered by the iPhone" : "not wanted (Waze arrows off)");
+    }
     if (asked && asked->type == BP_ARRAY)
         for (i = 0; i < asked->n; ++i) {
             if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "viewAreas"))
@@ -1933,6 +2028,17 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             say("airplay: screen stream on port %u", port);
             if (g_opt.wireless)   /* wired: RECORD and its stage came first (cp.h) */
                 cp_step(STEP_SCREEN, "CarPlay: setting up the screen");
+        } else if (type == 111 && g_alt) {   /* the AltScreen: its turn card for the cluster (cp_alt.c) */
+            unsigned short port = 0;
+            if (alt_open(key, &port))
+                continue;
+            s->alt = 1;
+            {
+                struct bp* e = bp_add(streams, bp_dict());
+                bp_set(e, "type", bp_int(111));
+                bp_set(e, "dataPort", bp_int(port));
+            }
+            say("airplay: AltScreen stream on port %u", port);
         } else if (type >= 100 && type <= 102) {
             unsigned short dp = 0, cport = 0;
             const char* audio_type = bp_text(st, "audioType");
@@ -1999,6 +2105,8 @@ static void teardown(struct session* s, const struct bp* d)
     if (!list || list->type != BP_ARRAY || !list->n) {
         say("airplay: TEARDOWN of everything");
         screen_close();
+        alt_close();
+        s->alt = 0;
         audio_stream_close(-1);
         mic_stop();
         if (s->tunnel)
@@ -2013,6 +2121,9 @@ static void teardown(struct session* s, const struct bp* d)
         if (type == 110) {
             screen_close();
             s->screen = 0;
+        } else if (type == 111) {
+            alt_close();
+            s->alt = 0;
         } else if (type == 130 && s->tunnel) {
             tunnel_close();
             s->tunnel = 0;
@@ -2132,7 +2243,7 @@ static void handle(struct session* s, const struct request* q, struct response* 
         return;
     }
     if (strstr(q->path, "/info")) {
-        struct bp* info = info_plist();
+        struct bp* info = info_plist(s);
         say("airplay: /info (%ux%u, view %ux%u, %u fps, %s-hand drive)", g_opt.width, g_opt.height, g_opt.width,
             g_opt.view_height > 0 && g_opt.view_height <= g_opt.height ? g_opt.view_height : g_opt.height, g_opt.fps,
             g_opt.right_hand_drive ? "right" : "left");
@@ -2195,6 +2306,7 @@ static void session_end(struct session* s)
     if (current) {   /* only the session they belong to ends them (see g_cur) */
         mic_stop();
         screen_close();
+        alt_close();
         audio_stream_close(-1);
     }
     if (s->tunnel)
@@ -2219,6 +2331,7 @@ static void* session_thread(void* arg)
     unsigned char* raw = s->raw;
     unsigned char* plain = s->plain;
     unsigned rn = 0, pn = 0;
+    long long heard = ms_now();   /* the iPhone's last bytes on this connection */
     char peer[80];
     say("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
     pthread_mutex_lock(&g_m);
@@ -2232,10 +2345,15 @@ static void* session_thread(void* arg)
                                (int)(s->encrypted ? sizeof(s->raw) - rn : sizeof(s->plain) - pn), 1000);
         if (r == -2)
             continue;
-        if (r <= 0) {
-            say("airplay: the iPhone closed the connection");
+        if (r <= 0) {   /* who ended it, and was it waiting on us (car 2026-12-18: ends mid-picture, no reason seen) */
+            const char* why = r ? strerror(errno) : "closed by it";
+            pthread_mutex_lock(&g_m);
+            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, %u event messages "
+                "unanswered)", why, ms_now() - heard, s->ev_cseq - s->ev_answered);
+            pthread_mutex_unlock(&g_m);
             break;
         }
+        heard = ms_now();
         if (s->encrypted) {
             rn += (unsigned)r;
             if (open_frames(&s->c, raw, &rn, plain, &pn, sizeof(s->plain))) {
@@ -2266,6 +2384,10 @@ static void* session_thread(void* arg)
         }
     }
     session_end(s);
+    pthread_mutex_lock(&g_m);   /* an event_send still on this session (at most EV_SEND_MS) */
+    while (s->ev_busy)
+        pthread_cond_wait(&g_ev_idle, &g_m);
+    pthread_mutex_unlock(&g_m);
     /* the secrets (SRP, K, the shared secret, the control / event / microphone keys) are wiped before the memory goes
      * back (2026-12-03, as the GPL fork of this code did); the buffers after them are not */
     mbedtls_platform_zeroize(s, offsetof(struct session, raw));

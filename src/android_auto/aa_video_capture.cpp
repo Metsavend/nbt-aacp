@@ -59,7 +59,7 @@ namespace {
 //                                                3 lanes[] {1 directions[] {1 shape, 2 highlighted}}}}
 //   0x8007 NavigationCurrentPosition {1 step_distance {1 distance {1 meters, 2 display_value, 3 display_units}}}
 // older phones:
-//   0x8004 NextTurnEvent             {1 road, 2 turn_side, 3 event, 6 exit_angle}
+//   0x8004 NextTurnEvent             {1 road, 2 turn_side, 3 event, 5 turn_number, 6 exit_angle}
 //   0x8005 NextTurnDistanceEvent     {1 distance_m, 3 display_distance_e3, 4 unit}
 // Maneuver type = androidx.car.app.navigation.model.Maneuver TYPE_*.
 // nav.state is written atomically (tmp + rename) whenever something changes, and every 5 s while the phone guides
@@ -82,10 +82,11 @@ struct NavInfo {
     long long dist_m;   // distance to the next maneuver in metres (-1 = unknown)
     long long eta_sec;  // remaining seconds to destination (-1 = unknown)
     long long exit_angle;
+    int exit_no;        // a roundabout's exit, counted from the way in (0 = none)
     bool has_angle;
     std::string road, dist_text, road2, lanes, eta_text, dest_dist; // lanes: "4h,1o,1o" (see nav_status)
     unsigned seq;       // incremented on every write
-    NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), has_angle(false), seq(0) {}
+    NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), exit_no(0), has_angle(false), seq(0) {}
 };
 NavInfo g_nav;
 pthread_mutex_t g_nav_mx = PTHREAD_MUTEX_INITIALIZER;   // nav_status: AASession's protocol thread; nav_keep: the main loop
@@ -248,11 +249,11 @@ void nav_write()
     char buf[768];
     ++g_nav.seq;
     int n = snprintf(buf, sizeof(buf),
-                     "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\nexit_num=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
-                     "type2=%d\nroad2=%s\nlanes=%s\neta_text=%s\neta_sec=%lld\ndest_dist=%s\ndest_unit=%d\n",
-                     g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.exit_num, g_nav.dist_m,
+                     "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
+                     "type2=%d\nroad2=%s\nlanes=%s\nexitno=%d\neta_text=%s\neta_sec=%lld\ndest_dist=%s\ndest_unit=%d\n",
+                     g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.dist_m,
                      g_nav.dist_text.c_str(), g_nav.unit, g_nav.road.substr(0, 120).c_str(), g_nav.type2,
-                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str(),
+                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str(), g_nav.exit_no,
                      g_nav.eta_text.substr(0, 32).c_str(), g_nav.eta_sec,
                      g_nav.dest_dist.substr(0, 16).c_str(), g_nav.dest_unit);
     if (n <= 0)
@@ -292,10 +293,11 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
             g_nav.type = 0;
             g_nav.exit_num = 0;
             g_nav.has_angle = false;
+            g_nav.exit_no = 0;
             if (pb_int(d, n, 1, &x))
                 g_nav.type = (int)x;
-            if (pb_int(d, n, 2, &x) && x > 0 && x <= 9)
-                g_nav.exit_num = (int)x;
+            if (pb_int(d, n, 2, &x) && x > 0 && x < 100)
+                g_nav.exit_no = (int)x;
             if (pb_int(d, n, 3, &x)) {
                 g_nav.exit_angle = x;
                 g_nav.has_angle = true;
@@ -390,6 +392,7 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
         g_nav.has_angle = pb_int(b, len, 6, &x);
         if (g_nav.has_angle)
             g_nav.exit_angle = x;
+        g_nav.exit_no = pb_int(b, len, 5, &x) && x > 0 && x < 100 ? (int)x : 0;   // turn_number: the roundabout's exit
         if (!g_nav.status)
             g_nav.status = 1;
     } else if (id == kNextTurnDistanceEvent) {

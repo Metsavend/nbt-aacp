@@ -144,6 +144,20 @@ int net_recv_all(int s, void* b, int n, int timeout_ms)
     return 0;
 }
 
+void net_send_timeout(int s, int ms)
+{
+    struct timeval tv;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    lwip_setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
+void net_shutdown(int s)
+{
+    if (s >= 0)
+        lwip_shutdown(s, SHUT_RDWR);
+}
+
 int net_send(int s, const void* b, int n)
 {
     const unsigned char* p = (const unsigned char*)b;

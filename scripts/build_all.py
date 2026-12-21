@@ -195,6 +195,7 @@ def main():
     parser.add_argument("--install", action="store_true",
                         help="then install the payload on the car and reboot the head unit")
     parser.add_argument("--car", default="169.254.199.99", help="--install: the head unit's IP address")
+    parser.add_argument("--port", type=int, default=22, help="--install: the head unit's SSH port (default 22)")
     parser.add_argument("--slot", type=str.lower, choices=["a", "b"],
                         help="--install: into this slot (default: the one not running; the other keeps its version)")
     parser.add_argument("--force", action="store_true", help="--install: write every file, also the unchanged ones")
@@ -216,7 +217,7 @@ def main():
         raise SystemExit("--emulator: give the emulator's folder, or set NBT_EMULATOR to it")
     if args.emulator:
         emulator.check(args.emulator.resolve())
-    car = car_login(args.car) if args.install else None
+    car = car_login(args.car, args.port) if args.install else None
     local_setup.use_mingit()
     local_setup.fetch_wifi_firmware()
     # before the build: +CLEAN / +DIRTY describe the sources it starts from
@@ -243,7 +244,7 @@ def installer():
     return nbt_aa_installer
 
 
-def car_login(host):
+def car_login(host, port=22):
     """The head unit's root password from local/password.txt (first line), checked by logging in once before the
     build, so the build runs unattended."""
     tool = installer()
@@ -252,18 +253,18 @@ def car_login(host):
     lines = local_setup.PASSWORD.read_text(encoding="utf-8-sig").splitlines()
     password = lines[0] if lines else ""
     try:
-        tool.Nbt(host, 22, "root", password=password).close()
+        tool.Nbt(host, port, "root", password=password).close()
     except tool.InstallError as error:
         raise SystemExit("head unit: %s" % error)
-    return host, password
+    return host, port, password
 
 
-def install_on_car(host, password, force=False, dry_run=False, slot=None):
+def install_on_car(host, port, password, force=False, dry_run=False, slot=None):
     """The fresh installer/payload onto the car (as installer --cli install), then the reboot. dry_run: only the
     commands that read are sent, the others printed, no reboot (the installer's safety net, user 2026-12-07)."""
     tool = installer()
     try:
-        nbt = tool.Nbt(host, 22, "root", password=password, dry_run=dry_run)
+        nbt = tool.Nbt(host, port, "root", password=password, dry_run=dry_run)
         try:
             if dry_run:
                 print("DRY RUN: only commands that read are sent; everything else is printed")

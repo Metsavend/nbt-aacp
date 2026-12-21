@@ -41,24 +41,19 @@ static int sn_same(const struct sn_result* a, const struct sn_result* b, int dow
            (!strcmp(a->dist_text, b->dist_text) || (down && b->dist_m < a->dist_m && a->dist_m - b->dist_m <= 100));
 }
 
-/* nbt_decoder: the least ms from one picture the reader takes to the next (decoding a key frame is most of its work:
- * up to about 17 % of one CPU at one a second, as wall time, car 2026-12-14). Each one (the key frames come a second
- * apart) while a reading waits for the read that confirms it, or the turn is under 1 km away, where Waze counts down in
- * 10 m steps; every third further out (100 m steps there: a new number about every 3 to 7 s at 130 to 50 km/h), with
- * no card on screen. 0: with key frames (ask: --hw, and the last one was not asked for) a reading to confirm asks
- * nbt_carplay for the next at once (reader.key), not a second later (owner 2026-12-15: Waze 2 to 5 s behind); one such
- * between two of the second's, so readings that never agree (car 2026-12-15, f10test18) cost at most twice the key
- * frames.
- * readback (decoder.snreadback works): nothing is decoded for a read, so more often: 250 ms to confirm, 350 ms under
- * 1 km, 500 ms with no card (back from a menu, a route starting), 1000 ms further out. */
-static int sn_gap_ms(int pending, int showing, long dist_m, int ask, int readback)
+/* nbt_decoder: the least ms from one picture its reader takes to the next. It reads the speed sign alone since the
+ * turn card comes from the AltScreen (cp_alt.c, 2026-12-19). With key frames (nbt_carplay asks for one every
+ * SN_SIGN_KEY_MS = 2 s while Waze guides): each one (1500 < 2000), and at once (0: reader.key, the next asked for now)
+ * one to confirm a new sign (ask: --hw, the last one not asked for). With readback (on unless decoder.snreadback-off, and working: nothing
+ * decoded for a read): 150 ms to confirm, else 500 ms (owner 2026-12-19: the sign came late; was 250 / 1000 ms). Each
+ * read there takes the whole picture with its colour, about 58 ms on the car (2026-12-16), at priority 8. */
+static int sn_gap_ms(int pending, int ask, int readback)
 {
-    const int near_turn = showing && dist_m < 1000;
     if (pending && ask)
         return 0;
     if (!readback)
-        return pending || near_turn ? 500 : 2500;
-    return pending ? 250 : near_turn ? 350 : showing ? 1000 : 500;
+        return 1500;
+    return pending ? 150 : 500;
 }
 
 /* A card that stands still while the car drives on is no guidance any more (car 2026-12-15: Waze hung on the iPhone, its

@@ -410,8 +410,6 @@ static int wireless(struct iap2_carplay* cp)
 
 /* ---- local wireless: the USB Wi-Fi stick (nbt_wifi) and the car's Bluetooth ---- */
 
-#define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* nbt_knob: connect the driver's phone until we have it */
-
 /* The car's name (g_opt.car_name), and what the iPhone knows it by (AirPlay's deviceID): one made of the head unit's Bluetooth address (car_address), over Wi-Fi and over the cable.
  * Each car has its own and it stays. Until 2026-12-17 it was the access point's address, and the head unit's own Wi-Fi
  * module names that one way or another (car: zeros, aa:bb:cc:dd:ee:ff, zeros again after off and on): another one is

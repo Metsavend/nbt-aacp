@@ -153,6 +153,11 @@ GERMAN = {
     230: 'Update per USB',
     231: 'Update von USB installieren',
     232: 'Update von USB installieren und neu starten?',
+    235: 'Lautstaerkeanzeige: BMW',
+    236: 'Lautstaerkeanzeige: Kompakt',
+    237: 'Lautstaerkeanzeige: Aus',
+    238: 'Lautstaerkeanzeige',
+    239: 'Lautstaerkeaenderungen in CarPlay / Android Auto anzeigen',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -297,6 +302,12 @@ ENGLISH = {
     230: 'Update from USB',
     231: 'Install update from USB',
     232: 'Install update from USB and reboot?',
+    # Volume display (Display & Overlay, page 71)
+    235: 'Volume display: BMW',
+    236: 'Volume display: Compact',
+    237: 'Volume display: Off',
+    238: 'Volume display',
+    239: 'Show volume changes in CarPlay / Android Auto',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122

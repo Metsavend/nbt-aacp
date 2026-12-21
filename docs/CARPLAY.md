@@ -24,7 +24,8 @@ of the car. Unplugging it ends the session; plugging it in again starts a new on
 | `carplay.media-48k` | Wired music offered at 44.1 and 48 kHz, as before 2026-12-13. Without it (the default, on `f3`) only 44.1 kHz, the amplifier's own rate, so the music arrives bit for bit (see Sound below; not car-tested) |
 | `audio-linear` | Both programs convert other rates by a straight line between two samples, as before 2026-12-13, instead of the filter (Sound below): only if the head unit's CPU struggles |
 
-If `nbt_carplay` ends early three times in a row, the iPhone is left alone until it is unplugged. Log of each session:
+If `nbt_carplay` ends within 60 s, native_service resets the iPhone over USB and starts it again after 2, 4, 8, 16, then
+30 s; after the 6th early end in a row the iPhone is left alone until it is unplugged. Log of each session:
 `/fs/ram3/nbt-aa-native/carplay-<session>.log`.
 
 ## Sound
@@ -374,7 +375,7 @@ apps then guide as on the road: Apple Maps' guidance into the cluster, Waze's ar
 and the destination), at OSRM's speeds slowed before bends, and puts it on the car; `--stop` removes it. Should the car
 move, the playback stops at once. The log: `location: REPLAY: a drive of N points`, its progress every 30 s, the road's
 limit at each change where known, `the end of the drive`, `REPLAY over (...)`; never a position. With "Use the car's
-GPS" ticked only (the feed is off without it). The web page's Route Simulation ([REMOTE.md](REMOTE.md)) does the same with a
+GPS" ticked only (the feed is off without it). The web page's Route tab ([REMOTE.md](REMOTE.md)) does the same with a
 map; `nbt-aa-location-replay-factor` (0.1 to 20) makes the drive go on that much faster at once, and
 `nbt-aa-location-replay-status` has where it is, once a second, for the page (RAM only).
 
@@ -402,10 +403,11 @@ the keys come from nbt_knob's `input.fifo`, as for Android Auto. One run = one i
 | `cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` | The car's position for the iPhone ([above](#the-cars-gps)): the sentences and the state, dead reckoning, the files and the log. Host tests `test_location_host.c`, `test_iap2_location_host.c` |
 | `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`, `cp_mdns_msg.c` | Local wireless mode (`--wireless-local`, [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)): the lwIP interface over nbt_wifi's socket (192.168.105.1/24), iAP2 over the car's Bluetooth (`/dev/IAP1`), mDNS and the connect request. Host tests `test_mdns_host.c`, `test_wifi_link_host.c`; car-tested 2026-12-15 (needs `BTAS_IAP` coded) |
 | `cp_ncm.c`, `cp_net_lwip.c`, `lwip_port/` | NTB16 blocks <-> Ethernet frames <-> lwIP 2.2.1 inside the process (the car's network is not touched), IPv6 link-local address from the MAC. Frames out go through a queue of 128 and a sender thread of their own, so a slow USB write never holds lwIP's thread (a full queue drops the frame, TCP sends it again; 2026-12-03, host-tested with `test_ncm_host.c`, not car-tested) |
-| `cp_airplay.c`, `cp_bplist.c`, `cp_crypto.c` | AirPlay: /info (1280x480, knob, no touch), pair-setup (SRP, PIN 3939, Ed25519 with Monocypher; the iPhone's proof compared in constant time, the SRP secrets and the session's keys wiped after use), pair-verify (X25519), encrypted control connection, auth-setup (the chip), SETUP, event connection, timing, feedback. The screen, sound and microphone belong to the last connection that finished pair-verify: an older one's SETUP of streams is refused (403), its TEARDOWN and its end leave them alone (2026-12-03, not car-tested) |
-| `cp_screen.c` | Screen stream (type 110) decrypted, AVCC -> Annex B with an access unit delimiter after each frame. On a still screen the iPhone sends no frames, so after 3 s without one it is asked for a key frame (nbt_decoder hides its window after 5 s without a picture) |
+| `cp_airplay.c`, `cp_bplist.c`, `cp_crypto.c` | AirPlay: /info (1280x480, knob, no touch), pair-setup (SRP, PIN 3939, Ed25519 with Monocypher; the iPhone's proof compared in constant time, the SRP secrets and the session's keys wiped after use), pair-verify (X25519), encrypted control connection, auth-setup (the chip), SETUP, event connection, timing, feedback. The screen, sound and microphone belong to the last connection that finished pair-verify: an older one's SETUP of streams is refused (403), its TEARDOWN and its end leave them alone (2026-12-03, not car-tested). The event connection (the knob's and keys' HID reports, Siri, requestUI, the wireless iAP2 link) is sent on outside the session lock, under a lock of its own, and a message the iPhone has not taken in 20 s shuts the connection down (3 s until 2026-12-19 cut a stall a throttled iPhone, at 19 pictures a second, would have come out of); while it has more than 8 messages unanswered the car's position is held back (`cp_iap2.c` location_send, logged once each time) (`airplay: event connection: a message not taken in N ms ... shut down`) instead of waiting for ever; from 20 messages not answered the backlog is logged (`airplay: event connection: N messages not answered yet`, at most once in 5 s). Until 2026-12-19 a send waited for ever holding the session lock: with the knob turned fast the iPhone stopped its picture and the session ended, its end hanging (car 2026-12-19) |
+| `cp_screen.c` | Screen stream (type 110) decrypted, AVCC -> Annex B with an access unit delimiter after each frame. On a still screen the iPhone sends no frames, only an empty message every second: each goes on to nbt_decoder as a keep-alive (`CP_ALIVE`, a header-only filler NAL unit, `nbt_sn_readback.h`) and keeps its last picture shown (it hides its window after 5 s without a picture or a keep-alive). Until 2026-12-19 a key frame was asked for instead, and the picture blinked off whenever it took over 5 s |
+| `cp_alt.c`, `cp_alt_card.h`, `cp_alt_pub.h` | The iPhone's second screen (AltScreen, type 111) with the navigation app's turn card, for the cluster ([CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md)): declared in /info with the Waze arrows on (1280 x 200, 292 x 46 mm, `initialURL maps:/car/instrumentcluster/instructioncard`, `altScreen` enabled in SETUP, as ChairPlay does), decrypted as the screen stream, every frame decoded with FFmpeg 2.8 (linked in when nbt_decoder's libraries are built), a changed frame read against recorded templates (`cp_alt_tpl.h`, `scripts/alt_card_templates.py`), the reading into `nav.state` (src=screen) once it stood 300 ms, never over the iPhone's own route guidance. Waze's "Rerouting" and "Proceed to route" (no distance: read with the distance's and the street's templates, a few letters off allowed) keep the card shown for as long as they stand, kept fresh; only an empty AltScreen clears it (owner 2026-12-19: the cluster went blank at each recalculation). An icon that matches none of ours (Waze's destination flag) still gives the card, as type -1: its distance and street with no arrow; when two readings in a row have one, the picture's luma is kept as `snapshots/alt-NN.pgm` (1280 x 200) in the package folder, the first free of 16 as nbt_decoder's `sn-NN.pgm`, to be made a known icon (owner 2026-12-19). Host tests `test_alt_card_host.c`, `test_alt_stream_host.c`; not car-tested |
 | `cp_audio.c`, `cp_mic.c` | LPCM streams -> 48 kHz stereo -> media `input_multich_0` as source `f3` (8 channels, 44.1 kHz, since 2026-12-06; `input_stereo_1` / `f6` before); prompts on it too or, while another source plays, `input_stereo_3` over b8 (as for Android Auto); microphone `/output_multich_0` -> the iPhone |
-| `cp_input.c` | Knob turns -> knob wheel, tilts -> knob x / y, push -> select, BACK -> back, media keys -> media HID, voice -> Siri, the steering wheel phone button (79) -> the telephony HID: hook switch while a call rings or is held, drop while one is dialled or active (`call ringing` / `call active` lines from the iPhone's CallStateUpdate in the log). `NBT_KNOB_INVERT=1` turns the wheel around |
+| `cp_input.c` | Knob turns -> knob wheel, tilts -> knob x / y, push -> select, BACK -> back, media keys -> media HID, voice -> Siri, the steering wheel phone button (79) -> the telephony HID: hook switch while a call rings or is held, drop while one is dialled or active (`call ringing` / `call active` lines from the iPhone's CallStateUpdate in the log). `NBT_KNOB_INVERT=1` turns the wheel around. The turns go out as one report of their steps added up (at most 127 a report) and one rest report; while the iPhone has more than 4 event messages unanswered (`airplay_event_backlog`) they are held and added up, and sent once it has caught up or after 1 s (car 2026-12-19, build 906cf52: one report and one rest a step left the iPhone 129 messages behind in 7 s of fast turning, it stopped reading and ended the session); a key after turns sends the turns first (2026-12-19: one report and one rest a step before; host test `test_input_host.c`) |
 
 ## Debugging
 
@@ -431,11 +433,15 @@ encrypted control, auth-setup, SETUP, screen frames, audio packets, event connec
 `src/carplay/test_bplist_host.c` checks the binary property lists alone (strings with emoji both ways, a count larger
 than the data, references that expand without end); the build line is in its header.
 `src/carplay/test_input_host.c` checks the knob reports made from the key lines (a tilt: the end of the axis, rest
-80 ms later, nothing on the release; turns, push and BACK as before); the build line is in its header.
+80 ms later, nothing on the release; turns, push and BACK as before; the turns read together as one report, a key
+after them sending them first, inverted); the build line is in its header. In `local/ht/run.sh` as `input`.
 `src/carplay/test_location_host.c` checks the car's position: the files, every sentence and its checksum, the states, the
 timing, dead reckoning on simulated drives. `src/carplay/test_iap2_location_host.c` plays the iPhone on each kind of iAP2
 link: with the setting off every byte as before the feature, with it on the identification, requests, stops, one link
 apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.c` drives the files with a simulated car and counts the writes to the storage.
+`src/carplay/test_usb_host.c` runs `cp_usb.c`'s transfers against a pretend usbdi (`test_usb_stub/`): the reads of a
+full-speed link, a read that times out staying with the stack, odd completion statuses logged, `usb_close()`.
+`src/carplay/test_tcpseq_host.c` checks which part of a multiplexor TCP segment is new (repeats, overlaps, gaps, wrap).
 `src/idrive/test_dr_page_host.cpp` checks the page's lines. `src/idrive/test_vehicle_feed_host.cpp` and
 `src/android_auto/knob/test_motion_feed_host.cpp` check the two files' writers.
 
@@ -446,6 +452,12 @@ apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.
   once in the background, in about 11 s (car 2026-12-17; 59 s with Mbed TLS as it is, `scripts/mbedtls_fast_primes.py`).
   An iPhone plugged in sooner waits, not opened yet (`nbt_carplay`: `keys: waited ...`). Without `nbt_keygen`, or if it
   fails, `nbt_carplay` makes them while pairing, as before. Log: `/fs/ram3/nbt-keygen.log`.
+- Full speed: when the iPhone does not start at high speed on the car's USB (slog: `EHCI - Error on Control Transfer`,
+  `Get device descriptor failed 5`, then `CLASS_EnumerateDevice: bus 1, ... speed 0`), it runs at 12 Mbit/s on the
+  companion controller. `nbt_carplay` says so (`usb: interface 1 is on a full-speed link ...`) and reads at most 4096
+  bytes at a time there (see `usb_fs_read` in `cp_usb.h`). Whether the picture and sound keep up at that speed was not
+  seen yet; high speed is what the iPhone should get. A cause outside the software (cable, the car's USB socket and
+  its wiring, a hub) is the first thing to check when it keeps happening.
 - The iPhone 15 Pro Max offers 4 USB configurations normally and 6 after the vendor request; 5 and 6 are the CarPlay
   ones.
 - No AAC is offered to the iPhone (audio type 102 is left out): the sound comes as LPCM.

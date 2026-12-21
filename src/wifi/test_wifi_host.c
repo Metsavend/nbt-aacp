@@ -680,6 +680,16 @@ static void test_ap(void)
         k = (unsigned)ccmp_encrypt(ptk + 32, plain, 26, pl, 1, 0, enc);
         ap_rx(&ap, enc, k);
         check("TID 6 with PN 1: taken (replay counters per TID)", g_eth_n == 24);
+        {   /* PNs 4 (TID 0), 3 (TID 6, after 4: from the other queue), 7 (TID 0): 2, 5 and 6 never came */
+            static const unsigned char tid[3] = {0, 6, 0}, pn[3] = {4, 3, 7};
+            unsigned j;
+            for (j = 0; j < 3; ++j) {
+                plain[24] = tid[j];
+                k = (unsigned)ccmp_encrypt(ptk + 32, plain, 26, pl, pn[j], 0, enc);
+                ap_rx(&ap, enc, k);
+            }
+            check("frames the iPhone sent that never came: counted by their PN", ap.sta.rx_missed == 3);
+        }
         plain[1] = 0x01;
         memcpy(plain + 26, "\xaa\xaa\x03\x00\x00\x00\x08\x00", 8);
         plain[24] = 0;

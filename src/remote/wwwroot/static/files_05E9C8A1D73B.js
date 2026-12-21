@@ -75,7 +75,7 @@ async function Files_Open(path) {
 async function Files_Send(files) {
     const folder = files_path, program = document.getElementById("filesProgram").checked ? "&program=auto" : "", log = document.getElementById("filesLog");
     const there = files.filter((f) => files_names.has(f.name)).map((f) => f.name);
-    if (there.length && !confirm("[[Replace what is there already?]]\n\n" + there.join("\n"))) return;
+    if (there.length && !(await Ui_Confirm("[[Replace what is there already?]]\n\n" + there.join("\n")))) return;
     log.replaceChildren();
     for (const file of files) await Files_Upload("/upload?path=" + encodeURIComponent(Files_Join(folder, file.name)) + program, file, file.name, log);
     if (folder == files_path) Files_Open(folder);
@@ -203,7 +203,7 @@ document.getElementById("updateForm").addEventListener("submit", async (event) =
     event.preventDefault();
     const slot = document.getElementById("updateSlot").value, running = "[[_slotRunning]]";
     const ask = slot && slot == running ? "[[This slot is the one that runs now: its version is replaced. If the new one does not start, only the version in the other slot is left. Install into it all the same?]]" : "[[Install this version? The one running now stays until the head unit is restarted.]]";
-    if (!updates_package || !confirm(ask + "\n\n" + updates_package.version)) return;
+    if (!updates_package || !(await Ui_Confirm(ask + "\n\n" + updates_package.version))) return;
     Updates_Busy(true);
     document.getElementById("updateLog").textContent = "";
     document.getElementById("updateFile").replaceChildren();

@@ -72,14 +72,18 @@ static void test_switches(void)
     check(sn_rb_decide(1, 1, 1) == SN_RB_FAILED, "decoder: flag present, failed -> FAILED");
 
     /* cp_screen 1 s reader key-frame decisions */
-    check(sn_cp_need_reader_keyframe(1, 0, 1, 0, 0, 0) == 1, "cp_screen: readback off -> ask key frame");
-    check(sn_cp_need_reader_keyframe(1, 0, 1, 0, 1, 0) == 0, "cp_screen: readback on, no fail -> no key frame");
-    check(sn_cp_need_reader_keyframe(1, 0, 1, 0, 1, 1) == 1, "cp_screen: readback on, snreadfail -> ask key frame");
-    check(sn_cp_need_reader_keyframe(0, 0, 1, 0, 0, 0) == 0, "cp_screen: screennav off -> no key frame");
-    check(sn_cp_need_reader_keyframe(1, 1, 1, 0, 0, 0) == 0, "cp_screen: cluster-nav-off -> no key frame");
-    check(sn_cp_need_reader_keyframe(1, 0, 0, 0, 0, 0) == 0, "cp_screen: sw decoder (no hw) -> no key frame");
-    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 0, 0) == 0, "cp_screen: hwfail -> no key frame");
-    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 1) == 0, "cp_screen: hwfail + snreadfail -> no key frame");
+    /* the speed sign alone (the card is the AltScreen's): only with the sign on and Waze guiding */
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 0, 0, 0) == 1, "cp_screen: sign, Waze guides, readback off -> key frames");
+    check(sn_cp_need_reader_keyframe(1, 0, 0, 1, 1, 0, 0, 0) == 0, "cp_screen: no speed sign -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 0, 1, 0, 0, 0) == 0, "cp_screen: Waze not guiding -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 0, 1, 0) == 0, "cp_screen: readback on, no fail -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 0, 1, 1) == 1, "cp_screen: readback on, snreadfail -> key frames");
+    check(sn_cp_need_reader_keyframe(0, 0, 1, 1, 1, 0, 0, 0) == 0, "cp_screen: screennav off -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 1, 1, 1, 1, 0, 0, 0) == 0, "cp_screen: cluster-nav-off -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 0, 0, 0, 0) == 0, "cp_screen: sw decoder (no hw) -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 1, 0, 0) == 0, "cp_screen: hwfail -> no key frame");
+    check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 1, 1, 1) == 0, "cp_screen: hwfail + snreadfail -> no key frame");
+    check(SN_SIGN_KEY_MS == 2000, "cp_screen: a key frame each 2 s for the sign");
 
     /* Strict gating of g_nv_lock / readback: only when CarPlay + hw + reader_on + snreadback + symbol + !failed */
     check(sn_rb_want_active(1, 1, 0, 1, 1, 1) == 1, "active: all conditions met -> ON");

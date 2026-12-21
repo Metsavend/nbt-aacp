@@ -129,7 +129,7 @@ inline void uTurn(Shapes& o, const Style& s, bool left) {
 // exitDeg: where the car leaves, 0 = straight ahead, 90 = to the right, +-180 = back. others: the roundabout's other
 // exits as nav.state has them ("90,180,270": 180 - value = their direction), drawn as short stubs so that the exit can be
 // counted. clockwise: left-hand traffic.
-inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::string& others, bool clockwise) {
+inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::string& others, bool clockwise, bool hasExit = true, int exitNumber = 0) {
     const double R = 22;
     const V c = mk(0, -(20 + R));
     while (exitDeg > 180) exitDeg -= 360;
@@ -161,6 +161,26 @@ inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::str
         o.push_back(line(mk(-in, 0), mk(-in, top)));
         o.push_back(line(mk(in, 0), mk(in, top)));
     }
+    if (exitNumber >= 1 && exitNumber <= 19) {
+        const unsigned masks[] = {0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+        const int count = exitNumber >= 10 ? 2 : 1;
+        const double seg[][4] = {{1,0,9,2},{8,1,10,9},{8,9,10,17},{1,16,9,18},
+                                 {0,9,2,17},{0,1,2,9},{1,8,9,10}};
+        for (int digit = 0; digit < count; ++digit) {
+            const unsigned mask = masks[digit == count - 1 ? exitNumber % 10 : exitNumber / 10];
+            const double x = digit * 12 - (count * 12 - 2) / 2.0;
+            for (unsigned j = 0; j < 7; ++j) {
+                if (!(mask & (1u << j))) continue;
+                const double l = x + seg[j][0], r = x + seg[j][2];
+                const double t = c.y - 9 + seg[j][1], b = c.y - 9 + seg[j][3];
+                Shape stroke; stroke.type = 3;
+                stroke.p.push_back(mk(l,t)); stroke.p.push_back(mk(r,t));
+                stroke.p.push_back(mk(r,b)); stroke.p.push_back(mk(l,b));
+                o.push_back(stroke);
+            }
+        }
+    }
+    if (!hasExit) return;
     for (size_t i = 0; i < others.size();) {
         double d = 180.0 - atof(others.c_str() + i);
         while (d > 180) d -= 360;
@@ -174,20 +194,39 @@ inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::str
     std::vector<V> ex; ex.push_back(at(c, exitDeg, R)); ex.push_back(at(c, exitDeg, R + 10));
     o.push_back(arrow(ex, s.shaft * 0.8, 20 * s.head, 16 * s.head, s.filled ? 3 : 2));
 }
+// the destination: a chequered flag on its pole, as Waze shows it (owner 2026-12-19; a pennant until then): the flag's
+// 4 x 3 squares, the white ones filled (the black ones are the display's own black), inside a thin frame so the flag
+// reads whole; outlines only on a display that draws lines (6WB)
 inline void destination(Shapes& o, const Style& s) {
+    const double px0 = -24, px1 = -18, top = -90, fx1 = px1 + 56, fy1 = top + 40, cw = (fx1 - px1) / 4, ch = (fy1 - top) / 3;
     if (s.filled) {
         Shape pole; pole.type = 3;
-        pole.p.push_back(mk(-14, 0)); pole.p.push_back(mk(-9, 0)); pole.p.push_back(mk(-9, -88)); pole.p.push_back(mk(-14, -88));
+        pole.p.push_back(mk(px0, 0)); pole.p.push_back(mk(px1, 0)); pole.p.push_back(mk(px1, top)); pole.p.push_back(mk(px0, top));
         o.push_back(pole);
-    } else o.push_back(line(mk(-12, 0), mk(-12, -88)));
-    Shape flag; flag.type = 3;
-    const double x = s.filled ? -9 : -12;
-    flag.p.push_back(mk(x, -88)); flag.p.push_back(mk(x + 44, -71)); flag.p.push_back(mk(x, -54));
-    o.push_back(flag);
+        const double f = 1.5;   // the frame's width
+        o.push_back(band(mk(px1, top + f / 2), mk(fx1, top + f / 2), f / 2));
+        o.push_back(band(mk(px1, fy1 - f / 2), mk(fx1, fy1 - f / 2), f / 2));
+        o.push_back(band(mk(fx1 - f / 2, top), mk(fx1 - f / 2, fy1), f / 2));
+    } else {
+        o.push_back(line(mk((px0 + px1) / 2, 0), mk((px0 + px1) / 2, top)));
+        Shape frame; frame.type = 2;
+        frame.p.push_back(mk(px1, top)); frame.p.push_back(mk(fx1, top)); frame.p.push_back(mk(fx1, fy1));
+        frame.p.push_back(mk(px1, fy1)); frame.p.push_back(mk(px1, top));
+        o.push_back(frame);
+    }
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c) {
+            if ((r + c) % 2) continue;   // the white squares: top left, then every other
+            Shape q; q.type = s.filled ? 3 : 2;
+            const double x = px1 + c * cw, y = top + r * ch;
+            q.p.push_back(mk(x, y)); q.p.push_back(mk(x + cw, y)); q.p.push_back(mk(x + cw, y + ch)); q.p.push_back(mk(x, y + ch));
+            if (!s.filled) q.p.push_back(mk(x, y));
+            o.push_back(q);
+        }
 }
 
 // Android Auto's maneuver numbers (what nav.state carries; CarPlay's are mapped onto them) -> the shapes
-inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string& exits, const Style& s) {
+inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string& exits, const Style& s, int exitNumber = 0) {
     Shapes o;
     switch (type) {
         case 3: case 5: turn(o, s, -45); break;               // keep / slight left
@@ -204,10 +243,16 @@ inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string
             // counter-clockwise (right-hand traffic): the exit angle is counted counter-clockwise from the way in
             const bool cw = type == 32 || type == 33 || type == 43 || type == 44;
             const double exitDeg = !hasAngle ? 0.0 : cw ? (double)angle - 180.0 : 180.0 - (double)angle;
-            roundabout(o, s, exitDeg, exits, cw);
+            roundabout(o, s, exitDeg, exits, cw, hasAngle || !exitNumber, exitNumber);
             break;
         }
-        case 39: case 40: case 41: case 42: destination(o, s); break;
+        case 39: case 40: case 41: destination(o, s); break;
+        case 42: {   // on the right: the flag mirrored, its pole on the right (owner 2026-12-19)
+            destination(o, s);
+            for (size_t i = 0; i < o.size(); ++i)
+                for (size_t k = 0; k < o[i].p.size(); ++k) o[i].p[k].x = -o[i].p[k].x;
+            break;
+        }
         default: turn(o, s, 0); break;                        // straight, depart, name change, unknown
     }
     return o;
@@ -247,8 +292,8 @@ inline std::vector<Poly> place(const Shapes& in, const Style& s) {
     }
     return out;
 }
-inline std::vector<Poly> maneuver(int type, bool hasAngle, long long angle, const std::string& exits, const Style& s) {
-    return place(shapes(type, hasAngle, angle, exits, s), s);
+inline std::vector<Poly> maneuver(int type, bool hasAngle, long long angle, const std::string& exits, const Style& s, int exitNumber = 0) {
+    return place(shapes(type, hasAngle, angle, exits, s, exitNumber), s);
 }
 
 // The distance bar next to the arrow (PotentiometerSetValue, 0..255): a countdown to the maneuver. It appears full

@@ -776,6 +776,13 @@ static void data_in(struct ap* ap, const unsigned char* f, unsigned n)
             }
             s->rx_pn[tid] = pn;
             s->rx_pn_valid |= 1u << tid;
+            /* one PN per frame the iPhone sent (retries keep theirs): a jump is frames it gave up on or we lost; a
+             * lower one is a TID's frame that came after another's, counted as lost before */
+            if (pn > s->rx_pn_max) {
+                s->rx_missed += s->rx_pn_max ? pn - s->rx_pn_max - 1 : 0;
+                s->rx_pn_max = pn;
+            } else if (pn < s->rx_pn_max && s->rx_missed)
+                --s->rx_missed;
         }
         body = plain + hl;
         body_n = (unsigned)r - hl;

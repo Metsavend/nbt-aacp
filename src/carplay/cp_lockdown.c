@@ -40,6 +40,7 @@ static struct {
 
 struct tcpc {
     unsigned sport, dport, tseq, tack, connected, closed;
+    unsigned gaps, repeats;   /* segments dropped by tcp_new_part (logged 3 times each) */
     unsigned char data[131072];
     unsigned datan;
 };
@@ -172,15 +173,36 @@ static int tcp_poll(unsigned ms)
     }
     len = n - 16 - hl;
     if (len) {
-        if (len > sizeof(c->data) - c->datan) {
-            say("tcp %u: receive buffer full", c->dport);
-            c->closed = 2;
-            return 1;
+        /* only what follows what came so far (see tcp_new_part); for the rest the last acknowledgement again */
+        unsigned skip;
+        const int take = tcp_new_part(get32(t + 4), len, c->tack, &skip);
+        if (take < 0) {
+            if (++c->gaps <= 3)
+                say("tcp %u: %u bytes that start %u bytes after the next one expected (lost on the way): dropped",
+                    c->dport, len, get32(t + 4) - c->tack);
+            tcp_send(c, TCP_ACK, 0, 0);
+            return 1;   /* its FIN too: it is not the next byte */
         }
-        memcpy(c->data + c->datan, t + hl, len);
-        c->datan += len;
-        c->tack += len;
+        if (!take) {
+            if (++c->repeats <= 3)
+                say("tcp %u: %u bytes that had come already: dropped", c->dport, len);
+            tcp_send(c, TCP_ACK, 0, 0);
+        } else {
+            if ((unsigned)take > sizeof(c->data) - c->datan) {
+                say("tcp %u: receive buffer full", c->dport);
+                c->closed = 2;
+                return 1;
+            }
+            memcpy(c->data + c->datan, t + hl + skip, (unsigned)take);
+            c->datan += (unsigned)take;
+            c->tack += (unsigned)take;
+            tcp_send(c, TCP_ACK, 0, 0);
+        }
+    } else if (flags & TCP_FIN && get32(t + 4) != c->tack) {
+        if (++c->gaps <= 3)
+            say("tcp %u: the end came before data that was lost: not taken", c->dport);
         tcp_send(c, TCP_ACK, 0, 0);
+        return 1;
     }
     if (flags & TCP_FIN) {
         c->tack += 1;

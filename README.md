@@ -211,19 +211,19 @@ Options marked **\*** only take effect after the NBT reboots (**Advanced** > **R
 | Trip / Vehicle overlay position | Which side the trip box sits on. | Right |
 | Audio gain | Makes the phone's music and navigation louder or quieter than other sources, −24 to +24 dB. You hear it as you turn the controller. Calls aren't affected. | 0 dB |
 | Show navigation arrows in cluster / Head-Up Display | Turn arrows, distance and street from the phone's navigation in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)). Off: nothing from the phone there. The options below need it. | On |
-| Show Waze arrows from the CarPlay picture | CarPlay only: Waze's turn card is read off the picture for the cluster and the head-up display, as Waze gives the car no turn data. | Off |
+| Show Waze arrows from the CarPlay picture | CarPlay only: Waze's turn card is read for the cluster and the head-up display, as Waze gives the car no turn data. The iPhone draws it on a second screen it is given for that, whatever the main screen shows. Takes effect at the next connection. | Off |
 | Show navigation in the 6WB Head-Up Display \* | The cluster's turn arrows and distance in the head-up display of a 6WB car too. Nothing changes on a 6WA. | Off |
 | 6WA: layout with distance and street \* | For a 6WA that shows the arrow without distance or street, or only every second arrow: draws the arrow, distance, unit, street and bar where BMW's own navigation puts them on some 6WA cars (seen on an F10 2012, an F11 and an F15; in the cluster or in the colour Head-Up Display, depending on the car). Nothing changes on a 6WB. Tried on one F11 (its Head-Up Display). Was called "Use F11 / F15 colour Head-Up Display layout". | Off |
 | Show lane arrows in 6WA cluster / Head-Up Display | The lanes from the phone under the arrow on a 6WA cluster and its HUD. A 6WB shows them anyway. | Off |
 | Prefer street names to road numbers | Android Auto: the street's name instead of a road number in the cluster's street line, when the phone has both. | Off |
-| Phone map speed limit | Waze only: the speed limit sign on Waze's map is shown next to the arrow while it guides: in the cluster and the head-up display, the cluster only or the head-up display only. It's the map's limit, not the car's own sign. Needs "Show Waze arrows from the CarPlay picture"; Apple Maps and Google Maps show their own guidance only. | Off |
+| Phone map speed limit | Waze only: the speed limit sign on Waze's map is shown next to the arrow while it guides: in the cluster and the head-up display, the cluster only or the head-up display only. It's the map's limit, not the car's own sign. Read off Waze's map, so only while the map is on screen. Needs "Show Waze arrows from the CarPlay picture"; Apple Maps and Google Maps show their own guidance only. | Off |
 | Use the car's GPS in CarPlay / Android Auto \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](docs/CARPLAY.md#the-cars-gps)). Car-tested with CarPlay; Android Auto's heading is still wrong (being fixed). | Off |
 | Wireless CarPlay / Android Auto | No cable: the phone connects over a USB Wi-Fi stick or the head unit's own Wi-Fi module ([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md)). Off: neither is used, and an iPhone on the cable is no longer offered wireless CarPlay. A bridge board or a wireless adapter is not affected. | On |
 | Wireless: use the head unit's own Wi-Fi | Wireless without a USB Wi-Fi stick. Needs the car's Wi-Fi antenna. | Off |
 | Wireless: Android Auto instead of CarPlay | Wireless Android Auto instead of wireless CarPlay, from the next wireless session. A test: the phone needs Android Auto's *Start head unit server* ([docs/WIRELESS-ANDROID-AUTO.md](docs/WIRELESS-ANDROID-AUTO.md)). | Off |
 | Resume playback when connected | When the phone connects, the car switches to its sound and starts playing. | On |
 | Hold voice button for Siri / Android assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
-| Show volume changes in CarPlay / Android Auto | Shows the volume on the picture when you change it. | On |
+| Volume display | How the volume shows on the picture when you change it: BMW (the car's own bar), Compact (a small bar at the top, as in CarPlay) or Off. | BMW |
 | Always mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
 | Steering wheel button shows Favourites first | With Bluetooth off, the <kbd>PHONE</kbd> button shows the iPhone's favourites first in the instrument cluster. | Off |
 | BMW app in CarPlay / Android Auto opens button 8 | The car icon in CarPlay / Android Auto presses favourite button 8 instead of opening iDrive's menu. | Off |
@@ -281,7 +281,7 @@ dirty port on the phone or not enough power. Use a good data cable straight into
 
 **No turn arrows in the instrument cluster.** With CarPlay, Apple Maps and Google Maps send them (both tried in a car);
 Waze doesn't, but Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads its turn
-card off the picture instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display gets them with Features > "Show navigation in the 6WB Head-Up Display" (off by default). The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
+card off a second screen the iPhone is given for it instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display gets them with Features > "Show navigation in the 6WB Head-Up Display" (off by default). The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
 says what it found (`[cluster] detected …`). If that's wrong for your car, decide it yourself over SSH and restart the
 head unit: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa` (or `cluster-6wb`).
 

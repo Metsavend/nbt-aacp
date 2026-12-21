@@ -64,6 +64,9 @@ struct link {
     long long carplay_first_at, carplay_last_at;
     long long start_held_at, start_heard_at, start_asked_at;   /* iap2_bt_start_now() */
     int start_timed_out;
+    int peer;                  /* local wireless Bluetooth: its 4e0e came (bt_phone) */
+    long long other_at;        /* ... another of the car's phones than the driver's: held since then (0: not) */
+    long long wifi_asked_at;   /* ... its 5702 waits for that since then (0: none) */
     int basic;   /* the identification without the cluster's messages (PHONE_MSGS), after the iPhone rejected them */
     long long lists_at;   /* StartListUpdates once more then (0: done) */
     long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
@@ -530,10 +533,11 @@ static void carplay_start(struct link* l)
 
 /* Car 2026-12-17, 4 of 4 sessions: an iPhone that joined our Wi-Fi only after CarPlayStartSession never opened port 7000, also
  * not when it was sent again in the same iAP2 session; one that was on the Wi-Fi already connected. So: 2 s after it is heard
- * there, and without that after 15 s all the same */
-int iap2_bt_start_now(long long now, long long held_at, long long heard_at)
+ * there, and without that after 15 s all the same. One with its address from before it asked (it stayed on our Wi-Fi after
+ * the session before) at once when heard (car 2026-12-18, f10test33: 2.1 s of each restart spent here) */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at, long long lease_at)
 {
-    return held_at && ((heard_at && now - heard_at >= 2000) || now - held_at >= 15000);
+    return held_at && ((heard_at && (now - heard_at >= 2000 || (lease_at && lease_at < held_at))) || now - held_at >= 15000);
 }
 
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
@@ -548,6 +552,76 @@ int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent
     if (sent_count < 4 && now - last_sent >= 10000)
         return 1;
     return 0;
+}
+
+/* Two phones (owner 2026-12-21: a friend's phone on the car's Bluetooth first, ours on our Wi-Fi, CarPlay on neither).
+ * /dev/IAP1 is the iAP channel of whichever iPhone has the car's Bluetooth audio, and that one got our Wi-Fi (an iPhone
+ * joins on 5703 at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point keeps one station
+ * (wifi_ap.c: one that joins puts the other off). Its 4e0e names its Bluetooth address (6 bytes; as text taken too; which
+ * one, the log says: not seen on the car yet). One in the car's device list that is not the driver's CarPlay phone
+ * (BT_USER, the last CarPlay phone) is another phone: no Wi-Fi and no CarPlayStartSession for BT_OTHER_HOLD_MS, while
+ * BT_WAIT_FLAG has nbt_knob ask the car for the driver's phone (its audio, which takes the iAP channel off this one and
+ * ends this link); then they go to this one after all (a friend driving alone). Until its 4e0e (0.3 s after its 5702 on
+ * the car) the Wi-Fi waits, 2 s at most. */
+#ifndef BT_OTHER_HOLD_MS
+#define BT_OTHER_HOLD_MS 45000
+#endif
+int iap2_bt_phone(const unsigned char* v, unsigned n, const unsigned char* list, int list_n, const char* user,
+                  unsigned char a[6])
+{
+    unsigned char u[6];
+    char t[19];
+    int i;
+    if (n == 6)
+        memcpy(a, v, 6);
+    else if (n > 18)
+        return -1;
+    else {
+        memcpy(t, v, n);
+        t[n] = 0;
+        if (hex12(t, a))
+            return -1;
+    }
+    if (!user || hex12(user, u))
+        return 0;
+    if (!memcmp(u, a, 6))
+        return 1;
+    for (i = 0; i + 6 <= list_n; ++i)
+        if (!memcmp(list + i, a, 6))
+            return 2;
+    return 0;
+}
+
+/* 4e0e on the car's Bluetooth: whose iPhone (see above); 1 = another phone's, held */
+static int bt_phone(struct link* l, const unsigned char* p, unsigned n)
+{
+    static const char* const said[] = {"not known as the car's", "the driver's CarPlay phone",
+                                       "another of the car's phones than the driver's CarPlay phone"};
+    unsigned char list[1024], a[6];
+    char user[64];
+    unsigned len[2] = {0, 0}, id;
+    const int ln = file_read(BT_LIST, list, sizeof(list)), un = file_read(BT_USER, user, sizeof(user) - 1);
+    int k = -1;
+    user[un > 0 ? un : 0] = 0;
+    for (id = 0; id < 2 && k < 0; ++id) {
+        const unsigned char* v = prm_find(p, n, id, &len[id]);
+        if (v)
+            k = iap2_bt_phone(v, len[id], list, ln, un > 0 ? user : 0, a);
+    }
+    l->peer = 1;
+    if (k < 0) {
+        say("%s: no Bluetooth address in its 4e0e (parameters 0 / 1: %u / %u bytes)", l->name, len[0], len[1]);
+        return 0;
+    }
+    say("%s: the iPhone's Bluetooth %02x:%02x:%02x:%02x:%02x:%02x (4e0e parameter %u): %s", l->name, a[0], a[1], a[2],
+        a[3], a[4], a[5], id - 1, said[k]);
+    if (k != 2)
+        return 0;
+    say("%s: no Wi-Fi and no CarPlay for it for %d s: nbt_knob asks the car for the driver's phone", l->name,
+        BT_OTHER_HOLD_MS / 1000);
+    l->other_at = ms_now();
+    flag_set(BT_WAIT_FLAG, 0);
+    return 1;
 }
 
 /* NowPlayingUpdate: the media item (0: title 1, ...) and the playback (1: status 0, elapsed ms 1, queue index 2).
@@ -898,7 +972,7 @@ static int np_text(const unsigned char* g, unsigned len, unsigned id, char* out,
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 #endif
 static struct {
-    int type, angle, lht;   /* lht: 5202's driving side says left-hand traffic */
+    int type, angle, has_angle, lht;   /* lht: 5202's driving side says left-hand traffic */
     char road[124];
     char exits[36];   /* the junction's other roads, as nav.state's exits= */
 } g_man[64];
@@ -944,7 +1018,7 @@ static int nav_type(unsigned t, int angle, int lht)
 
 static void nav_write(void)
 {
-    char buf[512];
+    char buf[768];   /* at most about 500: two roads of 123 bytes, lanes, exits, exitno */
     const int on = GUIDING && g_rg.cur < 64, two = on && g_rg.has_next && g_rg.next < 64;
     /* Do not clobber another source's nav.state (e.g. nbt_decoder's Waze src=screen reader) with status=0
      * when iAP2 itself was not guiding; iOS sends non-guiding 0x5201 updates while Waze runs or starts a route. */
@@ -953,16 +1027,19 @@ static void nav_write(void)
     g_rg.active = on;
     const int type = on ? nav_type((unsigned)g_man[g_rg.cur].type, g_man[g_rg.cur].angle, g_man[g_rg.cur].lht) : 0;
     const int ring = type == 34 || type == 32;
+    const int raw = on ? g_man[g_rg.cur].type : 0;
+    const int exit_number = raw >= 28 && raw <= 46 ? raw - 27 : 0;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
-                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\n",
+                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\nexitno=%d\n",
                            ++g_rg.seq, on, type,
-                           !on ? 0 : type == 32 ? 180 + g_man[g_rg.cur].angle : 180 - g_man[g_rg.cur].angle, ring, g_rg.dist,
+                           !on ? 0 : type == 32 ? 180 + g_man[g_rg.cur].angle : 180 - g_man[g_rg.cur].angle,
+                           ring && g_man[g_rg.cur].has_angle, g_rg.dist,
                            g_rg.dist_text, g_rg.unit, on ? g_man[g_rg.cur].road : "",
                            two ? nav_type((unsigned)g_man[g_rg.next].type, g_man[g_rg.next].angle, g_man[g_rg.next].lht) : -1,
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
-                           ring ? g_man[g_rg.cur].exits : "");
+                           ring ? g_man[g_rg.cur].exits : "", exit_number);
     static int logged = -1;   /* the manoeuvre the cluster gets, when it changes (discussion 40: wrong arrows on close
                                * turns); no road names */
     if (on && (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type) != logged) {
@@ -973,10 +1050,17 @@ static void nav_write(void)
     const int fd = open(NAV_STATE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
         return;
-    if (write(fd, buf, (size_t)m) == m)
+    if (m > 0 && m < (int)sizeof(buf) && write(fd, buf, (size_t)m) == m)
         rename(NAV_STATE ".tmp", NAV_STATE);
     close(fd);
     g_rg.written = ms_now();
+}
+
+/* the iPhone's own route guidance is in nav.state (status=1 written by nav_write): the AltScreen's card reader
+ * (cp_alt.c) leaves nav.state to it, owner 2026-12-19 */
+int iap2_nav_active(void)
+{
+    return g_rg.active;
 }
 
 static void manoeuvre(const unsigned char* p, unsigned n)
@@ -985,7 +1069,7 @@ static void manoeuvre(const unsigned char* p, unsigned n)
     const unsigned char* v = prm_find(p, n, 1, &l);
     if (!v || l < 2 || (i = get16(v)) >= 64)
         return;
-    g_man[i].angle = g_man[i].lht = 0;   /* the slot's last manoeuvre may have had them, this one may not */
+    g_man[i].angle = g_man[i].has_angle = g_man[i].lht = 0;   /* the slot's last manoeuvre may have had them, this one may not */
     while (at + 4 <= n) {   /* every parameter 10 is another road of the junction; the one we came from is left out */
         const unsigned pl = get16(p + at);
         if (pl < 4 || at + pl > n)
@@ -1001,13 +1085,21 @@ static void manoeuvre(const unsigned char* p, unsigned n)
     g_man[i].exits[len] = 0;
     if ((v = prm_find(p, n, 3, &l)) != 0 && l >= 1)
         g_man[i].type = v[0];
-    if ((v = prm_find(p, n, 11, &l)) != 0 && l >= 2)
+    if ((v = prm_find(p, n, 11, &l)) != 0 && l >= 2) {
         g_man[i].angle = (short)get16(v);
+        g_man[i].has_angle = 1;
+    }
     if ((v = prm_find(p, n, 8, &l)) != 0 && l >= 1)
         g_man[i].lht = v[0] == 1;
+    /* Yandex supplies the street in the manoeuvre title. Never reuse the previous slot's road. */
+    g_man[i].road[0] = 0;
     np_text(p, n, 4, g_man[i].road, sizeof(g_man[i].road));
+    if (!g_man[i].road[0])
+        np_text(p, n, 2, g_man[i].road, sizeof(g_man[i].road));
     const int t = nav_type((unsigned)g_man[i].type, 0, g_man[i].lht);
-    if (t == 34 || t == 32)
+    if (g_man[i].type >= 28 && g_man[i].type <= 46 && !g_man[i].has_angle)
+        say("iap2: manoeuvre %u: roundabout exit %d, no angle", i, g_man[i].type - 27);
+    else if (t == 34 || t == 32)
         say("iap2: manoeuvre %u: roundabout type %d, exit at %d degrees, others %s", i, g_man[i].type, g_man[i].angle,
             g_man[i].exits);
 }
@@ -1106,10 +1198,25 @@ static void location_asked(struct link* l, const unsigned char* p, unsigned n)
 static void location_send(struct link* l)
 {
     static const unsigned BUSY = 8;   /* Bluetooth: packets still waiting for the iPhone's window: not this second's too */
+    /* the same over AirPlay's event connection (wireless iAP2): while the iPhone has more than BUSY messages unanswered,
+     * no sentence; the next second's newest go once it has caught up (car 2026-12-19: throttled, 19 pictures a second,
+     * it stopped answering for 25 s while the car's 4 sentences a second piled up, 107 messages, until a send was cut) */
+    static int skipping;
     char s[LOC_MAX][LOC_SENTENCE];
     unsigned char b[LOC_SENTENCE + 8];
     const unsigned n = location_due(l->name, &l->loc, s);
     unsigned i;
+    if (n && airplay_event_backlog() > (int)BUSY) {
+        if (!skipping)
+            say("iap2-%s: the iPhone is behind (%d messages unanswered): the car's position held back", l->name,
+                airplay_event_backlog());
+        skipping = 1;
+        return;
+    }
+    if (skipping) {
+        skipping = 0;
+        say("iap2-%s: the iPhone caught up: the car's position goes again", l->name);
+    }
     for (i = 0; i < n && l->queued < BUSY; ++i)
         csm_send(l, 0xfffb, b, prm_str(b, 0, 0, s[i]));
 }
@@ -1273,6 +1380,11 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
     case 0x5702:   /* RequestAccessoryWiFiConfigurationInformation */
         if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_sent >= 5)
             break;
+        if (l->mode == IAP2_BLUETOOTH && g_opt.wireless_local && (!l->peer || l->other_at)) {   /* see bt_phone */
+            if (!l->wifi_asked_at)
+                l->wifi_asked_at = ms_now();
+            break;
+        }
         ++l->wifi_sent;
         wifi_configuration(l);
         break;
@@ -1281,6 +1393,8 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         say("%s: wireless CarPlay %savailable", l->name, v && len && v[0] ? "" : "not ");
         break;
     case 0x4e0e:   /* DeviceTransportIdentifierNotification: the Wi-Fi once more, as xcertplay */
+        if (l->mode == IAP2_BLUETOOTH && g_opt.wireless_local && !l->peer && bt_phone(l, p, n))
+            break;
         if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_after >= 2)
             break;
         ++l->wifi_after;
@@ -1510,7 +1624,20 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             say("%s: no identification within 60 s", l->name);
             break;
         }
-        if (l->start_held_at && !l->carplay_sent) {
+        if (l->other_at && now - l->other_at >= BT_OTHER_HOLD_MS) {   /* bt_phone */
+            say("%s: the driver's phone did not take the car's Bluetooth in %d s: this iPhone gets the Wi-Fi and CarPlay",
+                l->name, BT_OTHER_HOLD_MS / 1000);
+            l->other_at = 0;
+            flag_clear(BT_WAIT_FLAG);
+            if (l->start_held_at)
+                l->start_held_at = now, l->start_heard_at = 0;
+        }
+        if (l->wifi_asked_at && !l->other_at && (l->peer || now - l->wifi_asked_at >= 2000)) {
+            l->wifi_asked_at = 0;
+            ++l->wifi_sent;
+            wifi_configuration(l);
+        }
+        if (l->start_held_at && !l->carplay_sent && !l->other_at) {
             if (!l->start_heard_at && wifi_link_heard_ms() >= l->start_held_at) {
                 l->start_heard_at = now;
                 say("%s: the iPhone is on our Wi-Fi (%lld ms after it asked)", l->name, now - l->start_held_at);
@@ -1519,7 +1646,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
                 l->start_asked_at = now;
                 wifi_link_ask();
             }
-            if (iap2_bt_start_now(now, l->start_held_at, l->start_heard_at)) {
+            if (iap2_bt_start_now(now, l->start_held_at, l->start_heard_at, wifi_link_lease_ms())) {
                 if (!l->start_heard_at)
                     say("%s: the iPhone is not on our Wi-Fi after 15 s: CarPlayStartSession all the same", l->name);
                 mdns_reannounce();
@@ -1561,7 +1688,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         memset(&g_fav, 0, sizeof(g_fav));
         g_np.written[0] = 0;
     }
-    r = (l->authenticated && !l->start_timed_out) ? 0 : -1;
+    r = (l->authenticated && !l->start_timed_out && !l->other_at) ? 0 : -1;   /* held: no CarPlay coming, start again */
     while (l->queued)
         free(l->queue[--l->queued]);
     free(l);

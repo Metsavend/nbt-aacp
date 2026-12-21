@@ -22,14 +22,15 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | `decoder.stale` | Milliseconds without a new picture before the window is hidden (default 5000, `0` = never) |
 | `decoder.800` | Full screen: the old 800x480 picture stretched to 1280x480. Default (without it): sharp, the phone draws 1280x720 with its interface in the top 480 rows, shown 1:1 (`--rows 480`); 2.4x the pixels to decode on the CPU |
 | `decoder.sw` | Software decoding (FFmpeg on the CPU) instead of the car's own H.264 decoder (`--hw`, see below; the default since 2026-11-27). "Use software decoder *" in iDrive's Advanced settings; applies after a reboot. (`decoder.hw` is no longer read) |
-| `decoder.snreadback` | Opt-in (read every second): on the hardware decoder, read Waze's turn card (`decoder.screennav`) and speed-limit sign (`decoder.speedlimit`) directly from the car's decoded NVVA surface (`NVVAVideoSurfaceGetBits`, mode 0 NV12) instead of requesting key frames every second and CPU-decoding them. Automatic fallback to key frames (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if the symbol is missing or readback fails 3 times in a row |
+| `decoder.snreadback-off` | Present: readback off (on by default since 2026-12-19, owner: it works; until then opt-in with `decoder.snreadback`, now ignored). Readback (read every second): on the hardware decoder, read Waze's turn card (`decoder.screennav`) and speed-limit sign (`decoder.speedlimit`) directly from the car's decoded NVVA surface (`NVVAVideoSurfaceGetBits`, mode 0 NV12) instead of requesting key frames every second and CPU-decoding them. Automatic fallback to key frames (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if the symbol is missing or readback fails 3 times in a row |
 | `decoder.panelx`, `decoder.panely` | The box's position in Android Auto's window (default: right edge at 1259, y 96; see [Overlay placement](#overlay-placement)) |
 | `decoder.altoverlay` | "Alternative overlay position" in Advanced: the trip computer box next to the phone's navigation bar, lower (the volume popup and the frame rate box stay) (read every second, see [Overlay placement](#overlay-placement)) |
 | `decoder.cpbar`, `decoder.aabar` | Pixels: the width of CarPlay's dock / Android Auto's rail, in place of the provisional 140 / 110 while they are measured ([CAR_INPUTS.md](CAR_INPUTS.md#cp-navbar-width)) |
 | `decoder.fuelscale` | Microlitres of fuel per count of CDS `engine.consumption`, x1000 (default 1000), for the box's instantaneous consumption |
 | `decoder.panelbg` | The box's background as hex RRGGBBAA (default 000000B4, translucent black; FF = opaque). Text and icons are white on a dark background and black on a light one; the 1 px outline is derived from it (lighter on dark, darker on light). Grey is exact; with a coloured one red and blue may come out swapped (not traced) |
 | `decoder.panelflip` | The box's bitmap: 1 rows reversed, 2 columns reversed, 3 both (default 0) |
-| `decoder.novolume` | No volume popup over the picture ("Display volume changes" unticked in Advanced; read every second) |
+| `decoder.novolume` | No volume popup over the picture (Features > "Volume display: Off"; read every second; wins over `decoder.volpill`) |
+| `decoder.volpill` | Compact CarPlay-style volume pill (376x48) at the top of the screen with slide-and-fade animation and neutral dark/white styling, instead of the stock 540x84 bar (Features > "Volume display: Compact"; PR 148 by RobertStaceyCodes; read every second) |
 | `decoder.showfps` | Frame rate overlay in the top left corner: pictures shown in the last second, updated every second, white on opaque black ("Show frame rate" in Advanced; read every second; nothing drawn or uploaded while off; full width only, like the box) |
 | `decoder.panelsize` | The box's size, set by "Widget size" in iDrive's Android Auto page: `full` = full width (384 px); none (the default) or `small` = 256 px (same right edge, x 1003) with two pages, page 2 with `/fs/ram3/nbt-aa-panel-page2`; `trip` / `car` = 256 px with only that page. "Use large info overlay" in iDrive's Advanced settings writes `full` or removes it; read every second, the box changes size at once |
 | `decoder.args` | One line of extra arguments for `nbt_decoder` |
@@ -73,7 +74,8 @@ Inside `nbt_decoder`:
   (car 2026-11-19).
 - **Window policy:** shown while the Android Auto page is in front (no `/fs/ram3/nbt-aa-hidden`), the session runs
   (`/fs/ram3/nbt-aa-state` says `state=running` and is at most 5 s old; a stop counts after 1.5 s), the session has
-  sent its first picture and pictures keep coming (`decoder.stale`). Hiding waits 400 ms so short page changes do not
+  sent its first picture and pictures keep coming (`decoder.stale`), or, with CarPlay on a still screen, the iPhone's
+  keep-alive does (`CP_ALIVE`: nbt_carplay writes one into the FIFO at each of its empty screen messages, one a second). Hiding waits 400 ms so short page changes do not
   blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
   assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). Position, size, z-order and
   visibility are set again every 2 s.
@@ -163,10 +165,11 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   the next boot.
 - Not covered: streams with their own scaling matrices (High profile; the phone's encoders do not send them so far):
   `nbt_decoder` gives up as above.
-- **Screen-nav surface readback (`decoder.snreadback`, opt-in; car-tested 2026-12-16):**
+- **Screen-nav surface readback (on by default since 2026-12-19, off with `decoder.snreadback-off`; opt-in with
+  `decoder.snreadback` until then; car-tested 2026-12-16):**
   with `decoder.screennav` (and optionally `decoder.speedlimit`) on the hardware decoder, the reader normally asks
-  `nbt_carplay` for an iPhone key frame every second and decodes it on the CPU with FFmpeg. When
-  `/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback` is present, `nbt_decoder` resolves
+  `nbt_carplay` for an iPhone key frame every second and decodes it on the CPU with FFmpeg. Unless
+  `/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback-off` is present, `nbt_decoder` resolves
   `NVVAVideoSurfaceGetBits`, `_NVVAVideoSurfaceGetLayout`, and the NVVA memfetch primitives (`nvvaMemfetch2D`,
   `nvvaSemaphoreAcquire`, `nvvaSemaphoreRelease`, `dmaKickoff`) from `libnmsdk.so`, pins the newest hardware-decoded
   `AVFrame` in a single snapshot slot at the reader's cadence (`sn_gap_ms()`: 250 ms confirming, 350 ms under 1 km,
@@ -179,17 +182,17 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
     uncached GPU staging buffer);
   - an 8x8-px signature over the two turn-card regions skips redundant `sn_read()` OCR when the card pixels have not
     changed (never skipped while confirming a new reading, with a forced full `sn_read()` at least every 4 s).
-  While readback is active (`decoder.snreadback` present and `/fs/ram3/nbt-aa-native/decoder.snreadfail` absent),
+  While readback is active (no `decoder.snreadback-off` and no `/fs/ram3/nbt-aa-native/decoder.snreadfail`),
   `nbt_carplay` suppresses its 1 s reader key-frame requests (keeping the separate 3 s still-screen and page-return key
   frames unchanged). All `INvVideo` calls (`QueueTaskAndWait` on `CNvVideoKDWM`'s worker thread) and surface readback
   are serialized under one leaf mutex (`g_nv_lock`) **only while readback is active** (CarPlay + `--hw` +
-  `decoder.snreadback` + `decoder.screennav`/`decoder.speedlimit`; zero mutex calls otherwise, with a display-thread
+  readback on + `decoder.screennav`/`decoder.speedlimit`; zero mutex calls otherwise, with a display-thread
   barrier on enable and drain on disable). Car 2026-12-16: unlocked concurrent `GetBits` wedged `VideoRenderFrame`
   with `0x80190053` after ~17 s; with `g_nv_lock`, 866 consecutive readbacks ran over 7.6 min at 30 fps with 0 decode
   or render errors and 0 dropped frames (full 900 KB `GetBits` ~59 ms each). If `NVVAVideoSurfaceGetBits` is missing,
   readback fails 3 times in a row, or `VideoRenderFrame` fails twice in a row during readback, `nbt_decoder` writes
   `decoder.snreadfail` and falls back to the key-frame path (and `nbt_carplay` resumes the 1 s key frame within a
-  second); removing `decoder.snreadback` stops readback and clears `decoder.snreadfail`. On `car_reconfigure_hw()`,
+  second); creating `decoder.snreadback-off` stops readback and clears `decoder.snreadfail`. On `car_reconfigure_hw()`,
   session reset and exit, `nbt_decoder` disables readback and drains any queued/in-flight readback before touching
   surfaces.
 
@@ -373,6 +376,11 @@ the stock popup names the audio.
 - Palette (16 entries for all): 0 the stability notice's text colour (transparent pixels are byte 0, alpha 0, so
   their colour does not matter), 1..9 the box (its background to its text colour), 10..15 the popup's colours. The
   subpicture is taken out of the picture (`SubPictureAbort`) when nothing is shown.
+- Opt-in pill style (`decoder.volpill`): replaces the 540x84 bar with a compact 376x48 top pill (y 14, radius 24)
+  using a monochrome dark/white palette on entries 10..15 (unaffected by red/blue channel swap), mode-specific icons
+  (speaker, tilted telephone handset for calls, microphone for voice prompts, slashed speaker when muted), smooth bar
+  easing, and a 180 ms slide-down/fade-in and 220 ms slide-up/fade-out animation around a 1.8 s hold. Read every
+  second; switches live without rebooting.
 
 ## Stability notice
 

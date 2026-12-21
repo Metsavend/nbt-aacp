@@ -699,6 +699,18 @@ static void testMenu() {
     menu::act(713, 0, false, 'a');
     check("the overlay of the session that runs", on && Has::f(ram + "/nbt-aa-panel-off"));
     check("a selection", menu::act(970, 1, false, 'a') == menu::kDone && theFile(pkg + "/drive-side") == "right\n" && menu::act(968, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/drive-side"));
+    // "Volume display" (PR 148, 2026-12-19): two files; the old checkbox's decoder.novolume reads as Off
+    update::put(pkg + "/decoder.novolume", "", 0644);
+    check("volume display: the old checkbox unticked is Off", menu::json('a').find("\"3507\":1") != string::npos &&
+                                                             menu::json('a').find("\"3505\":0") != string::npos);
+    check("volume display: Compact", menu::act(3506, 1, false, 'a') == menu::kDone && Has::f(pkg + "/decoder.volpill") &&
+                                     !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"3506\":1") != string::npos);
+    check("volume display: Off", menu::act(3507, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
+                                 Has::f(pkg + "/decoder.novolume"));
+    check("volume display: BMW", menu::act(3505, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
+                                 !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"3505\":1") != string::npos);
+    check("volume display: the old checkbox is gone", menu::act(724, 0, false, 'a') == menu::kUnknown);
+    menu::act(3506, 1, false, 'a');   // Compact, for "reset leaves no file" below
     check("gain while it moves", menu::act(931, 6, true, 'a') == menu::kDone && theFile(ram + "/nbt-aa-gain") == "6\n" && !Has::f(pkg + "/audio-gain"));
     check("gain", menu::act(931, 500, false, 'a') == menu::kDone && theFile(pkg + "/audio-gain") == "24\n" && !Has::f(ram + "/nbt-aa-gain"));
     check("DPI, no session", menu::act(1105, 174, false, 'a') == menu::kDone && theFile(pkg + "/interface-dpi") == "170\n" && !Has::f(ram + "/nbt-aa-reconnect"));

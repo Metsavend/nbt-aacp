@@ -1,5 +1,9 @@
 # The instrument cluster's lists (CarPlay call list, track, overlay menu)
 
+Texts: emoji and symbols the cluster shows as "?" (hearts, stars, arrows, bullets; a contact "Iubi ♥" showed as
+"Iubi ?", car 2026-12-19) are left out of every row, the gaps they leave closed; then the cluster's 25 characters
+(`kombi::putText`, `ctext::symbol`). The web page's Live view shows the list as sent (docs/REMOTE.md).
+
 nbt_knob (2026-12-03, not car-tested as a whole) sends the instrument cluster lists of its own in the format
 iDrive's HMI uses for the steering wheel's lists: the phone list, the call screens, the radio's station list, the
 Bluetooth audio track skip list. A test list sent this way showed exactly like the HMI's (car 2026-12-03).
@@ -46,6 +50,12 @@ menu (a long push) works with both.
 A long push again closes it. The overlay's second page is called "Vehicle" now (was "Car").
 
 **Every list** closes 5 s after the last action (the track list and the call screens: see above).
+
+**From the web page** (Live view's steering wheel: PHONE, the roller up / down, its push): the same keys, which the HMI
+does not see. So while the last key was the page's, the HMI's close (the timer of the car's last key) does not close
+the track or phone list; it is sent again, and closes 5 s after the page's last key (owner 2026-12-19: scrolled from
+the page, the phone list closed ~5 s after PHONE). PHONE from the page opens our phone list (the CarPlay-only call
+mode), or answers / ends the iPhone's call; it does not go to iDrive.
 
 Without a list from the iPhone the phone list holds "Redial" (iAP2 InitiateCall, redial; car-tested 2026-12-03) and
 "Phone app" (CarPlay's Phone app, as the TEL option) and says the list is not available; with a list they are not

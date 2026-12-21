@@ -22,5 +22,12 @@
 	"The head unit could not be rebooted.": "Unitatea centrală nu a putut fi repornită.",
 	"Installed package": "Pachet instalat",
 	"Date": "Data",
-	"The new password needs 1 to 64 printable characters.": "Parola nouă trebuie să aibă între 1 și 64 de caractere imprimabile."
+	"The new password needs 1 to 64 printable characters.": "Parola nouă trebuie să aibă între 1 și 64 de caractere imprimabile.",
+	"The instrument cluster as nbt_cluster and nbt_knob draw it (simulated: the car's own gauges and signs are not known)": "Bordul așa cum îl desenează nbt_cluster și nbt_knob (simulat: indicatoarele și semnele proprii ale mașinii nu sunt cunoscute)",
+	"The steering wheel's roller": "Rotița de pe volan",
+	"Roller up": "Rotița în sus",
+	"Roller push (hold: long push)": "Apăsare pe rotiță (ținută: apăsare lungă)",
+	"Roller down": "Rotița în jos",
+	"Nothing from us in the cluster": "Nimic de la noi în bord",
+	"The steering wheel's PHONE: our phone list (CarPlay, Bluetooth off), or answer / end the iPhone's call": "Butonul PHONE de pe volan: lista noastră de apeluri (CarPlay, Bluetooth oprit), sau răspunde / închide apelul iPhone-ului"
 }

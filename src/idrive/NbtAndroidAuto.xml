@@ -31,13 +31,18 @@
       <raAction id="721"/>
       <raAction id="722"/>
       <raAction id="723"/>
-      <raAction id="724"/>
       <raAction id="725"/>
       <!-- "Restore audio source" (Advanced, 2026-11-29): on by default, flag restore-source-off when unticked, used by nbt_knob -->
       <raAction id="733"/>
       <!-- the trip box's side (Advanced, page 51, 2026-12-06; a checkbox, action 735, until then): decoder.altoverlay
            "left", none = right, used by nbt_decoder -->
       <hmiAction id="1012" target="51"/>
+      <!-- "Volume display" (2026-12-19, a checkbox, action 724, until then): page 64, BMW / Compact / Off; decoder.volpill
+           (PR 148's top pill) or decoder.novolume, none = BMW's popup, used by nbt_decoder -->
+      <hmiAction id="3500" target="71"/>
+      <raAction id="3505"/>
+      <raAction id="3506"/>
+      <raAction id="3507"/>
       <!-- "Audio source" (Advanced, 2026-12-13): page 57, F3 / F6, package file audio-source "f6" (native_service) -->
       <hmiAction id="1119" target="57"/>
       <!-- Settings > Features / Compatibility (2026-12-14) -->
@@ -102,9 +107,9 @@
            the Waze reader (nbt_decoder, nbt_carplay: off as well) -->
       <raAction id="1131"/>
       <!-- "Show Waze arrows from the CarPlay picture" (Advanced, user 2026-12-14): off by default, flag decoder.screennav
-           when ticked, read live by nbt_decoder (Waze's turn card read off the CarPlay picture into nav.state) and
-           nbt_carplay (a key frame every second for it with the car's hardware decoder); greyed out while the arrows
-           above are off (plugin) -->
+           when ticked, read by nbt_carplay at each connection (Waze's turn card read off the iPhone's second screen,
+           the AltScreen, into nav.state, cp_alt.c, 2026-12-19) and live by nbt_decoder (the speed sign, with "Phone
+           map speed limit"); greyed out while the arrows above are off (plugin) -->
       <raAction id="1134"/>
       <!-- "Charge iPhone with 500 mA" (user 2026-12-14): carplay.500ma, the ae03's offer (cp_iap2.c) -->
       <raAction id="2601"/>
@@ -161,6 +166,8 @@
       <raAction id="3429"/>
       <raAction id="3430"/>
       <raAction id="3431"/>
+      <!-- "Own navigation arrows instead of BMW's" (Cluster / HUD): flag nav-own-arrows -->
+      <raAction id="3601"/>
       <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Time + distance / Off,
            file hud-top-mode ("eta-dist" / "eta-time" / "time-dist" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
@@ -275,6 +282,10 @@
       <textIdModel id="1121" textId="194" preinst="false"/>
       <textIdModel id="1122" textId="195" preinst="false"/>
       <textIdModel id="1015" textId="143" preinst="false"/>
+      <!-- the volume display's row by the choice (212 .. 214, plugin), its page's title and grey question -->
+      <textIdModel id="3502" textId="235" preinst="false"/>
+      <textIdModel id="3503" textId="238" preinst="false"/>
+      <textIdModel id="3504" textId="239" preinst="false"/>
       <!-- the speed limit's row by the choice (198 .. 201, plugin), its page's title and grey question -->
       <textIdModel id="2011" textId="198" preinst="false"/>
       <textIdModel id="2015" textId="202" preinst="false"/>
@@ -360,6 +371,7 @@
       <raBoolModel id="3434"/>
       <raBoolModel id="3435"/>
       <raBoolModel id="3436"/>
+      <raBoolModel id="3602"/>
       <textIdModel id="3405" textId="222" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
@@ -370,6 +382,9 @@
       <raBoolModel id="3459"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
+      <raBoolModel id="3508"/>
+      <raBoolModel id="3509"/>
+      <raBoolModel id="3510"/>
       <raBoolModel id="1020"/>
       <raBoolModel id="1021"/>
       <raBoolModel id="2026"/>
@@ -393,7 +408,6 @@
       <raBoolModel id="796"/>
       <raBoolModel id="797"/>
       <raBoolModel id="798"/>
-      <raBoolModel id="799"/>
       <raBoolModel id="997"/>
       <raBoolModel id="904"/>
       <raBoolModel id="1109"/>
@@ -575,13 +589,22 @@
         <components>
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
           <button id="991" action="992" model="993" text="Forward to CarPlay / Android Auto: None"/>
+          <button id="3501" action="3500" model="3502" text="Volume display: BMW"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
           <checkbox id="836" action="733" model="786" text="Restore audio source when disconnected"/>
           <checkbox id="1117" action="1115" model="1116" text="Always mute audio when announcing navigation"/>
-          <checkbox id="834" action="724" model="799" text="Show volume changes in CarPlay / Android Auto"/>
           <checkbox id="905" action="906" model="907" text="Hold voice button for Siri / Android assistant"/>
           <checkbox id="845" action="739" model="782" text="Steering wheel button shows Favourites first"/>
           <checkbox id="847" action="741" model="784" text="BMW app in CarPlay / Android Auto opens button 8"/>
+        </components>
+      </hmiState>
+      <!-- Volume display selection (page 71) -->
+      <hmiState id="71" parentId="68" textModel="3503" text="Volume display">
+        <components>
+          <label id="3511" model="3504" text="Show volume changes in CarPlay / Android Auto"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="3512" action="3505" model="3508" text="BMW"/>
+          <radiobutton id="3513" action="3506" model="3509" text="Compact"/>
+          <radiobutton id="3514" action="3507" model="3510" text="Off"/>
         </components>
       </hmiState>
       <!-- Cluster / Head-Up Display submenu (page 65): all cluster & HUD navigation settings in one clean page -->
@@ -596,6 +619,7 @@
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
           <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
           <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
+          <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
         </components>
       </hmiState>
       <!-- where the phone map's speed limit sign shows (2026-12-15): radiobuttons as the other selection pages -->

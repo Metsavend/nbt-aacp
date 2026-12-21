@@ -12,7 +12,7 @@
 //       row: [tag u16, 1-based][list id][content type][text format 1][text format 2][text][symbol]
 //            content type 01 station-list row, 02 text row, 03 symbol-only row (the skip list's arrows)
 //            text format 1: 00 selectable, 01 an information line; text format 2: 01 (02 on the skip list's top row)
-//            text: 00, UTF-16BE, 00 00 (the HMI cuts its texts at 25 characters); symbol: 00, 01 previous, 02 next
+//            text: 00, UTF-16BE, 00 00 (the HMI cuts its texts at 25 characters); symbol: 00, 01 drawn as next (its arrow top right), 02 as previous (car 2026-12-03: nbt_knob.cpp mediaList)
 //       end row: ff ff [list id] ff ff ff 00 00 00 ff
 //   C03 KIListPosition: [list id][rows u16][active row u16, 0 none][focus row u16, 0 none]
 //       the active row is the station list's mark (the station playing); the HMI marks a new one with two messages,
@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string>
 #include <vector>
+#include "cluster_text.hpp"
 
 namespace kombi {
 
@@ -49,26 +50,33 @@ struct Info {
 
 inline void put16(std::vector<uint8_t>& v, unsigned x) { v.push_back((uint8_t)(x >> 8)); v.push_back((uint8_t)x); }
 
-// UTF-8 to UTF-16BE, at most kMaxChars characters; outside the BMP or broken: '?'
+// UTF-8 to UTF-16BE, at most kMaxChars characters. Left out, with the space they leave (owner 2026-12-19: "Iubi \u2764\ufe0f"
+// showed as "Iubi ?"): emoji and anything outside the BMP, the symbols the cluster shows as '?' (ctext::symbol: hearts,
+// stars, arrows, bullets, variation selectors), a broken sequence; until then each was '?'
 inline void putText(std::vector<uint8_t>& v, const std::string& s) {
-    unsigned n = 0;
-    for (size_t i = 0; i < s.size() && n < kMaxChars; ++n) {
+    std::vector<unsigned> out;
+    for (size_t i = 0; i < s.size();) {
         const unsigned char c = (unsigned char)s[i];
-        unsigned cp = '?', len = 1;
+        unsigned cp = 0, len = 1;
+        bool bad = false;
         if (c < 0x80) cp = c;
         else if ((c & 0xE0) == 0xC0) { len = 2; cp = c & 0x1F; }
         else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
-        else if ((c & 0xF8) == 0xF0) { len = 4; cp = 0; }
-        if (i + len > s.size()) len = (unsigned)(s.size() - i);
-        for (unsigned k = 1; k < len; ++k) {
+        else if ((c & 0xF8) == 0xF0) { len = 4; cp = c & 0x07; }
+        else bad = true;
+        if (i + len > s.size()) { len = (unsigned)(s.size() - i); bad = true; }
+        for (unsigned k = 1; k < len && !bad; ++k) {
             const unsigned char d = (unsigned char)s[i + k];
-            if ((d & 0xC0) != 0x80) { len = k; cp = '?'; break; }
+            if ((d & 0xC0) != 0x80) { len = k; bad = true; break; }
             cp = (cp << 6) | (d & 0x3F);
         }
-        if (len == 4 || cp == 0 || cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = '?';
-        put16(v, cp);
         i += len;
+        if (bad || cp == 0 || cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF) || ctext::symbol(cp)) cp = ' ';
+        if (cp == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out.push_back(cp);
     }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    for (size_t i = 0; i < out.size() && i < (size_t)kMaxChars; ++i) put16(v, out[i]);
 }
 
 inline std::vector<uint8_t> content(uint8_t id, const std::vector<Row>& rows) {

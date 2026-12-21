@@ -13,6 +13,49 @@ var cbSocketOnMessage = [];
 var cbSocketOnClose =   [];
 var cbSocketOnError =   [];
 
+// the page's messages and questions as Bootstrap modals, not the browser's alert / confirm (owner 2026-12-19): one
+// dialog, made the first time, one message after the other; the text as text, its line breaks kept.
+// Ui_Alert(text): resolves once closed. Ui_Confirm(text): resolves true for OK, false for Cancel / Esc / outside.
+var ui_modalTurn = Promise.resolve();
+function Ui_Modal(text, ask) {
+    const turn = ui_modalTurn.then(() => new Promise((resolve) => {
+        let m = document.getElementById("uiModal");
+        if (!m) {
+            m = document.createElement("div");
+            m.id = "uiModal";
+            m.className = "modal fade";
+            m.tabIndex = -1;
+            m.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+                '<div class="modal-body" style="white-space: pre-line; overflow-wrap: anywhere;"></div><div class="modal-footer">' +
+                '<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-ui="cancel"></button>' +
+                '<button type="button" class="btn btn-primary" data-ui="ok">OK</button></div></div></div>';
+            document.body.append(m);
+        }
+        m.querySelector(".modal-body").textContent = text;
+        const cancel = m.querySelector('[data-ui="cancel"]'), ok = m.querySelector('[data-ui="ok"]');
+        cancel.textContent = "[[Cancel]]";
+        cancel.classList.toggle("d-none", !ask);
+        const modal = bootstrap.Modal.getOrCreateInstance(m);
+        let answer = false;
+        const onOk = () => { answer = true; modal.hide(); };
+        const onShown = () => ok.focus();
+        const onHidden = () => {
+            ok.removeEventListener("click", onOk);
+            m.removeEventListener("shown.bs.modal", onShown);
+            m.removeEventListener("hidden.bs.modal", onHidden);
+            resolve(answer);
+        };
+        ok.addEventListener("click", onOk);
+        m.addEventListener("shown.bs.modal", onShown);
+        m.addEventListener("hidden.bs.modal", onHidden);
+        modal.show();
+    }));
+    ui_modalTurn = turn;
+    return turn;
+}
+function Ui_Alert(text) { return Ui_Modal(text, false); }
+function Ui_Confirm(text) { return Ui_Modal(text, true); }
+
 function displayFluid(e) {
     document.getElementById("mainContainer").classList.add("container-fluid");
     document.getElementById("mainContainer").classList.remove("container");
@@ -27,17 +70,17 @@ function logOut() {
     }, 0);
 }
 
-function reboot() {
-    if (!confirm("[[Reboot the head unit?]]")) return;
+async function reboot() {
+    if (!(await Ui_Confirm("[[Reboot the head unit?]]"))) return;
     var XHR = new XMLHttpRequest();
     XHR.open("POST", "/reboot");
     XHR.onload = () => {
         let d = { ok: false, message: XHR.status + " " + XHR.statusText };
         try { if (XHR.status == 200) d = JSON.parse(XHR.responseText); } catch (e) { }
-        alert((d.ok ? "[[The system is now rebooting. Refresh the page after approximately 1 minute.]]" : "[[The head unit could not be rebooted.]]") + "\n\n" + d.message);
-        if (d.ok) window.location.href = "/";
+        Ui_Alert((d.ok ? "[[The system is now rebooting. Refresh the page after approximately 1 minute.]]" : "[[The head unit could not be rebooted.]]") + "\n\n" + d.message)
+            .then(() => { if (d.ok) window.location.href = "/"; });
     };
-    XHR.onerror = () => alert("[[The connection ended before the head unit answered. If it does not restart now, try again.]]");
+    XHR.onerror = () => Ui_Alert("[[The connection ended before the head unit answered. If it does not restart now, try again.]]");
     XHR.send();
 }
 
@@ -63,7 +106,7 @@ const urlParams = new URLSearchParams(window.location.search);
 const msg = urlParams.get('msg');
 
 if (msg) {
-    alert(msg);
+    Ui_Alert(msg);
 
     urlParams.delete('msg');
 

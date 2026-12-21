@@ -22,6 +22,10 @@ const int kReclaimMaxTries = 3;            // max reclaim cycles per wait before
 // the start's wait is over: its time, or nbt_carplay waits for the phone and the Bluetooth unit has been heard (it
 // answers about 40 s after the start; a request before that is lost)
 inline bool holdOver(long long now, long long until, bool waits, bool unitHeard) { return now >= until || (waits && unitHeard); }
+// the start's give-back once its wait is over: a phone that is the car's telephone leaves everything as it is, unless
+// nbt_carplay waits for the iPhone on the car's Bluetooth: that phone may be another's (owner 2026-12-21, a friend's
+// phone connected first and CarPlay came on neither), so the driver's selection is set again
+inline bool leaveAsItIs(bool connected, bool waits) { return connected && !waits; }
 // from the moment nbt_carplay waits to the first connect
 inline long long firstRound(bool sessionEnded) { return sessionEnded ? kRoundMs : kFirstMs; }
 // from the selection set to the connect: the car's own connecting first, unless nbt_carplay waits for it

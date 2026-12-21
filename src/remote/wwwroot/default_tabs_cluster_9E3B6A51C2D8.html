@@ -1,0 +1,99 @@
+<div class="tab-pane fade" id="cluster" role="tabpanel" aria-labelledby="cluster-tab">
+    <div class="row g-3 py-2">
+        <div class="col-12 col-lg-6">
+            <div class="fw-bold mb-1">[[What the cluster shows]]</div>
+            <div class="btn-group mb-2" role="group">
+                <input type="radio" class="btn-check" name="clusterMode" id="clusterModeOff" value="off" checked>
+                <label class="btn btn-outline-secondary" for="clusterModeOff">[[The phone's guidance]]</label>
+                <input type="radio" class="btn-check" name="clusterMode" id="clusterModeDemo" value="demo">
+                <label class="btn btn-outline-secondary" for="clusterModeDemo">[[Demo]]</label>
+                <input type="radio" class="btn-check" name="clusterMode" id="clusterModeManual" value="manual">
+                <label class="btn btn-outline-secondary" for="clusterModeManual">[[Manual]]</label>
+                <input type="radio" class="btn-check" name="clusterMode" id="clusterModeColours" value="colours">
+                <label class="btn btn-outline-secondary" for="clusterModeColours">[[Colours]]</label>
+            </div>
+            <div class="small text-secondary mb-2" id="clusterModeHelp">[[Demo: turns, roundabouts, lanes and speed signs, 6 s each. Manual: exactly what is set below. Colours: the 32 colour numbers as squares, 8 a row, 00 at the top left, 1F at the bottom right, to see each by day and by night. Not kept: after a restart the cluster shows the phone's guidance again.]]</div>
+            <div id="clusterManual" class="d-none">
+                <div class="row g-2">
+                    <div class="col-8">
+                        <label for="clusterType" class="form-label small mb-0">[[Turn]]</label>
+                        <select class="form-select" id="clusterType">
+                            <option value="0">[[Straight on]]</option>
+                            <option value="3">[[Keep left]]</option>
+                            <option value="4">[[Keep right]]</option>
+                            <option value="5">[[Slight left]]</option>
+                            <option value="6">[[Slight right]]</option>
+                            <option value="7">[[Left]]</option>
+                            <option value="8" selected>[[Right]]</option>
+                            <option value="9">[[Sharp left]]</option>
+                            <option value="10">[[Sharp right]]</option>
+                            <option value="11">[[U-turn left]]</option>
+                            <option value="12">[[U-turn right]]</option>
+                            <option value="13">[[On-ramp slight left]]</option>
+                            <option value="14">[[On-ramp slight right]]</option>
+                            <option value="15">[[On-ramp left]]</option>
+                            <option value="16">[[On-ramp right]]</option>
+                            <option value="17">[[On-ramp sharp left]]</option>
+                            <option value="18">[[On-ramp sharp right]]</option>
+                            <option value="19">[[On-ramp U-turn left]]</option>
+                            <option value="20">[[On-ramp U-turn right]]</option>
+                            <option value="21">[[Exit slight left]]</option>
+                            <option value="22">[[Exit slight right]]</option>
+                            <option value="23">[[Exit left]]</option>
+                            <option value="24">[[Exit right]]</option>
+                            <option value="25">[[Fork left]]</option>
+                            <option value="26">[[Fork right]]</option>
+                            <option value="27">[[Merge left]]</option>
+                            <option value="28">[[Merge right]]</option>
+                            <option value="34">[[Roundabout]]</option>
+                            <option value="32">[[Roundabout, clockwise (left-hand traffic)]]</option>
+                            <option value="39">[[Destination]]</option>
+                            <option value="41">[[Destination on the left]]</option>
+                            <option value="42">[[Destination on the right]]</option>
+                        </select>
+                    </div>
+                    <div class="col-2">
+                        <label for="clusterExit" class="form-label small mb-0">[[Exit]]</label>
+                        <input type="number" class="form-control" id="clusterExit" min="0" max="19" value="2" title="[[A roundabout's exit number, 0: none]]">
+                    </div>
+                    <div class="col-2">
+                        <label for="clusterAngle" class="form-label small mb-0">[[Angle]]</label>
+                        <input type="number" class="form-control" id="clusterAngle" min="0" max="360" step="15" placeholder="-" title="[[A roundabout's exit angle as the phone gives it (90 right, 180 straight on, 270 left); empty: none, as from Waze]]">
+                    </div>
+                    <div class="col-5">
+                        <label for="clusterDist" class="form-label small mb-0">[[Distance]]</label>
+                        <input type="text" class="form-control" id="clusterDist" value="200 m" placeholder="200 m, 1.2 km, 0.3 mi, 500 ft">
+                    </div>
+                    <div class="col-4">
+                        <label for="clusterSpeed" class="form-label small mb-0">[[Speed limit]]</label>
+                        <input type="number" class="form-control" id="clusterSpeed" min="0" max="300" step="10" value="50">
+                    </div>
+                    <div class="col-3 d-flex align-items-end">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="clusterAlert">
+                            <label class="form-check-label" for="clusterAlert">[[Alert]]</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label for="clusterStreet" class="form-label small mb-0">[[Street]]</label>
+                        <input type="text" class="form-control" id="clusterStreet" value="Str. Iuliu Hatieganu">
+                    </div>
+                    <div class="col-12">
+                        <div class="small mb-1">[[Lanes]] <span class="text-secondary">([[ticked: a lane to take; BMW's own lane row shows only those, our arrows show the directions too]])</span></div>
+                        <div class="d-flex flex-wrap gap-2 align-items-end" id="clusterLanes"></div>
+                        <div class="mt-1">
+                            <button class="btn btn-sm btn-outline-secondary" id="clusterLaneAdd"><i class="fas fa-plus"></i>&nbsp;[[Add a lane]]</button>
+                            <button class="btn btn-sm btn-outline-secondary" id="clusterLaneRemove"><i class="fas fa-minus"></i>&nbsp;[[Remove a lane]]</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="fw-bold mb-1">[[Layout of a 6WA cluster]] <span class="small text-secondary" id="clusterSaved"></span></div>
+            <div class="small text-secondary mb-2">[[In the drawing's pixels (about 227 x 161; BMW's distance bar from x 200). The drawing's sliders move the picture only, the lane row stays. Kept until reverted.]]</div>
+            <div id="clusterSliders"></div>
+            <button class="btn btn-outline-danger mt-2" id="clusterRevert"><i class="fas fa-undo"></i>&nbsp;[[Revert to defaults]]</button>
+        </div>
+    </div>
+</div>

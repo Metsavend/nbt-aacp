@@ -64,7 +64,7 @@ struct Car {
     void display(long long t, int app, bool open)
     {
         if (open) {
-            savedHold = focused;
+            if (!preserveParkReturn(app, kApps[0], on, savedHold)) savedHold = focused;
             if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
             if (focused) blur(t);
             lines(t);
@@ -78,7 +78,7 @@ struct Car {
     {
         focused = true;
         focusAt = t;
-        if (focusEnds && pdcOverOnOurFocus(on, gear, t - onMs))
+        if (focusEnds && pdcOverOnOurFocus(on, t - onMs))
             on = false;
         lines(t);
         if (!on)
@@ -86,7 +86,7 @@ struct Car {
     }
     void poll(long long t)   // TargetPoll, every 250 ms
     {
-        if (pollEnds && pdcOverInFront(on, focused, gear, t - onMs))
+        if (pollEnds && pdcOverInFront(on, focused, t - onMs))
             on = hidden = false;
         lines(t);
     }
@@ -136,25 +136,45 @@ int main()
             check(c.on && c.hidden, "R, N, P without an off, code before: still on after 4 minutes, picture and keys blocked (the freeze)");
     }
 
-    // car 2026-12-16 (plugin log 401.789 ff.): N, the park display opens, R; BACK in R brings our page back (focus at
-    // 405.966, still R: stays hidden); N at 411.175, P at 412.030; no PDCStatus 2 and no new focus until the driver
-    // opened our page again at 422.073: until then the hold page without the picture, every key dropped
-    for (int fixed = 0; fixed <= 1; ++fixed) {
+    // car 2026-12-16 (plugin log 401.789 ff.): N, the park display opens, R; BACK in R brings our page back at 405.966,
+    // and BMW's camera stream ended within that second (system log 00:06:46: capture thread stopped, window 1052 gone).
+    // Until 2026-12-21 the gear R kept it on: the hold page without the picture until N and the next poll (411.216)
+    {
         Car c(true);
-        c.pollEnds = fixed != 0;
         c.gearIs(401789, 1);
         c.display(401934, 10, true);
         c.pdc(402022, 1);
         c.gearIs(402283, kGearReverse);
         c.focus(405966);
-        c.poll(406216);
-        const bool inR = c.on && c.hidden;
-        c.gearIs(411175, 1);
-        c.poll(411216);
-        if (fixed)
-            check(inR && !c.on && !c.hidden, "BACK in R, then N with our page in front: the picture back at the next poll");
-        else
-            check(c.on && c.hidden, "BACK in R, then N, code before: hidden until our page's next focus (422.073)");
+        check(!c.on && !c.hidden, "BACK in R (2026-12-16): the picture back with our page's focus at 405.966, still in R");
+    }
+    // car 2026-12-18 (f10test33, plugin log 194.586 ff.; the sensors broken: no PDCStatus at all): CarPlay in front, N,
+    // the park display opens over our page (194.664), R (195.090); BACK in R brings our page back (210.410) and the
+    // car stays in R until 267.181. With R keeping it on that was 56.8 s of the hold page without the picture or its
+    // lines, every key dropped as "page not on screen"
+    {
+        Car c(true);
+        c.focus(190000);
+        c.gearIs(194586, 1);
+        c.display(194664, 10, true);
+        c.gearIs(195090, kGearReverse);
+        c.focus(210410);
+        const bool back = !c.on && !c.hidden;
+        c.poll(210660);
+        c.gearIs(267181, 1);
+        c.poll(267431);
+        check(back && !c.hidden, "BACK in R, no PDCStatus (2026-12-18): the picture back at 210.410, not at N 56.8 s later");
+    }
+    // the same day, f10test34 (plugin log 158.986 ff.): the park display opens over an iDrive page (159.084), R, BACK
+    // (192.470; the camera's window gone at 00:03:14); the driver opens our page in R (202.173) and CarPlay's first
+    // picture comes at 223.694: hidden "at once (parking assistant)", a blank page until P at 477.187
+    {
+        Car c(true);
+        c.gearIs(158986, 1);
+        c.display(159084, 10, true);
+        c.gearIs(159486, kGearReverse);
+        c.focus(202173);
+        check(!c.on && !c.hidden, "our page opened in R after BACK (2026-12-18, f10test34): the picture shown, not 4.6 min later in P");
     }
     {   // R, then forward with the park display still in front (our page not focused): stays on
         Car c(true);
@@ -165,13 +185,15 @@ int main()
         c.poll(9000);
         check(c.on && c.hidden, "R then D with the park display in front: the poll leaves it on");
     }
-    {   // still in reverse: our page getting the focus does not end it
+    {   // in R as in N: a focus within 2 s of on (the display still coming up) does not end it, one after 2 s does
         Car c(true);
         c.gearIs(1000, kGearReverse);
         c.display(1030, 10, true);
         c.pdc(1100, 1);
-        c.focus(60000);
-        check(c.on && c.hidden, "focus while the gear is R: stays on, picture stays hidden");
+        c.focus(1030 + kPdcFocusMinMs - 1);
+        const bool early = c.on && c.hidden;
+        c.focus(1030 + kPdcFocusMinMs);
+        check(early && !c.on && !c.hidden, "focus in R: within 2 s of on it stays on, 2 s after on it is over");
     }
     {   // a focus right after the display opened (the display still coming up) does not end it
         Car c(true);
@@ -306,6 +328,30 @@ int main()
             check(at == 942631 && back && !c.flash && c.linesOff, "side view over our page: the picture goes as it opens, no lines under it; BACK: picture back, still none");
         else
             check(at == -1, "side view over our page, code before: its opening hides nothing (the picture stayed 0.59 s)");
+    }
+    // car F06 (discussion 151, cycle 1): the park display opens over our page, PDCStatus 1, a second open=1 2.765 s
+    // later with our page already left (holdFocused=0), the close at 6.392 s, PDCStatus 2. Before: no return saved,
+    // and iDrive did not bring our page back within 6 s (cycles 1, 3, 4; cycle 2 had one open and came back)
+    {
+        Car c(true);
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.pdc(10090, 1);
+        c.display(12765, 10, true);
+        c.display(16392, 10, false);
+        const bool back = c.focused && !c.hidden;
+        c.pdc(16443, 2);
+        check(back, "park display opened twice (F06, discussion 151): its close brings our page back, picture shown");
+    }
+    {   // once it is over (our page's focus after 2 s), a new open over another iDrive page saves no return to ours
+        Car c(true);
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.focus(15000);
+        c.blur(20000);
+        c.display(30000, 10, true);
+        c.display(35000, 10, false);
+        check(!c.focused, "park display over another page after it was over: its close does not bring our page");
     }
     {   // the side view opened and left again within 2 s: over at the poll after 2 s (as the park display)
         Car c(true);

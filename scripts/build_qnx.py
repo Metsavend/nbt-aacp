@@ -345,7 +345,7 @@ LWIP = ["core/init.c", "core/def.c", "core/inet_chksum.c", "core/ip.c", "core/me
         # IPv4 (2026-12-14, local wireless mode: 192.168.105.1 on the USB Wi-Fi stick's network)
         "core/ipv4/etharp.c", "core/ipv4/icmp.c", "core/ipv4/ip4.c", "core/ipv4/ip4_addr.c", "core/ipv4/ip4_frag.c"]
 CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2", "cp_ncm", "cp_net_lwip", "cp_bplist",
-           "cp_crypto", "cp_airplay", "cp_screen", "cp_audio", "cp_codec", "cp_mic", "cp_input", "cp_tel",
+           "cp_crypto", "cp_airplay", "cp_screen", "cp_alt", "cp_audio", "cp_codec", "cp_mic", "cp_input", "cp_tel",
            "cp_callplan", "lwip_port/sys_arch", "cp_location", "cp_dr", "cp_loc_feed",
            # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md)
            "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "cp_web", "../wifi/wifi_link"]
@@ -393,13 +393,22 @@ def carplay(b, tlsinc, tlslibs):
                           "-DHAVE_LRINTF=1", '-DPACKAGE_VERSION="2.11.2"', "-I" + (w / "faad2/include").as_posix(),
                           "-I" + (w / "faad2/libfaad").as_posix(), "-c", c.as_posix(),
                           "-o", (objects / ("faad-" + c.stem + ".o")).as_posix()), w))
+    # the AltScreen's turn card (cp_alt.c) decodes with nbt_decoder's FFmpeg libraries (built before this): without
+    # them nbt_carplay is built without it (it declares no AltScreen)
+    ff = [w / "ffmpeg-lib/libavcodec.a", w / "ffmpeg-lib/libavutil.a"]
+    alt = all(p.is_file() for p in ff)
+    alt_flags = ["-DCP_ALT", "-I" + (w / "ffmpeg-lib/include").as_posix(), "-I" + (w / "ffmpeg").as_posix()]
+    b.say("nbt_carplay: the AltScreen's turn card %s" % ("with FFmpeg" if alt else "left out (no FFmpeg libraries)"))
     for c in CARPLAY:
-        jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *inc, "-c", c + ".c",
-                          "-o", (objects / ("cp-" + c.split("/")[-1] + ".o")).as_posix()), w / "src/carplay"))
+        jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *inc, *(alt_flags if alt and c == "cp_alt" else []),
+                          "-c", c + ".c", "-o", (objects / ("cp-" + c.split("/")[-1] + ".o")).as_posix()),
+                     w / "src/carplay"))
     ok = all(b.run_all(jobs))
     # relative object names: one command line for a few hundred objects stays short
     link = sorted("carplay-obj/" + p.name for p in objects.glob("*.o"))
     # -lsocket: the AF_UNIX socket to nbt_wifi (cp_wifi.c)
+    if alt:
+        link += ["ffmpeg-lib/libavcodec.a", "ffmpeg-lib/libavutil.a"]
     if not (ok and b.run(b.cc(*link, *tlslibs, "-lusbdi", "-lsocket", "-lm", "-o", (b.out / "nbt_carplay").as_posix()),
                          w)):
         b.say("SKIPPED: nbt_carplay did not compile (see build.log)")

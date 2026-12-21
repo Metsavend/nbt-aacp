@@ -138,8 +138,22 @@ ways `nbt_knob` has for the driver's: tilts, OK and a short BACK to the phone, M
 a long BACK opens CarPlay / Android Auto, when that is on in the plugin's settings; so a short one goes out on its release. A key is down as long as it is held in the page; iDrive takes the time of a long
 press itself. A key is let go when its page goes away, and after 20 s at the latest.
 
-On the page: the buttons (the cross tilts, the two round arrows beside it turn), the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
+On the page: the iDrive controller on the left (the cross tilts, the round arrows either side of it turn, its buttons either side), the cluster with the steering wheel's PHONE and roller on the right; the buttons, the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
 Shift + up / down tilt up / down, Enter the push, Esc or Backspace BACK, M MENU, O OPTION, 1 MEDIA, 2 RADIO, 3 TEL, 4 NAV.
+
+**The steering wheel's roller** (up, push, down; held 0.7 s: the long push): `wheel` messages; `nbt_remote` appends
+them to `/fs/ram3/nbt-aa-wheel` as the roller's own values (C30 80 / 7e, C31 01 / 00), which `nbt_knob` takes in its main
+loop as the car's (`wheelValue`): the cluster's lists (calls, track, the overlay menu) answer them. iDrive's own lists
+do not: they get only the real roller.
+
+**The simulated instrument cluster** beside the controller: what `nbt_cluster` drew there, rebuilt from the commands
+that went to the cluster (`src/android_auto/knob/cluster_scene.hpp`: polygons, colours, texts, BMW's bar, shown / hidden,
+swapped), or `nbt_knob`'s list (its symbol, signal bars, the row in focus between the orange lines, the arrows, a selection
+list's scroll bar). Both write their state to RAM when it changes (`/fs/ram3/nbt-cluster-scene`, `nbt-cluster-list`, a
+few KB); `nbt_remote` reads them every 100 ms only while a page shows the picture and sends a change (`cluster_scene`,
+`cluster_list`). Placed as on a plain 6WA with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
+own gauges and traffic signs are not known (their column is outlined). Not pixel for pixel: the cluster's fonts and
+list layout are approximations.
 
 ## Statistics
 
@@ -199,7 +213,17 @@ kind of list: the page says that it cannot read the file.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > Advanced > Reboot does, and says what the head unit answered.
 
-## Route Simulation
+## Cluster
+
+nbt_cluster's demo and a 6WA's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
+`nbt_remote.cpp`): the phone's guidance, Demo (our scenes), Manual (exactly the turn, exit number and angle, distance,
+street, lanes, speed limit and alert set on the page, sent as they change) or Colours (the palette numbers 0x00..0x1F as
+squares in the picture's area, 8 a row from the top left, as `nbt_cluster --palette`), in `/fs/ram3/nbt-cluster-demo`,
+gone after a restart;
+the layout's sliders, kept in `cluster-6wa-tune` when let go, "Revert to defaults" removes it. The page shows the values
+nbt_cluster says it uses (`/fs/ram3/nbt-cluster-layout`). Details: [CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md).
+
+## Route
 
 A drive played back to the iPhone while the car stands, so that Apple Maps, Waze and the cluster's guidance can be tried in the
 garage (`static/route_6D2A94F17C3B.js`; the same as `scripts/fake_drive.py`, [CARPLAY.md](CARPLAY.md)). With Settings > Features >
@@ -233,7 +257,7 @@ Built like the Apollo project's web UI:
 
 Forms are POSTed and come back as `/?p=<tab>&msg=<text>`. The page and the server talk over a WebSocket, JSON with
 `action`: `idrive_onButtonEvent` (`id`, `status`), `idrive_view` (`on`, `fps`), `idrive_ack` (`seq`) to the server,
-`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet, but for the Route Simulation's map and route.
+`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet, but for the Route tab's map and route.
 
 ## Test on a PC
 

@@ -14,7 +14,8 @@ int main() {
     check("ticked during CarPlay: a choice", isChoice(0x03, true, 0x00, false));
     check("unticked without CarPlay: a choice", isChoice(0x00, false, 0x00, false));
     check("Maintain Bluetooth: its 01 is no choice, a 00 is", !isChoice(0x01, true, 0x01, false) && isChoice(0x00, true, 0x01, false));
-    check("another phone unticked: no choice; ticked: one", !isChoice(0x00, false, 0x00, true) && isChoice(0x03, false, 0x00, true));
+    check("another phone, unticked or ticked (a friend's, 2026-12-21): no choice, the CarPlay phone stays",
+          !isChoice(0x00, false, 0x00, true) && !isChoice(0x03, false, 0x00, true));
     check("a 00 kept by an older version: telephone and audio", parsed(" 00\n") == 3);
     check("others as they are", parsed(" 02\n") == 2 && parsed(" 03\n") == 3 && parsed(" 11\n") == 0x11);
     check("nothing readable", parsed("") == -1);

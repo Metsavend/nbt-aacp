@@ -3,31 +3,46 @@
         <canvas id="imgIdrive" width="1280" height="480" style="display: block; width: 100%; background: #181818; touch-action: none; user-select: none;"></canvas>
         <div id="idriveMessage" class="position-absolute top-50 start-50 translate-middle text-light text-center">[[Waiting for the picture...]]</div>
     </div>
-    <div class="row align-items-center g-2" style="touch-action: manipulation; user-select: none;">
-        <div class="col-6 col-md-3 order-2 order-md-1 d-grid gap-2">
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MEDIA]]">MEDIA</button>
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_RADIO]]">RADIO</button>
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_TEL]]">TEL</button>
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_NAV]]">NAV</button>
-        </div>
-        <div class="col-12 col-md-6 order-1 order-md-2 d-flex justify-content-center align-items-center">
-            <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_LEFT]]" title="[[Turn left]]"><i class="fa-solid fa-rotate-left"></i></button>
-            <div class="position-relative mx-3" style="width: 200px; height: 200px;">
-                <nav class="d-pad">
-                    <a class="up" data-idrive-key="[[IDRIVE_KEY_TILT_UP]]" title="[[Tilt up]]"></a>
-                    <a class="right" data-idrive-key="[[IDRIVE_KEY_TILT_RIGHT]]" title="[[Tilt right]]"></a>
-                    <a class="down" data-idrive-key="[[IDRIVE_KEY_TILT_DOWN]]" title="[[Tilt down]]"></a>
-                    <a class="left" data-idrive-key="[[IDRIVE_KEY_TILT_LEFT]]" title="[[Tilt left]]"></a>
-                </nav>
-                <button type="button" class="btn btn-dark rounded-circle position-absolute top-50 start-50 translate-middle" style="width: 64px; height: 64px; z-index: 3;" data-idrive-key="[[IDRIVE_KEY_PUSH]]" title="[[Push]]">OK</button>
+    <div class="row align-items-center g-3 mt-1" style="touch-action: manipulation; user-select: none;">
+        <!-- the iDrive controller: its buttons either side, the turns either side of the joystick -->
+        <div class="col-12 col-xl-6">
+            <div class="row align-items-center justify-content-center g-2">
+                <div class="col-6 col-sm-auto order-2 order-sm-1 d-grid gap-2" style="min-width: 6.5em;">
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MEDIA]]">MEDIA</button>
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_RADIO]]">RADIO</button>
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_TEL]]">TEL</button>
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_NAV]]">NAV</button>
+                </div>
+                <div class="col-12 col-sm-auto order-1 order-sm-2 d-flex justify-content-center align-items-center">
+                    <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_LEFT]]" title="[[Turn left]]"><i class="fa-solid fa-rotate-left"></i></button>
+                    <div class="position-relative mx-2" style="width: 200px; height: 200px;">
+                        <nav class="d-pad">
+                            <a class="up" data-idrive-key="[[IDRIVE_KEY_TILT_UP]]" title="[[Tilt up]]"></a>
+                            <a class="right" data-idrive-key="[[IDRIVE_KEY_TILT_RIGHT]]" title="[[Tilt right]]"></a>
+                            <a class="down" data-idrive-key="[[IDRIVE_KEY_TILT_DOWN]]" title="[[Tilt down]]"></a>
+                            <a class="left" data-idrive-key="[[IDRIVE_KEY_TILT_LEFT]]" title="[[Tilt left]]"></a>
+                        </nav>
+                        <button type="button" class="btn btn-dark rounded-circle position-absolute top-50 start-50 translate-middle" style="width: 64px; height: 64px; z-index: 3;" data-idrive-key="[[IDRIVE_KEY_PUSH]]" title="[[Push]]">OK</button>
+                    </div>
+                    <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_RIGHT]]" title="[[Turn right]]"><i class="fa-solid fa-rotate-right"></i></button>
+                </div>
+                <div class="col-6 col-sm-auto order-3 d-grid gap-2" style="min-width: 6.5em;">
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MENU]]">MENU</button>
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_BACK]]">BACK</button>
+                    <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_OPTION]]">OPTION</button>
+                    <button type="button" class="btn btn-dark" id="pdcButton" title="[[Open or close the parking display]]">PDC</button>
+                </div>
             </div>
-            <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_RIGHT]]" title="[[Turn right]]"><i class="fa-solid fa-rotate-right"></i></button>
         </div>
-        <div class="col-6 col-md-3 order-3 d-grid gap-2">
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MENU]]">MENU</button>
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_BACK]]">BACK</button>
-            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_OPTION]]">OPTION</button>
-            <button type="button" class="btn btn-dark" id="pdcButton" title="[[Open or close the parking display]]">PDC</button>
+        <!-- the instrument cluster: its picture and the steering wheel's roller beside it -->
+        <div class="col-12 col-xl-6 d-flex align-items-center justify-content-center gap-2">
+            <canvas id="clusterSim" width="1100" height="360" title="[[The instrument cluster as nbt_cluster and nbt_knob draw it (simulated: the car's own gauges and signs are not known)]]" style="display: block; flex: 1 1 auto; min-width: 0; max-width: 640px; background: #000; border-radius: 10px;"></canvas>
+            <div class="d-grid gap-2" title="[[The steering wheel's roller]]">
+                <button type="button" class="btn btn-dark" data-wheel="phone" title="[[The steering wheel's PHONE: our phone list (CarPlay, Bluetooth off), or answer / end the iPhone's call]]"><i class="fa-solid fa-phone"></i></button>
+                <button type="button" class="btn btn-dark" data-wheel="up" title="[[Roller up]]"><i class="fa-solid fa-chevron-up"></i></button>
+                <button type="button" class="btn btn-dark" data-wheel="push" title="[[Roller push (hold: long push)]]"><i class="fa-solid fa-circle"></i></button>
+                <button type="button" class="btn btn-dark" data-wheel="down" title="[[Roller down]]"><i class="fa-solid fa-chevron-down"></i></button>
+            </div>
         </div>
     </div>
     <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mt-3" style="touch-action: manipulation; user-select: none;">
