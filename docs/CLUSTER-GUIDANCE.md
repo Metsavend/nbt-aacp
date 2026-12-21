@@ -56,9 +56,9 @@ BMW's bar starts, and 7 or 8 lanes are made smaller to fit x 0..196 (owner 2026-
 small roundabout on top, the exit number (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's
 `exitno=`) beside it; near (from 320 m), our own roundabout: the far view's small one drawn large, three grey arcs with
 arrowheads the way the traffic goes round (radius 42 at 86,64), the number in its middle; straight on near, BMW's near
-view's straight arrow alone (BMW keeps its far view there) (owner 2026-12-19). The destination is BMW's own arrival
-view, as on every car (the chequered flag was taken out on 2026-12-21). The speed sign goes last, over everything, in a
-3.5 px black outline, the alert before it (owner 2026-12-19).
+view's straight arrow alone (BMW keeps its far view there) (owner 2026-12-19). The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
+sign goes last, over everything, in a 3.5 px black outline, the alert before it; sharp turns' near views at 95 % (owner
+2026-12-19).
 
 Streets: as many words as fit, then the next one cut with a point if 3 of its letters fit ("Str. Iuliu Hatieg." in a
 6WA's 18 characters); symbols the cluster cannot show (" • ", », arrows) are left out, the words after them kept.

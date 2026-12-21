@@ -59,10 +59,11 @@ switched on.
 - Plain 6WA, roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near (from 320 m)
   our own roundabout, BMW's small one drawn large (three arcs with arrowheads), the exit number in its middle. Straight
   on near: BMW's near view's arrow alone, no longer the same picture as far away. Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
-- BMW's own drawing is the default again: a plain turn keeps BMW's far arrow from 320 m (no big turn arrow) and a
-  destination BMW's own arrival view (no chequered flag), on every car. With BMW's files the 6WB and its HUD get the
-  same messages as the 12-17 build that was driven (28 of 28 simulator runs, street text aside): simulated. The filled
-  blob at sharp turns on a 6WA (discussion 102) came from the big arrow.
+- 6WA, the destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot, 20 px nearer the middle;
+  on the right, mirrored: host.
+- 6WB and its HUD: BMW's own drawing again, as in the 12-17 build that was driven: a plain turn keeps BMW's far arrow
+  from 320 m and a destination BMW's arrival view (with BMW's files the same messages in 28 of 28 simulator runs,
+  street text aside): simulated. A 6WA keeps the big turn arrow and the chequered flag.
 - Features > "Own navigation arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
 - 6WB Head-Up Display: BMW's line colours, so a roundabout's road stubs are orange with a dark core instead of white
   bars over the ring. The HUD takes a line colour (218) only as a Start, as BMW's navigation sends it; sent as a
@@ -143,6 +144,8 @@ switched on.
   road sign (white, a red ring, black digits). BMW's lines and circles go as filled shapes (a 6WA draws no lines:
   roundabouts showed only their white parts). Areas of the cluster left on by others are switched off at each
   start of the guidance (they lay over the sign as dark strips): car (one 6WA).
+- A plain turn shows BMW's turn arrow big from 320 m, as roundabouts, forks and exits show their big symbol
+  (BMW's big view has no turn picture: it shows a map of the junction there): car (6WA).
 - Waze's speed limit off the CarPlay picture: its narrow digits (90 read as 10 or 80 before), the 5 km/h sign,
   CarPlay at 800x480; a new limit only after two reads that agree: host (252 signs drawn from 9 fonts it has no
   pattern of: 206 right, 2 wrong, 44 not read; before 158, 56 and 38).
@@ -258,10 +261,11 @@ switched on.
 
 ### The changes one by one, newest first
 
-- **BMW's own drawing the default again, own arrows as a setting (simulated):** `gv::bigTurn` and the chequered flag
-  are taken out on every car (`viewOf` keeps the far view for a plain turn, `ownShape` is only an unknown icon), so
-  with BMW's files the 6WB and its HUD send what the driven 12-17 build sent. The plain 6WA keeps its own near ring,
-  straight-on arrow and lane row (its whole-field layout has no BMW trace). After an unknown icon the 6WB's far branch
+- **BMW's own drawing again on the 6WB and its HUD, own arrows as a setting (simulated):** on a 6WB a plain turn
+  keeps the far view (`viewOf`'s `bigTurn` is `g_6wa`) and the destination is BMW's (`ownShape`: the chequered flag
+  only on a 6WA), so with BMW's files the 6WB and its HUD send what the driven 12-17 build sent. A 6WA keeps all of
+  its drawing: `gv::bigTurn`, the chequered flag, its own near ring, straight-on arrow and lane row (the simulator's
+  6WA logs as on bdd2a75d). After an unknown icon the 6WB's far branch
   redraws BMW's arrow (`drawn == -1`). Features > "Own navigation arrows instead of BMW's *" (`nav-own-arrows`)
   leaves BMW's shapes unread.
 - **One colour in Sport and at night on the 6WB (simulated):** the KOMBI (16E6 007.000.001) gives a fill its 21B

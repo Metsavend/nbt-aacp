@@ -245,10 +245,10 @@ int main() {
           gv::phase(701, false) == 1 && gv::phase(700, false) == 2 && gv::phase(321, false) == 2 && gv::phase(320, false) == 3 &&
           gv::phase(61, false) == 3 && gv::phase(60, false) == 4 && gv::phase(0, false) == 4 && gv::phase(-1, false) == 0);
     check("phase of a destination: now from 25 m", gv::phase(26, true) == 3 && gv::phase(25, true) == 4);
-    check("view: far before main; big symbol for roundabouts, forks, exits; U-turn view; turns, straight and the "
-          "destination stay far", gv::viewOf(21, 2) == gv::kFar && gv::viewOf(21, 3) == gv::kLg && gv::viewOf(22, 4) == gv::kLg &&
+    check("view: far before main; big symbol for roundabouts, forks, exits and a 6WA's plain turns; U-turn view; a 6WB's "
+          "turns, straight and the destination stay far", gv::viewOf(21, 2) == gv::kFar && gv::viewOf(21, 3) == gv::kLg && gv::viewOf(22, 4) == gv::kLg &&
           gv::viewOf(19, 3) == gv::kLg && gv::viewOf(15, 3) == gv::kLg && gv::viewOf(16, 3) == gv::kLg && gv::viewOf(25, 3) == gv::kUta &&
-          gv::viewOf(13, 4) == gv::kFar && gv::viewOf(11, 3) == gv::kFar && gv::viewOf(3, 4) == gv::kFar);
+          gv::viewOf(13, 4, true) == gv::kLg && gv::viewOf(13, 4) == gv::kFar && gv::viewOf(13, 2, true) == gv::kFar && gv::viewOf(11, 3) == gv::kFar && gv::viewOf(3, 4) == gv::kFar);
     gv::Item it; it.kind = gv::kFill; it.rgba = 0xC0C0C0FF;
     bool lg = gv::guidingArrow(it, 2401), far = gv::guidingArrow(it, 2204);
     it.kind = gv::kStroke;
