@@ -1,3 +1,19 @@
+> ### Fork Additions — 3D Windscreen HUD, Zero-Config Wireless AA, USB & Phone OTA
+>
+> [![Documentation Site](https://img.shields.io/badge/📖_Documentation_Site-1c69d4?style=for-the-badge)](https://metsavend.github.io/nbt-aacp/)
+> [![Releases](https://img.shields.io/badge/Releases-2ea44f?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Metsavend/nbt-aacp/releases)
+> [![Discussions](https://img.shields.io/badge/Discussions-8957e5?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Metsavend/nbt-aacp/discussions)
+> [![Issues](https://img.shields.io/badge/Issues-cf222e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Metsavend/nbt-aacp/issues)
+>
+> This fork extends [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp) (`test/next`) with extra features car-tested on a **BMW F11 LCI** (`NBT_O16255A`, 6WA + LCI HUD):
+>
+> - **Zero-Config Wireless Android Auto** — Automatic Bluetooth RFCOMM trigger (no Head Unit Server needed) over TP-Link Archer T2U Nano (`2357:011e`), T3U (`2357:012d`), or onboard Wi-Fi ([Wireless Guide](docs/GUIDE-WIRELESS.md)).
+> - **Modern 3D Full-Colour Windscreen HUD** — 5-way mode (`Day` / `Night` / `Auto` / `2D` / `Off`), live top-line selector (`Street` / `ETA` / `Time + distance` / `Off`), full-height lane guidance, Waze & Google Maps speed-limit / camera signs, and a 30 s HUD Demo ([3D HUD Guide](docs/GUIDE-HUD-3D.md)).
+> - **FAT32 USB `.zip` Updater** — Drop a release `.zip` on a FAT32 USB stick and update directly in iDrive (`Settings → Advanced → Update from USB`) with SHA-256 verification and A/B slot safety ([Install & Updates](docs/GUIDE-INSTALL.md)).
+> - **Phone Wi-Fi OTA Updates** — Upload `.zip` or `.exe` updates directly from your phone browser at `http://192.168.105.1:8000` over the car's Wi-Fi ([Install & Updates](docs/GUIDE-INSTALL.md)).
+> - **BMW NBT Coding & Troubleshooting Guides** — Full step-by-step checklists ([Coding Guide](docs/GUIDE-CODING.md) · [Troubleshooting](docs/GUIDE-TROUBLESHOOTING.md)).
+> - **Licence:** All original code remains under the upstream `valinet/nbt-aacp` licence (**PolyForm Noncommercial 1.0.0 + GPL-3.0**, free software, non-commercial use only). Fork additions are dual-licensed under the upstream licence and **MIT** so upstream maintainers are welcome to merge anything useful.
+
 # NBT CarPlay / Android Auto
 
 [![Latest release](https://img.shields.io/github/v/release/valinet/nbt-aacp?label=release)](https://github.com/valinet/nbt-aacp/releases/latest)
