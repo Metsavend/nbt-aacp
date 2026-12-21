@@ -221,3 +221,57 @@ cbSocketOnMessage.push((event) => {
     result.textContent = d.state == "done" ? "[[Installed. It runs after the next restart of the head unit:]] " + d.message : d.message;
     document.getElementById("updateReboot").classList.toggle("d-none", d.state != "done");
 });
+(function () {
+    const btn = document.getElementById("ghCheckBtn"), sel = document.getElementById("ghRepoSelect");
+    const status = document.getElementById("ghStatus"), out = document.getElementById("ghResult");
+    if (!btn || !sel || !status || !out) return;
+    btn.addEventListener("click", async () => {
+        const repo = sel.value;
+        btn.disabled = true;
+        out.replaceChildren();
+        status.textContent = "Checking GitHub (" + repo + ") ...";
+        try {
+            const resp = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=3", { headers: { Accept: "application/vnd.github+json" } });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const list = await resp.json();
+            if (!Array.isArray(list) || !list.length) { status.textContent = "No releases found for " + repo + "."; return; }
+            status.textContent = "Latest releases on " + repo + ":";
+            for (const rel of list) {
+                const box = document.createElement("div");
+                box.className = "border rounded p-2 mb-2";
+                const hdr = document.createElement("div");
+                hdr.className = "d-flex justify-content-between align-items-center flex-wrap gap-1";
+                const title = document.createElement("a");
+                title.href = rel.html_url;
+                title.target = "_blank";
+                title.rel = "noopener";
+                title.className = "fw-semibold text-decoration-none";
+                title.textContent = (rel.name || rel.tag_name) + (rel.prerelease ? " (pre-release)" : "");
+                const dt = document.createElement("small");
+                dt.className = "text-muted";
+                dt.textContent = (rel.published_at || "").slice(0, 10);
+                hdr.append(title, dt);
+                box.append(hdr);
+                const assets = (rel.assets || []).filter((a) => /\.(zip|exe)$/i.test(a.name));
+                assets.sort((a, b) => (a.name.includes("Update") ? -1 : 0) - (b.name.includes("Update") ? -1 : 0));
+                if (assets.length) {
+                    const links = document.createElement("div");
+                    links.className = "d-flex flex-wrap gap-2 mt-2";
+                    for (const a of assets) {
+                        const link = document.createElement("a");
+                        link.href = a.browser_download_url;
+                        link.className = "btn btn-sm " + (/Update.*\.zip$/i.test(a.name) ? "btn-success" : "btn-outline-secondary");
+                        link.textContent = "Download " + a.name + " (" + Files_Size(a.size) + ")";
+                        links.append(link);
+                    }
+                    box.append(links);
+                }
+                out.append(box);
+            }
+        } catch (err) {
+            status.textContent = "Could not reach GitHub (" + err + "). Make sure your phone has mobile data or internet access.";
+        } finally {
+            btn.disabled = false;
+        }
+    });
+})();
