@@ -7,7 +7,7 @@ Use **BimmerCode (Expert Mode)** or **E-Sys** on ECU **`HU_NBT`**.
 | ECU | Parameter | Value | Why it's needed |
 | --- | --- | --- | --- |
 | `HU_NBT` | `REMOTE_HMI` | `aktiv` | Required for iDrive to load the CarPlay / Android Auto RHMI plugin page. |
-| `HU_NBT` | `TERMINAL_UI` | `aktiv` | Recommended on older NBT builds so the full-screen TerminalUI hold page works cleanly. |
+| `HU_NBT` | `TERMINAL_UI` | *(not required)* | No longer needed on current builds — leave untouched (enabling it caused a black screen on some 2015 X6 units). |
 | `HU_NBT` | `BTAS_IAP` | `aktiv` | **Required for Wireless CarPlay.** Without it, the iPhone never triggers wireless CarPlay over Bluetooth. *(Remember to forget & re-pair the iPhone from iDrive after coding!)* |
 
 ## Optional / Situational Settings (In iDrive — No Coding Needed)

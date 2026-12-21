@@ -235,6 +235,11 @@ T = {
     'uninstall': ('Deinstallieren', 'Uninstall'),
     'logs': ('Diagnose-Logs speichern', 'Save diagnostic logs'),
     'reboot': ('Head Unit neu starten', 'Reboot head unit'),
+    'unlock_ssh': ('SSH oeffnen (ENET)', 'Unlock SSH (ENET)'),
+    'confirm_unlock_ssh': ('Temporaeres SSH auf dem NBT ueber ENET oeffnen?\n(Bleibt bis zum naechsten Neustart offen; nur fuer original HU_NBT.)',
+                           'Open temporary SSH on the NBT over ENET?\n(Stays open until the next reboot; original HU_NBT only.)'),
+    'unlock_ssh_missing': ('nbt_ssh_open.py nicht gefunden. Lege nbt_ssh_open.py (aus mmsa-tech/nbt-tool) neben den Installer oder in local/.',
+                           'nbt_ssh_open.py not found. Place nbt_ssh_open.py (from mmsa-tech/nbt-tool) next to the installer or in local/.'),
     'intro': ('Laptop per Ethernet (ENET) mit dem Auto verbinden, Zuendung an, IP und root-Passwort eingeben.',
               'Connect the laptop to the car via Ethernet (ENET), ignition on, enter IP and root password.'),
     'confirm_uninstall': ('Android Auto wirklich vom NBT entfernen?', 'Really remove Android Auto from the NBT?'),
@@ -839,8 +844,57 @@ def reboot(nbt, log, host=DEFAULT_HOST):
     log(tr('rebooted'))
 
 
+def find_ssh_unlocker():
+    candidates = []
+    if hasattr(sys, '_MEIPASS'):
+        candidates.append(Path(sys._MEIPASS) / 'nbt_ssh_open.py')
+    here = Path(__file__).resolve().parent
+    candidates.append(here / 'nbt_ssh_open.py')
+    candidates.append(here.parent / 'local' / 'nbt_ssh_open.py')
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def unlock_ssh(log):
+    import importlib.util
+    import logging
+    import tempfile
+
+    script = find_ssh_unlocker()
+    if script is None:
+        raise InstallError(tr('unlock_ssh_missing'))
+
+    spec = importlib.util.spec_from_file_location('nbt_ssh_open_mod', str(script))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class _Bridge(logging.Handler):
+        def emit(self, record):
+            log(self.format(record))
+
+    ssh_log = logging.getLogger('nbt_ssh')
+    ssh_log.setLevel(logging.INFO)
+    bridge = _Bridge()
+    bridge.setFormatter(logging.Formatter('  %(message)s'))
+    ssh_log.addHandler(bridge)
+    state_file = Path(tempfile.gettempdir()) / ('nbt-ssh-state-%s.json' % time.strftime('%Y%m%d-%H%M%S'))
+    try:
+        log('Running ENET SSH unlock (%s) ...' % script.name)
+        rc = mod.main(['--open', '--state-file', str(state_file)])
+        if rc != 0:
+            raise InstallError('SSH unlock exited with code %d' % rc)
+        log('SSH is open on port 22. You can now click Install / Update.')
+    finally:
+        ssh_log.removeHandler(bridge)
+
+
 # --------------------------------------------------------------------------------------------------------------------
 def run_cli(args):
+    if args.cli == 'unlock-ssh':
+        unlock_ssh(print)
+        return
     if args.dry_run and args.cli == 'reboot':
         print('  dry run, no reboot')
         return
@@ -995,8 +1049,27 @@ def run_gui(args):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def do_unlock_ssh():
+        if not messagebox.askyesno(APP_NAME, tr('confirm_unlock_ssh')):
+            return
+        for widget in widgets:
+            widget.configure(state='disabled')
+        log(tr('busy'))
+
+        def work():
+            try:
+                unlock_ssh(log)
+            except InstallError as exc:
+                log('%s: %s' % (tr('error'), exc))
+            except Exception as exc:
+                log('%s: %s: %s' % (tr('error'), type(exc).__name__, exc))
+            finally:
+                messages.put('\0done')
+
+        threading.Thread(target=work, daemon=True).start()
+
     for column, (key, command) in enumerate([('install', lambda: start('install')), ('uninstall', do_uninstall),
-                                             ('logs', do_logs), ('reboot', do_reboot)]):
+                                             ('logs', do_logs), ('reboot', do_reboot), ('unlock_ssh', do_unlock_ssh)]):
         button = ttk.Button(buttons, text=tr(key), command=command)
         button.grid(row=0, column=column, padx=(0, 8))
         widgets.append(button)
@@ -1013,7 +1086,7 @@ def run_gui(args):
 
 def main():
     parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument('--cli', choices=['install', 'uninstall', 'logs', 'reboot'], help='run without a window')
+    parser.add_argument('--cli', choices=['install', 'uninstall', 'logs', 'reboot', 'unlock-ssh'], help='run without a window')
     parser.add_argument('--host', default=DEFAULT_HOST)
     parser.add_argument('--port', type=int, default=22)
     parser.add_argument('--user', default='root')
