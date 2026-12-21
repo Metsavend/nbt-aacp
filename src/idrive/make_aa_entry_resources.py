@@ -135,7 +135,6 @@ GERMAN = {
     204: 'Koppelnavigation',
     205: 'Koppelnavigation neu anlernen',
     206: 'Koppelnavigation neu anlernen?',
-<<<<<<< HEAD
     207: 'HUD-Kopfzeile: Strassenname',
     208: 'HUD-Kopfzeile: Ankunft + Entfernung',
     209: 'HUD-Kopfzeile: Ankunft + Zeit',
@@ -146,11 +145,9 @@ GERMAN = {
     214: 'Lautstaerkeanzeige: Aus',
     215: 'Lautstaerkeanzeige',
     216: 'Lautstaerkeaenderungen in CarPlay / Android Auto anzeigen',
-=======
-    207: 'Update per USB',
-    208: 'Update von USB installieren',
-    209: 'Update von USB installieren und neu starten?',
->>>>>>> eea1746 (Add FAT32 USB stick updater (Advanced > Update from USB) with SHA-256 verification and inactive A/B slot install)
+    217: 'Update per USB',
+    218: 'Update von USB installieren',
+    219: 'Update von USB installieren und neu starten?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
