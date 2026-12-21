@@ -689,6 +689,13 @@ static void testMenu() {
     string j = menu::json('a');
     check("defaults", j.find("\"702\":1,") != string::npos && j.find("\"713\":0,") != string::npos && j.find("\"918\":1,") != string::npos && j.find("\"917\":0,") != string::npos && j.find("\"931\":0,\"1105\":150}") != string::npos);
     check("greyed", j.find("\"greyed\":[3100,") != string::npos && j.find(",845") == string::npos && j.find(",2009") != string::npos && j.find(",1044]") != string::npos);
+    update::put(ram + "/nbt-aa-cluster", "6wa\n", 0644);
+    const string on6wa = menu::json('a');
+    update::put(ram + "/nbt-aa-cluster", "6wb\n", 0644);
+    const string on6wb = menu::json('a');
+    unlink((ram + "/nbt-aa-cluster").c_str());
+    check("the other cluster's rows hidden, none before nbt_cluster knows", j.find("\"hidden\":[]") != string::npos &&
+          on6wa.find("\"hidden\":[2012]") != string::npos && on6wb.find("\"hidden\":[2000,2003,3400,3403]") != string::npos);
     check("the slots", j.find("Slot A: empty") != string::npos && j.find("\"1046\":\"Reboot and use slot B\"") != string::npos && j.find("\"1098\"") == string::npos);
     check("a box whose file means off", menu::act(702, 0, false, 'a') == menu::kDone && Has::f(pkg + "/gate-on") && menu::act(702, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/gate-on"));
     menu::act(714, 1, false, 'a');
@@ -737,6 +744,39 @@ static void testMenu() {
     check("not known, not here", menu::act(703, 1, false, 'a') == menu::kUnknown && menu::act(3136, 1, false, 'a') == menu::kUnknown && menu::act(0, 1, false, 'a') == menu::kUnknown);
     settings::g_top = "";
     if (system(("rm -rf " + at).c_str()) != 0) {}
+}
+// lang/<language>/*.json: only texts the page ([[text]] in wwwroot) or the server ("text" in src/remote, not in a test)
+// asks for, each once per language; from the clone's root, as in docs/REMOTE.md
+static void testTexts() {
+    const string remote = "src/remote/";
+    const char* const dirs[] = { "wwwroot/", "wwwroot/static/", "" };
+    string page, server;
+    for (int d = 0; d < 3; ++d) {
+        const std::vector<string> n = update::names(remote + dirs[d]);
+        for (size_t i = 0; i < n.size(); ++i)
+            if (n[i].compare(0, 5, "test_")) (d < 2 ? page : server) += theFile(remote + dirs[d] + n[i]);
+    }
+    const std::vector<string> langs = update::names(remote + "lang");
+    bool ok = !langs.empty();
+    for (size_t l = 0; l < langs.size(); ++l) {
+        const string dir = remote + "lang/" + langs[l] + "/";
+        const std::vector<string> files = update::names(dir);
+        string all;
+        web::Map texts;
+        for (size_t f = 0; f < files.size(); ++f) {
+            const string s = theFile(dir + files[f]);
+            all += s;
+            web::Json::parse(s, &texts);
+        }
+        for (web::Map::const_iterator t = texts.begin(); t != texts.end(); ++t) {
+            const string q = web::Json::quote(t->first);
+            const bool asked = page.find("[[" + t->first + "]]") != string::npos || server.find(q) != string::npos;
+            if (asked && all.find(q + ":", all.find(q + ":") + 1) == string::npos) continue;
+            ok = false;
+            printf("  %s: %s %s\n", langs[l].c_str(), asked ? "twice" : "not asked for", q.c_str());
+        }
+    }
+    check("lang/: every text asked for, once per language", ok);
 }
 struct Lines : update::Log { string all; void line(const string& s) { all += s + "\n"; } };
 static string deflated(const string& s) { uLongf n = compressBound((uLong)s.size()); string o(n, 0); compress((Bytef*)&o[0], &n, (const Bytef*)s.data(), (uLong)s.size()); o.resize(n); return o; }
@@ -819,7 +859,7 @@ static void testConf() {
     check("one added", conf::change("port=1", "language", "ro-RO") == "port=1\nlanguage=ro-RO\n");
 }
 int main(int argc, char** argv) {
-    testWeb(); testController(); testShots(); testFrames(); testFast(argc > 2 ? argv[1] : 0, argc > 2 ? argv[2] : 0); testGrab(); testGpu(argc > 3 ? argv[3] : 0); testPipeline(); testFolder(); testVolume(); testMenu(); testUpdate(); testConf();
+    testWeb(); testController(); testShots(); testFrames(); testFast(argc > 2 ? argv[1] : 0, argc > 2 ? argv[2] : 0); testGrab(); testGpu(argc > 3 ? argv[3] : 0); testPipeline(); testFolder(); testVolume(); testMenu(); testTexts(); testUpdate(); testConf();
     printf("%d checks, %d failed\n", g_n, g_fail);
     return g_fail != 0;
 }

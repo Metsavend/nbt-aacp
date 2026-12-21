@@ -283,6 +283,12 @@ int main() {
     f = gv::lanes(s, take);
     check("the row's background first, in 08, as wide as the lanes, 0 to 40 high", f.size() == 6 && f[0].kind == gv::kFill &&
           f[0].colour == 8 && pts(f[0].p) == "39,0 159,0 159,40 39,40" && first(f, 1, 100, 1));
+    s.lane[7] = (int)0xBCBCBCFF;
+    const int onCluster = gv::lanes(s, take)[0].colour;
+    s.hud = true;
+    check("the lane row's 05 (orange on the HUD by day) is 04 on the HUD, 05 on the cluster",
+          onCluster == 5 && gv::lanes(s, take)[0].colour == 4);
+    s.hud = false;
 
     // ---- a view with a picture (type 4) and a compass (type 18) whose record the archive lacks
     char dir[] = "/tmp/gvXXXXXX";

@@ -38,7 +38,7 @@
  * Environment (native_service): NBT_AA_MEDIA_OUT (default input_multich_0, f3's input; input_stereo_1 for f6 until
  * 2026-12-06), NBT_AA_PROMPT_OUT (prompts while another source plays, e.g. input_stereo_3), NBT_AUX_SOURCE (our main
  * source, default f3), NBT_KNOB_INVERT=1,
- * NBT_CAR_GPS=1 (boot.sh, "Use the car's GPS in CarPlay / Android Auto": the car's position for the iPhone,
+ * NBT_CAR_GPS=1 (boot.sh, "Car's GPS for the phone's maps": the car's position for the iPhone,
  * cp_loc_feed.c; not set: nothing of it), NBT_LOCATION_TRACE=1 (debugging: its sentences to a file),
  * NBT_AA_BG_FOCUS=1 (no frames to nbt_decoder while the page is not on screen, cp_screen.c), NBT_DRIVE_SIDE=right
  * (right-hand drive: the dock on the right, /info rightHandDrive; native_service decides it).

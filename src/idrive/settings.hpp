@@ -126,7 +126,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {3001,3002,kFlagCarGps,true},
                     {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
                     {3301,3302,kFlagWebServer,true},
-                    {3617,3618,kFlagGuidanceActive,true}};
+                    {3846,3847,kFlagGuidanceActive,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
 // while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
@@ -137,8 +137,23 @@ const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2003,kFlag
                         {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},
                         {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true},
                         {3400,kFlagNavOff,true},{3403,kFlagNavOff,true},
-                        {3620,kFlagNavOff,true},{3616,kFlagNavOff,true}};
+                        {3840,kFlagNavOff,true},{3845,kFlagNavOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
+// rows of one cluster only (owner 2026-12-21: no 6WB rows on a 6WA and no 6WA rows on a 6WB), hidden by what nbt_cluster
+// found (kClusterFile: "6wa" or "6wb" once it knows; none before or without it, and then every row is shown): the 6WA's
+// lane row, 3D HUD arrow style, HUD top line and 6WA route guidance active helper
+struct OneCluster { unsigned row; bool sixWa; };
+const OneCluster kOneCluster[]={{2003,true},{3400,true},{3403,true},{3845,true}};
+const int kOneClusterCount=sizeof(kOneCluster)/sizeof(kOneCluster[0]);
+const char* const kClusterFile="/fs/ram3/nbt-aa-cluster";
+static inline bool hidden(unsigned row) {
+    char b[8]={0};const int fd=openRam(kClusterFile);
+    if(fd<0)return false;
+    const int n=read(fd,b,sizeof(b)-1);close(fd);
+    const int kind=n>=3&&!strncmp(b,"6wa",3)?1:n>=3&&!strncmp(b,"6wb",3)?2:0;
+    for(int j=0;kind&&j<kOneClusterCount;++j)if(kOneCluster[j].row==row)return kOneCluster[j].sixWa!=(kind==1);
+    return false;
+}
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
 // keeps exactly one ticked and ticks the chosen one again if a click unticked it). A pick writes the package file (none
@@ -149,30 +164,41 @@ struct Choice { const char* file; const char* name; int n, def; unsigned firstAc
 const char* const kOpenValues[]={"never","startup","always"};                       // nbt_knob (openMode)
 const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0","3","6","9","12","15","18","21","24"}; // dB
 const char* const kSideValues[]={"auto","left","right"};                            // native_service (drive_side)
-const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
+// patch 57: night mode; aa_video_capture.cpp car_night, cp_airplay.c night_wanted and hud_modern_3d.hpp selectTheme take
+// "day" / "night" and any other word as Automatic (the headlights); "auto-parking" also has the plugin fold the parking
+// lights in (kSchemeChoice)
+const char* const kSchemeValues[]={"auto","auto-parking","day","night"};
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
 const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
 const char* const kHudTopValues[]={"street","eta-dist","eta-time","time-dist","time-dist-fuel","off"}; // nbt_cluster: HUD top line
-const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD layout
+const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD arrow style
 const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
-const char* const kHudHwValues[]={"auto","f15","6wa","6wa05","6wb"};                  // nbt_cluster: mutually exclusive HUD hw mode
+const char* const kHudHwValues[]={"auto","f15","6wa","6wa05","6wb"};                // nbt_cluster: mutually exclusive HUD hw mode
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
-                         {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
+                         {"color-scheme","Color scheme",4,0,2034,2038,976,217,kSchemeValues},
                          {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
                          {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
                          {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
-                         {"hud-top-mode","HUD top line",6,0,3470,3480,3405,222,kHudTopValues},
-                         {"hud-modern-3d","HUD layout",5,0,3427,3432,3402,212,kHudLayoutValues},
-                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,235,kVolumeValues},
-                         {"hud-hw-mode","HUD hardware mode",5,0,3625,3630,3622,240,kHudHwValues}};
+                         {"hud-top-mode","HUD top line",6,0,3820,3826,3405,233,kHudTopValues},
+                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,212,kVolumeValues},
+                         {"hud-modern-3d","HUD arrow style",5,0,3810,3815,3402,239,kHudLayoutValues},
+                         {"hud-hw-mode","HUD hardware mode",5,0,3855,3860,3842,245,kHudHwValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+6+5+3+5;
-const int kVolumeChoice=8;   // its index in kChoices
-const int kHudHwChoice=9;    // its index in kChoices
-const int kSpeedChoice=5;   // its index in kChoices
-const int kHudLayoutChoice=7;   // its index in kChoices
+const int kChoiceSlots=3+3+4+2+2+4+6+3+5+5;
+// "Volume display" (2026-12-19, in place of the checkbox "Show volume changes in CarPlay / Android Auto", action 724):
+// BMW (the stock popup, no file), Compact (decoder.volpill: PR 148's top pill) or Off (decoder.novolume), page 64.
+// Two files, not one with the value: nbt_decoder reads each (every second), and an install that had the checkbox
+// unticked (decoder.novolume) shows Off. choiceGet / choiceSet keep exactly one of them (or none).
+const int kVolumeChoice=7;      // its index in kChoices
+const int kSpeedChoice=5;       // its index in kChoices
+const int kHudLayoutChoice=8;   // its index in kChoices
+const int kHudHwChoice=9;       // its index in kChoices
+// "Color scheme" (Display, page 49): Automatic (Low Beam) (no file), Automatic (Parking Light) *, Day, Night. Its
+// second option (auto-parking) is Automatic with the parking lights counted as the headlights (aa_entry_plugin.cpp
+// CdsSubscribe, night_lights.hpp); four options since 2026-12-19, so new ids (actions 2034.., models 2038.., texts 217..)
+const int kSchemeChoice=2, kSchemeParking=1;   // its index in kChoices, the parking option's index
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
 // or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
 // native_service reads the package file audio-source once at its start (so: * after a reboot). With F6 this plugin
@@ -229,7 +255,7 @@ static inline int choiceGet(const Choice& c) {
     if(fd<0)return c.def;
     read(fd,b,sizeof(b)-1);close(fd);
     for(int i=0;i<c.n;++i){const size_t l=strlen(c.values[i]);if(!strncmp(b,c.values[i],l)&&(b[l]=='\n'||b[l]==0||b[l]=='\r'))return i;}
-    return (&c==&kChoices[kSpeedChoice]||&c==&kChoices[kHudLayoutChoice])?1:c.def;   // empty legacy checkbox file = option 1
+    return &c==&kChoices[kSpeedChoice]?1:(&c==&kChoices[kHudLayoutChoice]?1:c.def);   // empty file: speed=both, hud-modern-3d=modern
 }
 static inline void choiceSet(const Choice& c,int i) {
     char path[128];pkgPath(c.file,path,sizeof(path));

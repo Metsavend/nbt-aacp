@@ -20,11 +20,13 @@ switched on.
   the bit-order fix (dcd766a7), not driven there since.
 - With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. **Off by
   default, and it needs the car's Wi-Fi antenna** (without it the signal is too weak, measured on two cars): tick
-  Settings > Features > "Wireless: use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
+  Settings > Wireless > "Use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
   is on USB.
-- Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
-  "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
+- Settings > Wireless > "Wireless CarPlay / Android Auto", "Use the head unit's own Wi-Fi" and
+  "Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
+- Wireless Android Auto starts by itself over the car's Bluetooth, no *Start head unit server* needed: car on an F34
+  (PR 181, BainHAMMER).
 - The network's name is `BMW ` and the last 5 characters of the VIN, the same as the car's Bluetooth name (`ssid` in
   `wifi.conf` sets another): host.
 - The first connection works at the first try, CarPlay comes back by itself when the iPhone returns after being out
@@ -39,6 +41,8 @@ switched on.
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
+- TP-Link Archer T3U Nano (2357:012e) is recognised: car on an F15 (PR 198, SFGtoha).
+- Another phone authenticating no longer pushes the connected one off the car's Wi-Fi: host (PR 199, SFGtoha).
 
 **Navigation in the cluster and the Head-Up Display**
 
@@ -64,7 +68,7 @@ switched on.
 - 6WB and its HUD: BMW's own drawing again, as in the 12-17 build that was driven: a plain turn keeps BMW's far arrow
   from 320 m and a destination BMW's arrival view (with BMW's files the same messages in 28 of 28 simulator runs,
   street text aside): simulated. A 6WA keeps the big turn arrow and the chequered flag.
-- Features > "Own navigation arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
+- Navigation > "Own arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
 - 6WB Head-Up Display: BMW's line colours, so a roundabout's road stubs are orange with a dark core instead of white
   bars over the ring. The HUD takes a line colour (218) only as a Start, as BMW's navigation sends it; sent as a
   StartResultAck it was refused every time (error 04, car logs) and the lines kept the HUD's white: simulated.
@@ -74,6 +78,9 @@ switched on.
   colour and our lines get their own colour; and the cluster keeps the colour a part had when it was drawn, so
   everything is drawn again when day / night or the drive mode changes: simulated. Whether the head unit tells the
   plug-in the drive mode is not known yet (`/fs/ram3/nbt-aa-drivemode` shows it).
+- 6WB HUD by day: the lane row's dividers were orange beside a white arrow and lane (BMW's lane grey is orange
+  in the HUD's own colour table, day and night). They now take the arrow's colour, white by day and orange at
+  night, as on the cluster: simulated.
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
 - The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
@@ -92,7 +99,7 @@ switched on.
   is held back too (4 sentences a second over the same connection), and a send it does not take is given up only
   after 20 s (3 s cut a stall a throttled iPhone would have come out of; it ended the session 30 s later: car
   2026-12-19): host.
-- Volume display: Settings > Features > "Volume display: BMW / Compact / Off" in place of the checkbox "Show volume
+- Volume display: Settings > Display > "Volume display: BMW / Compact / Off" in place of the checkbox "Show volume
   changes": Compact is a small CarPlay-style bar at the top of the picture (376x48, slides in and fades out, with an
   icon for music, a call or a voice prompt), by RobertStaceyCodes (PR 148); an install with the checkbox unticked
   shows Off: host (drawn on the PC), not yet in a car.
@@ -161,12 +168,12 @@ switched on.
 - CarPlay: off-ramps are drawn as off-ramps, and in left-hand traffic the U-turn goes to the right and roundabouts
   clockwise (from the iPhone's driving side): host.
 - 6WB: the guidance appears with its first frame in place and goes off in one piece: simulated.
-- Waze in the cluster and HUD: its arrow, distance and street are read off the CarPlay picture (Features > "Show
-  Waze arrows from the CarPlay picture", off by default): car. Reading from the car's decoded picture instead of an
+- Waze in the cluster and HUD: its arrow, distance and street are read off the CarPlay picture (Navigation >
+  "Waze arrows from the CarPlay picture", off by default): car. Reading from the car's decoded picture instead of an
   extra key frame every second (`decoder.snreadback`, off by default): car.
-- Waze's speed limit as a road sign (Features > "Phone map speed limit": Off, Cluster and HUD, Cluster only, HUD
+- Waze's speed limit as a road sign (Navigation > "Phone map speed limit": Off, Cluster and HUD, Cluster only, HUD
   only): car.
-- The 6WB Head-Up Display shows the guidance (Features > "Show navigation in the 6WB Head-Up Display", off by
+- The 6WB Head-Up Display shows the guidance (Navigation > "6WB: navigation in the HUD", off by
   default): car, on an F11 and an F10.
 - The 6WB cluster keeps up with its HUD: its messages go the fast way too (MOST type 0). An F10's cluster showed
   each arrow and distance 2 to 3 s after its HUD: simulated.
@@ -183,11 +190,11 @@ switched on.
 - A Waze card that hangs is dropped, a house number or "Str." / "Rd." is no longer read as a distance in feet, and an
   iPhone that is "not guiding" no longer clears Waze's guidance: host.
 - The cluster looks at the guidance every 100 ms instead of 250: car (6WA).
-- Features > "Prefer street names to road numbers" (off by default): host.
+- Navigation > "Prefer street names to road numbers" (off by default): host.
 - 6WA and its HUDs: a larger speed limit sign, a layout with distance and street, lane arrows (off by default), the
   arrow at HUD size, messages sent the fast way: car on F11 / F15 / F34 for the parts their owners reported.
 
-**The car's GPS for the phone** (Features > "Use the car's GPS in CarPlay / Android Auto", off by default)
+**The car's GPS for the phone** (Navigation > "Car's GPS for the phone's maps", off by default)
 
 - The iPhone gets the car's position, speed and heading over iAP2, wired and wireless: car (a real tunnel not yet).
 - Dead reckoning from the wheel counters and the yaw rate while the GPS is lost, with a page that shows what it has
@@ -207,6 +214,7 @@ switched on.
 - The track list after a roller turn no longer shows iDrive's "no result" till a push, on cars whose iDrive never
   answers our list requests (discussion 40): host.
 - The Bluetooth source is asked for again when it was not back yet after a session: host.
+- Android Auto music no longer jumps about 0.3 s after a burst from the phone: car on one F10, parked (PR 152, zikson).
 
 **Parking assistant and camera**
 
@@ -218,7 +226,8 @@ switched on.
 - The side view and night vision take CarPlay's picture off as they open, like the park display: host.
 - BACK in R: CarPlay's picture comes back at once (a car log showed the page blank for 57 s, keys dropped, till the
   gear left R), and the old picture shows about 170 ms less on a return: host.
-- Opening the park display twice no longer loses the way back to our page (pawel20let-jpg, discussion 151): host.
+- Opening the park display twice no longer loses the way back to our page, nor does the next park cycle after such a
+  return (pawel20let-jpg, discussion 151, F06 build 117: 3 of 5 came back): host.
 
 **Connection and start**
 
@@ -234,7 +243,7 @@ switched on.
   being left alone after 3: not driven.
 - Wired CarPlay when the iPhone runs at full speed (12 Mbit/s): no more lost multiplexor and NCM data, which ended
   sessions at the TLS or lockdown step: host.
-- Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
+- Compatibility > "500 mA for iPhones that keep reconnecting", for iPhones that leave USB right after
   the 1000 mA offer: car, on one F10.
 - The authentication chip's certificate is read when the iPhone asks, and a signature that BMW's iPod driver got in
   between is made again: car.
@@ -243,8 +252,15 @@ switched on.
 
 **Menu**
 
-- Settings are on three pages: Features, Compatibility, Advanced. Options marked `*` apply after a reboot.
+- Settings has a page per topic: Navigation, Wireless, Sound, Display, Buttons, Compatibility, Advanced, with
+  shorter rows that fit iDrive. The 6WB: rows are hidden on a 6WA and the 6WA: rows on a 6WB, once the plug-in has
+  seen which cluster the car has. "6WA: layout with distance and street" is now "6WA: alternative layout (some
+  F10/F11/F15)". Options marked `*` apply after a reboot: host.
 - Compatibility > "Enable MINI screen" draws 1200x480 in the middle of the display.
+- Display > Color scheme has two automatic options: Automatic (Low Beam), the default and as before, and Automatic
+  (Parking Light) `*`, dark maps already with the parking lights: the rule car on one F10 (as a checkbox of its
+  own), the option host.
+- The web page in Portuguese, French and Estonian (PRs 172, 167, 191): host.
 
 **Logs and installer**
 
@@ -258,9 +274,60 @@ switched on.
 
 - The Realtek Wi-Fi firmwares and FreeBSD's `rtwn` headers are downloaded and checked by SHA-256 in the build.
 - `make_payload.py` makes a package without local wireless when `local/wifi/` has no firmware, instead of stopping.
+- The shared MOST / DSI clients are compiled once: a parallel build on a Linux host no longer loses an object (PR 171,
+  lasttry; the programs come out byte-identical with the Windows qcc).
+- A failed lwIP assertion ends nbt_carplay with exit 99 instead of abort(), so no core file is written to flash
+  (PR 192, Metsavend).
 
 ### The changes one by one, newest first
 
+- **Wireless Android Auto starts over Bluetooth (PR 181, BainHAMMER, car-tested by him on a 2014 F34 NBT with a
+  Pixel 8):** with `wifi-aa` ticked, oneplus_native registers the Wireless Android Auto service with the car's
+  Bluetooth (WICOME, `/dev/scp_pss`). A paired phone gets 192.168.105.1:5277 and the network's name and password over
+  RFCOMM (`/dev/AA1`) and connects by itself; *Start head unit server* still works. On top (host): once stopping, the
+  stop waits for no more WICOME answers, so a quiet WICOME no longer holds it until native_service's SIGKILL (the
+  deregister still goes out); the answer's status is read with aa_video_capture's `pb_field` instead of a copy; a
+  failed register logs only WICOME's error name. Not on the F10.
+- **Web page in Portuguese, French and Estonian (host):** pt-PT (lasttry, PR 172), fr-FR (botho, PR 167) and et-EE
+  (Rainer Tok, PR 191) in `lang/`. The Cluster tab and about 15 newer texts stay English in all three, and the Menu tab
+  too in et-EE. The Menu tab's "None" and two Route messages can be translated now (PR 167). Texts nothing asks for
+  (24 left from another project, also in ro-RO, and 2 stale ones) and second copies are gone, about 6 KB; the route
+  hint is on its new English text. `test_remote_host.cpp` checks every text in `lang/` is asked for, once per language.
+- **Android Auto music: no cut after a burst (host; PR 152, zikson, car-tested by him on his F10, parked):** the
+  music queue was cut back to 200 ms whenever it passed 500 ms, while about 10 phone frames (427 ms) stay queued in
+  normal play, so a phone sending two frames past its ack window (after a pause and resume) lost about 0.3 s of
+  music, heard as a jump (a tester's log: two cuts of about 0.33 s, each in a window with 13 of 10 frames unacked,
+  then a dry-out). Now the limit is 1.25 s and a cut goes to 1 s (`aa_media_out.cpp` `initStreams()`); guidance and
+  system sounds unchanged. The counter line ends in `latency_cuts=N`.
+- **Wi-Fi: the connected phone stays (host; PR 199, SFGtoha):** on the one-station access point an open-system
+  authentication from another address evicted the connected phone before the newcomer had done WPA2. Now it is
+  refused (status 1) while a station is connected; the same phone can still authenticate again, and a phone that
+  vanished without a goodbye is let go by the 60 s silence timeout as before.
+- **T3U Nano (car-tested by SFGtoha on an F15; PR 198):** 2357:012e (RTL8812BU) in nbt_wifi's and native_service's
+  stick lists; nbt_wifi's waiting line names every stick it knows.
+- **Build and lwIP (PR 171 lasttry, PR 192 Metsavend):** the MOST / DSI clients built once for the four programs
+  that link them (nbt_knob, nbt_hwvideo, nbt_cluster byte-identical before and after); lwIP's assert ends with
+  `_exit(99)`, so QNX's dumper writes no core file.
+- **The park cycle after a straight return (host):** our return to the page at the park display's close skips iDrive's
+  own close, so iDrive's active application can still say the park display at the next open, and that open saved no
+  return (F06 build 117, discussion 151: the two failures of five came each in the cycle after a return). An open
+  while our page is in front now saves the return whatever that application says (`pdc_state.hpp`
+  `parkOpenCounts`), and its line is logged then too. Not driven.
+- **Settings by topic (host):** Features (page 58) is split into Navigation (58), Wireless (65), Sound (66), Display
+  (67) and Buttons (68), each opened from Settings and sending BACK to it (`backAdvanced`); "Open when connected"
+  moves to Settings, the selection pages go back to the page that opens them. Rows are at most 45 characters (about
+  50 fit). nbt_cluster writes `/fs/ram3/nbt-aa-cluster` (`6wa` / `6wb`) after the detection, and the plugin and the
+  web page hide the rows of the other cluster (`settings.hpp` `kOneCluster`: 2012 on a 6WA; 2000, 2003, 3400, 3403
+  on a 6WB); without the file every row shows. The flags and their files are unchanged.
+- **Color scheme: Automatic (Parking Light) `*` (host; the rule car-tested on one F10):** some cars keep CDS
+  `controls.headlights` 0 with the parking lights on, so the phone's map stayed light at dusk next to iDrive's dark
+  one. Display > Color scheme gets a second automatic option (`color-scheme` = `auto-parking`); Automatic is now
+  "Automatic (Low Beam)", the default, unchanged. With the new option chosen at the plug-in's start it also
+  subscribes `controls.lights` and counts its `parking` value as the headlights in `/fs/ram3/nbt-aa-headlights`
+  (`night_lights.hpp`), so the file's readers follow it as they are; a forced Day / Night still wins. A change to it
+  applies from the next start; a change away from it, and back while it was the choice at this start, applies at
+  once. With any other choice nothing new is subscribed or written. Radiobuttons, actions and models 2030..2041,
+  texts 217..220 (978..986 and 96..98 freed). Test `test_night_lights_host.cpp`.
 - **BMW's own drawing again on the 6WB and its HUD, own arrows as a setting (simulated):** on a 6WB a plain turn
   keeps the far view (`viewOf`'s `bigTurn` is `g_6wa`) and the destination is BMW's (`ownShape`: the chequered flag
   only on a 6WA), so with BMW's files the 6WB and its HUD send what the driven 12-17 build sent. A 6WA keeps all of

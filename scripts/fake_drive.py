@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Valentin Radu
 """A drive played back to the iPhone, parked: the car's CarPlay then guides as if it drove (docs/CARPLAY.md).
 
-nbt_carplay sends the iPhone the car's position (Features "Use the car's GPS in CarPlay / Android Auto"); while
+nbt_carplay sends the iPhone the car's position (Navigation "Car's GPS for the phone's maps"); while
 /fs/ram3/nbt-aa-location-replay is on the car it sends that file's points instead, in real time, and stops by itself
 when the car moves (cp_loc_feed.c). This script makes such a drive from where the car stands to a destination with
 OSRM's public router (router.project-osrm.org: it is sent the start and the destination) and puts it on the car.

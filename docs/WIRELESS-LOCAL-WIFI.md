@@ -29,7 +29,11 @@ has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part
 (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit, `scripts/wifi_deps.py`), and
 Realtek's firmware ([Firmware](#firmware)).
 
-Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d** and **Mercusys MA30N AC1300 Nano, USB ID 2c4e:010a** (both Realtek RTL8812BU / RTL8822BU), not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
+The **TP-Link Archer T3U Nano (2357:012e)** uses the same RTL8812BU driver and firmware as the T3U below.
+Wireless CarPlay was tested with this USB ID on a BMW X5 F15 with NBT. Check the USB ID before assuming
+another hardware revision works.
+
+Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
 driver for it, rtw88 (GPL-2.0 OR BSD-3-Clause), compiled unchanged; the build downloads its files from the kernel at a
 pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211
 (`kcompat.h`) and drives it the way mac80211 does for an access point (`rtw88_glue.c`). It needs its own firmware
@@ -37,7 +41,7 @@ pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it ta
 register writes match Linux's for the same stick ([Tests](#tests)); an iPhone joined it there with WPA2 and got its
 DHCP address (protected frames come up from the chip with no keys in it and are decrypted in software, as with the T2U).
 Not tried yet: power save, throughput. On a PC it also runs on a USB 2 port (480 Mbit/s, as the car's).
-`nbt_wifi` looks for these three IDs (`WUSB_IDS` in `nbt_wifi.c`).
+`nbt_wifi` looks for these two IDs (`WUSB_IDS` in `nbt_wifi.c`).
 
 **The head unit coding `BTAS_IAP` = `aktiv` (iAP over Bluetooth).** Without it the car never opens the iPhone's iAP
 channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP1 not open`. The order option 6NR
@@ -136,7 +140,7 @@ not see the network at the module's 6 dBm, and in half its scans at 13 dBm). Wit
 way. To see what a car has, with a phone connected: `uaputl -i uap0 sta_list` prints its `Rssi` (after
 `export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/opt/conn/bin` and the `LD_LIBRARY_PATH` of `wifi_onboard.c`).
 
-- On: Settings > Features > "Wireless: use the head unit's own Wi-Fi" ticked, which writes `wifi-onboard.on` (by hand:
+- On: Settings > Wireless > "Use the head unit's own Wi-Fi" ticked, which writes `wifi-onboard.on` (by hand:
   `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.on`); live, no reboot.
 
 With that and nothing usable on USB (no phone, no bridge board, no stick), at once at the start and 10 s after one was unplugged,
@@ -146,7 +150,7 @@ native_service starts `nbt_wifi --onboard`: BMW's `uaputl` (`/opt/conn/bin`) set
 The Ethernet frames go through the network stack's `/dev/bpf` (built into the car's `io-pkt-v6-hc`), `src/wifi/wifi_onboard.c`.
 So DHCP, nbt_carplay's own TCP/IP stack and 192.168.105.1 stay as with the stick, and the car's packet filter is not
 touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`, Settings >
-Features > "Wireless: Android Auto instead of CarPlay") is wired up the same way, not tried over the module yet.
+Wireless > "Android Auto instead of CarPlay") is wired up the same way, not tried over the module yet.
 
 - Off again: the same row unticked, which removes `wifi-onboard.on` and `wifi.ap`, so a wired iPhone is not offered the
   module's network any more. "Wireless CarPlay / Android Auto" (`wifi.off`) switches the sticks off too. (For one day,
@@ -172,7 +176,7 @@ itself. So:
 
 - The car has one USB port, so the stick and the iPhone's cable take turns: (1) the stick in once, its access point
   comes up and nbt_wifi keeps its network on flash (`NbtAndroidAutoRT/wifi.ap`, 0600, rewritten only when it changes or
-  is missing; the plug-in removes it when wireless or the head unit's own Wi-Fi is switched off in Settings > Features);
+  is missing; the plug-in removes it when wireless or the head unit's own Wi-Fi is switched off in Settings > Wireless);
   (2) the iPhone on the cable; (3) the stick back in. With a hub, both at once also work: native_service then keeps
   nbt_wifi running (not the gate) and its network is in `/fs/ram3/nbt-wifi-ap` (RAM).
 - The wired nbt_carplay, with either file, also offers wireless
@@ -196,7 +200,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| the stick 2357:011e or 2357:012d, nothing above | local wireless |
+| the stick 2357:011e, 2357:012d or 2357:012e, nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
@@ -225,7 +229,7 @@ start: `BMW NBT` until the next one. Until 2026-12-17 the name was `NBT-CarPlay`
 by itself. A `wifi.conf` with `ssid=NBT-CarPlay` in it keeps that name.
 
 A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
-Settings > Features > "Wireless CarPlay / Android Auto" unticked, at once (a running wireless session ends); it writes `wifi.off` and removes
+Settings > Wireless > "Wireless CarPlay / Android Auto" unticked, at once (a running wireless session ends); it writes `wifi.off` and removes
 `wifi.ap`, so wired sessions stop offering the network (by hand: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off`).
 native_service looks at it every second or two and stops nbt_wifi and nbt_iapgate; nbt_wifi itself also ends with status 3. Or `NBT_WIFI=0` in nbt_wifi's environment.
 

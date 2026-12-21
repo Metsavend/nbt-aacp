@@ -35,10 +35,7 @@ static void acked(uint8_t ch, size_t bytes, void*) { g_acked[ch & 31] += bytes; 
 // as start() leaves it, without the A2I library and threads
 static void fresh() {
     for (int i = 0; i < S_N; ++i) { free(g_s[i].buf); memset(&g_s[i], 0, sizeof(g_s[i])); }
-    g_s[S_MEDIA].init("media", 48000, 2, 4800, 24000, 9600);
-    g_s[S_GUIDE].init("guidance", 48000, 1, 2400, 92000, 48000);
-    g_s[S_SYSTEM].init("system", 16000, 1, 2400, 92000, 48000);
-    g_s[S_MEDIA].channel = 9; g_s[S_GUIDE].channel = 8; g_s[S_SYSTEM].channel = 16;
+    initStreams();
     memset(&g_rs, 0, sizeof(g_rs));
     g_mainLim.reset(1.0);
     g_promptLim.reset(1.0);

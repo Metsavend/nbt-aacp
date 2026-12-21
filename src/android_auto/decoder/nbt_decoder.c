@@ -32,7 +32,7 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav (Features: "Show Waze arrows from the CarPlay picture", and the arrows not
+ *   screen-nav: with decoder.screennav (Navigation: "Waze arrows from the CarPlay picture", and the arrows not
  *     off: no cluster-nav-off) and decoder.speedlimit ("Phone map speed limit"), reads Waze's speed limit sign off the
  *     picture while Waze guides ("the speed sign read off the picture"; Waze's turn card is read off the iPhone's
  *     second screen by nbt_carplay since 2026-12-19, cp_alt.c); with --hw and readback (on unless decoder.snreadback-off) reads directly from

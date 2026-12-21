@@ -1,6 +1,6 @@
 {
 	"Route": "Traseu",
-	"Tick Settings > Features > \"Use the car's GPS in CarPlay / Android Auto\" first: without it the iPhone gets no position from the car.": "Bifează întâi Setări > Funcții > \"Use the car's GPS in CarPlay / Android Auto\": fără ea iPhone-ul nu primește poziția de la mașină.",
+	"Tick Settings > Navigation > \"Car's GPS for the phone's maps\" first: without it the iPhone gets no position from the car.": "Bifează întâi Setări > Navigare > \"Car's GPS for the phone's maps\": fără ea iPhone-ul nu primește poziția de la mașină.",
 	"Click the map where the drive should go.": "Apasă pe hartă unde să meargă traseul.",
 	"Speed": "Viteză",
 	"Start": "Pornește",

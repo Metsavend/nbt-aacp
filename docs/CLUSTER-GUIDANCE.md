@@ -18,8 +18,8 @@ Extra sign destinations visible on the phone were missing from the guidance data
 | **6WB** cluster (the whole cluster is one display) | Arrow or roundabout with its exits, street, distance, a bar that counts down the last 300 m, the lane row, the road number as a sign (A blue, B yellow) | On by itself | F10, F07 |
 | **6WA** cluster (a display between the dials) | Arrow or roundabout, distance and unit. With BMW's shapes on the head unit (most cars): BMW's pictures, its lane row, the street (18 characters), BMW's bar from 320 m | On by itself | F10, F31; the big area on one 6WA |
 | **Head-up display with a 6WA**, F10 / F31 | The arrow, with the distance, unit and street next to it (those tried on an F10, [#53](https://github.com/valinet/nbt-aacp/pull/53)). With iDrive's "HUD navigation" setting on it is in the HUD, off in the cluster, like BMW's own navigation | `hud-6wa` (below) | F31, F10 |
-| **6WA whose BMW navigation uses other areas** (some F10, F11, F15) | Arrow, distance, unit, street and bar, in the cluster or the colour head-up display depending on the car. Without the setting: only every second arrow and no texts (F15), or no distance (F10 2012, [discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) | Features > "6WA: layout with distance and street" (not in a release yet) | F11 (its head-up display) |
-| **Head-up display with a 6WB** | The 6WB's picture (with BMW's shapes: BMW's own HUD views), the street, distance and bar, the lane row | Settings > "Show navigation in the 6WB Head-Up Display" (`hud.on`), details in the table below | F10, F11, F06, F16 |
+| **6WA whose BMW navigation uses other areas** (some F10, F11, F15) | Arrow, distance, unit, street and bar, in the cluster or the colour head-up display depending on the car. Without the setting: only every second arrow and no texts (F15), or no distance (F10 2012, [discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) | Navigation > "6WA: alternative layout (some F10/F11/F15)" (not in a release yet) | F11 (its head-up display) |
+| **Head-up display with a 6WB** | The 6WB's picture (with BMW's shapes: BMW's own HUD views), the street, distance and bar, the lane row | Navigation > "6WB: navigation in the HUD" (`hud.on`), details in the table below | F10, F11, F06, F16 |
 
 The arrows were redrawn in 2026.12.13.43 and the distance bar changed in 2026.12.14.44. Both were checked on a PC
 against every maneuver type and roundabout angle, and have not been driven yet: if an arrow looks wrong in your car, a
@@ -32,7 +32,7 @@ photo and what the phone showed is all we need.
 | iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
 | Android (Android Auto) | Google Maps | |
 
-Waze on the iPhone: Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental). With it
+Waze on the iPhone: Navigation > "Waze arrows from the CarPlay picture" (off by default, experimental). With it
 on, nbt_carplay gives the iPhone a second screen, CarPlay's instrument-cluster screen (the "AltScreen", 1280 x 200), and
 asks for the turn card alone there (`src/carplay/cp_alt.c`). The navigation app draws on it the same card at every
 turn, whatever the main screen shows (another app, the CarPlay home, iDrive's own pages): the arrow, or the
@@ -113,7 +113,7 @@ remove it with `rm`, then restart the head unit.
 | `hud-6wa` | 6WA with a head-up display: the arrow, distance, unit and street also go into the HUD, again every 5 s (after a Check Control the HUD showed "0" until the next turn). One line `0.63,60,51` in the file (scale, centre x, centre y) sizes and moves it; empty means those values |
 | `hud-6wa-05` | A 6WA whose HUD shows the cluster's own arrow (an F34 and an F25 X3, discussions [67](https://github.com/valinet/nbt-aacp/discussions/67) / [69](https://github.com/valinet/nbt-aacp/discussions/69)), for iDrive's HUD navigation kept on: the arrow is drawn at the HUD's size, as BMW does there with HUD navigation on (the F34's trace: BMW's straight arrow x 43..75, y 23..68 there). A line `S,CX,CY` in the file places it as in `hud-6wa`; `0.66,58,45` puts our straight arrow (x 68..104, y 39..107 in the cluster) at x 46..70, y 23..68. With HUD navigation off the cluster then shows the small arrow |
 | `guidance-active` | A 6WA (with or without a HUD) that shows nothing of ours while BMW's navigation is off: at each show the plug-in sends the cluster BMW's "route guidance active" (NavStd 52/00 fkt 276, Status 01), at each hide 00, as BMW's navigation does at a route's start and end. BainHAMMER's F34 6WA + HUD (discussion [69](https://github.com/valinet/nbt-aacp/discussions/69)): 01 opened the HUD's guidance (iDrive's HUD navigation on) or the cluster's (off), parked; not driven yet. Read at each show, empty file |
-| `hud.on` | 6WB with a head-up display (Advanced "Show navigation in the 6WB Head-Up Display"): the guidance also goes to the HUD. One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
+| `hud.on` | 6WB with a head-up display (Navigation > "6WB: navigation in the HUD"): the guidance also goes to the HUD. One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
 
 ## Reporting a problem
 

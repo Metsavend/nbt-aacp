@@ -1,6 +1,5 @@
 {
-	"Route Simulation": "Marsruudi simulatsioon",
-	"Tick Settings > Features > \"Use the car's GPS in CarPlay / Android Auto\" first: without it the iPhone gets no position from the car.": "Märgi esmalt Settings > Features > \"Use the car's GPS in CarPlay / Android Auto\": ilma selleta ei saa iPhone autost asukohta.",
+	"Tick Settings > Navigation > \"Car's GPS for the phone's maps\" first: without it the iPhone gets no position from the car.": "Märgi esmalt Settings > Navigation > \"Car's GPS for the phone's maps\": ilma selleta ei saa iPhone autost asukohta.",
 	"Click the map where the drive should go.": "Kliki kaardil, kuhu sõit peaks minema.",
 	"Speed": "Kiirus",
 	"Start": "Käivita",
@@ -14,7 +13,6 @@
 	"s: is CarPlay connected?": "s: kas CarPlay on ühendatud?",
 	"From the simulated position": "Simuleeritud asukohast",
 	"From the car's position": "Auto asukohast",
-	"No position from the car yet.": "Autost pole veel asukohta saadud.",
 	"Asking OSRM for the route...": "Küsin OSRM-ilt marsruuti...",
 	"No route:": "Marsruuti ei leitud:",
 	"Sending the drive to the car...": "Saadan sõidu autosse...",

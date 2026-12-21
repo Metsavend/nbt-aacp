@@ -60,6 +60,7 @@ struct Stream {
     bool havePrev;
     struct hqrs hq;                // another rate than 48 kHz: the polyphase converter (hq_resample.h)
     unsigned long long in, out, dry, cut;   // counters (frames)
+    unsigned long long latencyCuts; // how many times push() cut the queue back (part of cut; the rest: overflow, flush)
     uint8_t channel;                // AA channel
     unsigned long long reported;   // frames (out + cut) already reported as consumed
     double carry;                  // fraction of a phone byte not reported yet
@@ -70,7 +71,7 @@ struct Stream {
         buf = (int16_t*)calloc(cap, 4);
         rd = count = 0; waiting = true; active = false; pos = 0; havePrev = false; prevL = prevR = 0;
         memset(&hq, 0, sizeof(hq));
-        in = out = dry = cut = 0;
+        in = out = dry = cut = latencyCuts = 0;
         reported = 0; carry = 0; cutFlag = false;
     }
     void put(int16_t l, int16_t r) {
@@ -108,7 +109,7 @@ struct Stream {
         }
         if (count > maxQueue) {     // the phone ran ahead: keep the delay short
             const unsigned drop = count - cutTo;
-            rd = (rd + drop) % cap; count -= drop; cut += drop;
+            rd = (rd + drop) % cap; count -= drop; cut += drop; ++latencyCuts;
             cutFlag = true;
         }
     }
@@ -555,8 +556,8 @@ void logStats() {
     for (int i = 0; i < S_N; ++i) {
         const Stream& t = g_s[i];
         if (t.in || t.out)
-            printf("AA_MEDIA_OUT %s: in=%llu out=%llu queued=%u dry=%llu cut=%llu frames (%u Hz %u ch)\n", t.name,
-                   t.in, t.out, t.count, t.dry, t.cut, t.rate, t.channels);
+            printf("AA_MEDIA_OUT %s: in=%llu out=%llu queued=%u dry=%llu cut=%llu frames (%u Hz %u ch) latency_cuts=%llu\n",
+                   t.name, t.in, t.out, t.count, t.dry, t.cut, t.rate, t.channels, t.latencyCuts);
     }
     pthread_mutex_unlock(&g_mx);
 }
@@ -742,6 +743,19 @@ void* promptWriter(void*) {
     return 0;
 }
 
+// reserve before playing / queue limit / level after a cut (frames at 48 kHz). Prompts may wait up to ~2 s for b8.
+// Music: the phone is paced by the deferred acks, 10 frames of 2048 (20480) stay queued in normal play, and after a
+// pause or a short stall it may send a few past its window. A limit of 24000 cut such a burst to 9600: music thrown
+// away, acked as played and sent again at once, heard as a jump for nothing. Now a burst the acks will absorb drains
+// by itself; only a real runaway (more than 1.25 s) is cut, to 1 s, above the acked fill, so at most 0.3 s goes and
+// the phone does not refill it at once.
+void initStreams() {
+    g_s[S_MEDIA].init("media", 48000, 2, 4800, 60000, 48000);   // 100 ms / 1.25 s / 1 s
+    g_s[S_GUIDE].init("guidance", 48000, 1, 2400, 92000, 48000); // 50 ms / ~1.9 s
+    g_s[S_SYSTEM].init("system", 16000, 1, 2400, 92000, 48000);
+    g_s[S_MEDIA].channel = 9; g_s[S_GUIDE].channel = 8; g_s[S_SYSTEM].channel = 16;
+}
+
 } // namespace
 
 void setConsumedCallback(ConsumedFn fn, void* user) { g_consumed = fn; g_consumedUser = user; }
@@ -775,11 +789,7 @@ bool start(const char* endpoint) {
         if (!openOut(g_main)) return false;
         if (FILE* f = fopen(kOutOpen, "w")) { fprintf(f, "%s\n", g_main.endpoint); fclose(f); }
     }
-    // reserve before playing / queue limit / level after a cut (frames at 48 kHz). Prompts may wait up to ~2 s for b8.
-    g_s[S_MEDIA].init("media", 48000, 2, 4800, 24000, 9600);     // 100 ms / 500 ms / 200 ms
-    g_s[S_GUIDE].init("guidance", 48000, 1, 2400, 92000, 48000); // 50 ms / ~1.9 s
-    g_s[S_SYSTEM].init("system", 16000, 1, 2400, 92000, 48000);
-    g_s[S_MEDIA].channel = 9; g_s[S_GUIDE].channel = 8; g_s[S_SYSTEM].channel = 16;
+    initStreams();
     // the filter tables, made now rather than in the first buffer (a few ms each); kept for the life of the program
     g_hqrs_off = access(HQRS_OFF_FILE, F_OK) == 0;
     if (g_main.multich && !hqrs_table(kRate, kMultiRate))

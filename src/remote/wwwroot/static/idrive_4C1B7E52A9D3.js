@@ -216,7 +216,7 @@ function Sound_Show() {
         Date.now() - sound_last < 1500 ? "" : "[[No CarPlay / Android Auto sound at the moment. Other sources and calls are not sent.]]";
 }
 function Sound_Connect() {
-    const ws = sound_socket = new WebSocket(addr + "/sound");
+    const ws = sound_socket = new WebSocket(addr + "/sound?tok=" + wsTok);
     ws.binaryType = "arraybuffer";
     ws.onmessage = (event) => { if (ws === sound_socket && typeof event.data != "string") Sound_Piece(event.data); };
     ws.onclose = () => { if (ws === sound_socket) setTimeout(() => { if (ws === sound_socket) Sound_Connect(); }, 2000); };
@@ -302,7 +302,7 @@ async function Mic_Start() {
     };
     source.connect(node);
     node.connect(mic_context.destination);                 // silent: only so that it runs
-    const ws = mic_socket = new WebSocket(addr + "/mic");
+    const ws = mic_socket = new WebSocket(addr + "/mic?tok=" + wsTok);
     ws.onclose = () => { if (ws === mic_socket) { mic_socket = undefined; Mic_Stop(); Mic_Show("[[No connection to the car.]]"); } };
     Mic_Show();
 }

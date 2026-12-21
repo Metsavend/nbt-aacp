@@ -1408,7 +1408,9 @@ bool hasSessionCookie(const Str& cookie) {
 bool allowed(const Conn* c, const web::Request& r) {
     (void)c;
     if (web::authorized(r.header("authorization"), g_conf.user + ":" + g_conf.password)) return true;
-    return hasSessionCookie(r.header("cookie"));
+    if (hasSessionCookie(r.header("cookie"))) return true;
+    if (!r.query.empty() && web::fields(r.query)["tok"] == sessionToken()) return true;
+    return false;
 }
 void refuse(Conn* c) { respond(c, 401, "Unauthorized", "text/plain", "Unauthorized\n", "WWW-Authenticate: Basic realm=\"" APP_NAME "\"\r\n"); }
 void uploadEnd(Conn* c) {
@@ -1553,6 +1555,7 @@ Str pageScript() {
     char f[32];
     snprintf(f, sizeof(f), "%g", g_conf.fps);
     t["_fps"] = f;
+    t["_wsTok"] = sessionToken();
     snprintf(f, sizeof(f), "%g", g_conf.maxFps);
     t["_maxFps"] = f;
     t["_statsMs"] = num((long long)g_conf.statsMs);
@@ -1630,7 +1633,11 @@ void post(Conn* c, const web::Request& r) {
 
 void request(Conn* c, const web::Request& r) {
     c->keep = web::lower(r.header("connection")).find("close") == Str::npos;
-    if (!allowed(c, r)) { refuse(c); return; }
+    if (!allowed(c, r)) {
+        if (web::lower(r.header("upgrade")) == "websocket") respondError(c, 403, "Forbidden");
+        else refuse(c);
+        return;
+    }
     if (r.method == "POST") {
         if (web::sameOrigin(r)) post(c, r);
         else respondError(c, 403, "Forbidden");

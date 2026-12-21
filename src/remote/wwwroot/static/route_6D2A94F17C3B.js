@@ -25,7 +25,7 @@ function Route_Display(e) {
 }
 function Route_Map() {
     if (typeof L === "undefined") {
-        document.getElementById("routePlan").textContent = "Leaflet is missing (/static/leaflet/leaflet.js).";
+        document.getElementById("routePlan").textContent = "[[Leaflet is missing (/static/leaflet/leaflet.js).]]";
         return;
     }
     if (!route_map) {
@@ -173,7 +173,7 @@ async function Route_Plan(lat, lon) {
             for (let k = 0; k < a.distance.length; ++k)
                 seg.push({ d: a.distance[k], s: a.speed[k] > 0 ? a.speed[k] : (a.duration[k] > 0 ? a.distance[k] / a.duration[k] : 8) });
         }
-        if (!seg.length) throw new Error("no road between the two points");
+        if (!seg.length) throw new Error("[[No road between the two points.]]");
         const drive = Route_Points(pts, seg);
         route_plan = drive;
         if (route_layers.line) route_map.removeLayer(route_layers.line);

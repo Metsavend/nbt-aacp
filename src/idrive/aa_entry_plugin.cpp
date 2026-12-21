@@ -27,6 +27,7 @@
 #include "nbt_image_abi.hpp"
 #include "pdc_state.hpp"
 #include "vehicle_feed.hpp"
+#include "night_lights.hpp"
 #include "dr_page.hpp"
 #include "oe_probe.hpp"
 #include "oe_audio_probe.hpp"
@@ -166,30 +167,36 @@ unsigned holdText(unsigned text) {
 //       playback when returning to CarPlay / Android Auto if it was playing when we left it),
 //     [x] Hold BACK button to open CarPlay / Android Auto (no hold-back-off; also without a session since 2026-12-06),
 //     [ ] Display Trip / Vehicle overlay (panel-at-start; also on / off at once, user 2026-11-28),
-//     Settings also opens Features (page 58) and Compatibility (page 59) (owner 2026-12-14: features, compatibility
-//     fixes and advanced options each in one place); the rows below are split over 58, 59 and 42 as
-//     NbtAndroidAuto.xml lists them, and the selection pages go back to the page that opened them.
+//     Settings also opens Navigation (page 58), Wireless (65), Sound (66), Display (67), Buttons (68) and
+//     Compatibility (59) (owner 2026-12-14: features, compatibility fixes and advanced options each in one place;
+//     2026-12-21: one page per topic, rows of at most 45 characters); the rows below are split over these pages and 42
+//     as NbtAndroidAuto.xml lists them, and the selection pages go back to the page that opened them. The rows of the
+//     other cluster are hidden once nbt_cluster has written which one the car has (settings.hpp kOneCluster).
 //     Advanced -> page 42 (user 2026-12-06: the rows that open a page first, then the checkboxes, Android Auto DPI and
 //       Reboot last (user 2026-12-08); the
 //       pages they open repeat the row's question in grey): a grey note (* = after a reboot, the last entry), then
 //       Open when connected: Never / At startup / Always (selection page 46, open-on-connect "never" / "always"; at
 //       startup = no file, nbt_knob), [x] Resume playback when connected (no resume-off, nbt_knob: our source and play at
 //       each session start), [x] Hold voice button
-//       for Siri / Android assistant (no voice-off, nbt_knob), Audio gain: -24 .. +24 dB (a gauge since 2026-12-08,
+//       for Siri / Assistant (no voice-off, nbt_knob), Audio gain: -24 .. +24 dB (a gauge since 2026-12-08,
 //       see kGain; audio-gain in dB; 0 = no file; live preview on scroll via changeAction 1111), Volume display: BMW / Compact / Off (page 64, 2026-12-19; a checkbox until then: decoder.volpill, PR 148's top pill, or decoder.novolume),
 //       Driver side: Automatic / Left / Right (page 48, drive-side "left" / "right", native_service), Color scheme:
-//       Automatic / Day / Night (page 49, color-scheme "day" / "night"), Trip / Vehicle overlay position: Right / Left (page 51,
+//       Automatic (Low Beam) / Automatic (Parking Light) * / Day / Night (page 49, color-scheme "auto-parking" / "day" /
+//       "night"; Automatic (Parking Light): also night with the parking lights, CDS controls.lights' "parking" folded
+//       into the headlights' file, see onHeadlights; controls.lights is subscribed only with it chosen at the start,
+//       a change away from it and back then applies at once),
+//       Trip / Vehicle overlay position: Right / Left (page 51,
 //       decoder.altoverlay "left": nbt_decoder's trip box on that side, clear of the phone's navigation bar; a checkbox
 //       until 2026-12-06), Audio source *: F3 (Online Entertainment) / F6 (page 57, audio-source "f6", native_service;
-//       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
-//       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Show navigation arrows in cluster / Head-Up Display
+//       2026-12-13, see kAudioSourceChoice), [ ] Mute music during navigation prompts (prompts-mute: prompts always go over b8,
+//       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Navigation arrows in cluster / HUD
 //       (no cluster-nav-off: nbt_cluster draws nothing while it is there, and the Waze reader stops; user 2026-12-14),
-//       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_carplay reads Waze's turn card off the
+//       [ ] Waze arrows from the CarPlay picture (decoder.screennav: nbt_carplay reads Waze's turn card off the
 //       iPhone's second screen for the cluster, from the next connection, cp_alt.c; greyed out while the arrows are
-//       off; user 2026-12-14), [ ] 6WA: layout with distance
-//       and street * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws where BMW's own
+//       off; user 2026-12-14), [ ] 6WA: alternative layout
+//       (some F10/F11/F15) * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws where BMW's own
 //       navigation does on some F10 / F11 / F15 6WAs, PR 10, discussions 40 / 56; greyed out while the arrows are off;
-//       2026-12-14), [ ] Show lane arrows in 6WA cluster / Head-Up Display (hud-lanes: nbt_cluster, live, draws the
+//       2026-12-14), [ ] 6WA: show lane arrows (hud-lanes: nbt_cluster, live, draws the
 //       lane row under a 6WA's arrow, Rainer Tok's; greyed out while the arrows are off; 2026-12-14), [ ] Prefer street
 //       names to road numbers (nav-street-name: the Android Auto session appends a step's cue to its road and
 //       nbt_cluster shows its street name over a road number, live, Rainer Tok's; greyed out while the arrows are
@@ -199,38 +206,38 @@ unsigned holdText(unsigned text) {
 //       with the Waze arrows (Waze's only: none for Apple Maps or Google Maps, owner 2026-12-15) while the file is
 //       there, and nbt_cluster shows them where its word says while Waze is guided, live, Rainer Tok's; greyed out while
 //       the arrows or the Waze arrows are off; 2026-12-14),
-//       [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
+//       [ ] 6WB: navigation in the HUD * (hud.on:
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
-//       [ ] Own navigation arrows instead of BMW's * (nav-own-arrows: nbt_cluster leaves BMW's shapes unread and draws
+//       [ ] Own arrows instead of BMW's * (nav-own-arrows: nbt_cluster leaves BMW's shapes unread and draws
 //       its own, as without them; greyed out while the arrows are off; owner 2026-12-21),
-//       [ ] Use the car's GPS in CarPlay / Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
+//       [ ] Car's GPS for the phone's maps * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
 //       Rainer Tok's; 2026-12-14), [x] Wireless CarPlay / Android Auto (no wifi.off, native_service, live: nbt_wifi, the
-//       USB Wi-Fi stick's or the head unit's own module's access point; owner 2026-12-17), [ ] Wireless: use the head
+//       USB Wi-Fi stick's or the head unit's own module's access point; owner 2026-12-17), [ ] Use the head
 //       unit's own Wi-Fi (wifi-onboard.on, native_service, live; it needs the car's Wi-Fi antenna, so off by default,
-//       owner 2026-12-17), [ ] Wireless: Android Auto instead of CarPlay
+//       owner 2026-12-17), [ ] Android Auto instead of CarPlay
 //       (wifi-aa, native_service: the next local wireless session; these two greyed out while wireless is off); the
 //       first two switched off also remove wifi.ap, nbt_wifi's network that a wired CarPlay session still offers the
 //       iPhone (nbt_carplay's wired_offer; nbt_wifi writes it again with its next access point),
-//       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
-//       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
+//       [ ] Large Trip / Vehicle overlay (decoder.panelsize "full"),
+//       [x] Use the entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
 //       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
-//       boot.sh drops split800), [ ] Decode picture from device in software * (decoder.sw),
+//       boot.sh drops split800), [ ] Decode picture in software * (decoder.sw),
 //       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
-//       (decoder.showfps), [ ] Prefer rounded corners in CarPlay / Android Auto (carplay.rounded, from the next
-//       connection; it only changes CarPlay), [ ] Charge iPhone with 500 mA (if CarPlay keeps reconnecting)
+//       (decoder.showfps), [ ] Rounded corners in CarPlay (carplay.rounded, from the next
+//       connection; it only changes CarPlay), [ ] 500 mA for iPhones that keep reconnecting
 //       (carplay.500ma: the iPhone is offered 500 mA instead of 1000 from the next connection, cp_iap2.c; for cars where
-//       it leaves USB right after the offer; user 2026-12-14), [ ] Always keep telephone connected via Bluetooth * (maintain-bt-on; unticked by default since
-//       2026-12-03, user: the CarPlay-only call mode and no natp shim, from the next boot; boot.sh), Forward to
-//       CarPlay / Android Auto: MEDIA, TEL (its text by the ticks; page 50, 2026-12-06 / 2026-12-08: [ ] MEDIA opens
+//       it leaves USB right after the offer; user 2026-12-14), [ ] Keep phone connected via Bluetooth * (maintain-bt-on; unticked by default since
+//       2026-12-03, user: the CarPlay-only call mode and no natp shim, from the next boot; boot.sh), Forward buttons:
+//       None / MEDIA, TEL ... (its text by the ticks; page 50, 2026-12-06 / 2026-12-08: [ ] MEDIA opens
 //       current music app (media-to-phone), [ ] TEL opens Phone app when no telephone in iDrive (tel-to-carplay),
 //       [ ] NAV opens current navigation app (nav-to-phone): the key opens the phone's own app, nbt_knob; see redirectJump),
 //       Dead reckoning (page 61, user 2026-12-15: see kDrState; greyed out while the car's GPS is off), Logging (page 56, user 2026-12-07: see "Logging" below; the last row before the checkboxes, user 2026-12-07),
-//       [ ] Steering wheel button shows Favourites first (favourites-first:
+//       [ ] Phone key shows Favourites first (favourites-first:
 //       in the CarPlay-only call mode the PHONE key shows the iPhone's favourites first in the cluster; greyed out while
-//       Bluetooth is kept, user 2026-12-06), [ ] BMW app in ... opens button 8 (bmw-to-fav8: the car's
+//       Bluetooth is kept, user 2026-12-06), [ ] BMW app icon opens favourite 8 (bmw-to-fav8: the car's
 //       icon in CarPlay / Android Auto presses favourite 8 instead of MENU), [x] Restore audio source when disconnected
-//       (no restore-source-off), [ ] Hide CarPlay / Android Auto picture (debug) (decoder.debuginteraction:
+//       (no restore-source-off), [ ] Hide the phone's picture (debug) (decoder.debuginteraction:
 //       nbt_decoder keeps the picture hidden, so iDrive's behaviour on our pages can be watched; 2026-11-28),
 //       Android Auto DPI: 100 .. 200 (a gauge, see kDpi; interface-dpi; boot.sh's DPI = no file; a change reconnects a
 //       running Android Auto session), Reset -> page 44: Yes / No (removes every flag and selection file, then both go
@@ -270,7 +277,8 @@ void slotFind() {
     else snprintf(g_slotDir,sizeof(g_slotDir),"%s",kPkgDir);
 }
 void slotPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s",g_slotDir,name); }
-const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44, kFeaturesState=58, kCompatState=59;
+const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44, kFeaturesState=58, kCompatState=59, kWirelessState=65,
+               kSoundState=66, kDisplayState=67, kButtonsState=68;   // 58: Navigation (Features until 2026-12-21)
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -299,7 +307,7 @@ const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097};
 // request waits for the next session, where it changes nothing more). "Reset values" leaves it alone: it is measured, not
 // a setting.
 const unsigned kDrState=61, kDrLine=3110, kDrModel=3120, kDrButton=3130, kDrYes=3136, kDrNo=3138;
-const unsigned kUsbState=69, kUsbModel1=3720, kUsbModel2=3721, kUsbButton=3730, kUsbYes=3736, kUsbNo=3738;
+const unsigned kUsbState=69, kUsbModel1=3920, kUsbModel2=3921, kUsbButton=3930, kUsbYes=3936, kUsbNo=3938;
 const char* const kDrRam="/fs/ram3/nbt-aa-dr";
 const char* const kDrReset="/fs/ram3/nbt-aa-dr-reset";
 const char* const kDrKept="carplay/wheel-scale";           // in the package
@@ -604,7 +612,75 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
     if(ok&&rename(VIN7_FILE ".tmp",VIN7_FILE)==0){strcpy(last,vin7);plog("vehicle.VIN: its last 7 characters given to nbt_wifi",0);}
     return true;
 }
-bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
+// Color scheme "Automatic (Parking Light) *" (Display, color-scheme "auto-parking", kSchemeChoice; not the default): only
+// with it chosen at the subscription (CdsSubscribe, g_parkLightsOn), CDS controls.lights is followed too and its "parking"
+// value counts as the headlights in the same file (night_lights.hpp): the readers take the word as Automatic, and a forced
+// Day / Night stays as it is. With any other choice controls.lights is not subscribed and onHeadlights writes the file
+// as before, so a change to it applies from the next start (the *). Chosen at the start, a change away from it and back
+// applies at once: the menu's pick (choiceAction, Reset values) writes the file again from the last values, and both
+// handlers read the choice again with every value (the web menu, another process). The rule car-tested on one F10
+// (2026-12-19, as a checkbox). The handlers and the menu share g_lights and the file under g_lightsMu: which thread
+// delivers the CDS values, and whether it is the menu's, is not known here, so they are held either way.
+bool g_parkLightsOn=false;   // controls.lights subscribed at this start (unsubscribe() follows it)
+nightlights::Lights g_lights;
+pthread_mutex_t g_lightsMu=PTHREAD_MUTEX_INITIALIZER;
+void lightsFile(){
+    char b[200];const size_t n=nightlights::text(g_lights,b,sizeof(b));
+    if(!n)return;
+    const int fd=open("/fs/ram3/nbt-aa-headlights",O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd>=0){write(fd,b,n);close(fd);}
+}
+// with g_lightsMu held: the Color scheme now; true when the rule was switched (logged once)
+bool lightsRule(){
+    const bool on=choiceGet(kChoices[kSchemeChoice])==kSchemeParking;
+    if(!nightlights::rule(g_lights,g_parkLightsOn,on))return false;
+    plog(on?"color-scheme auto-parking again: the parking lights count from now on"
+           :"color-scheme no longer auto-parking: the parking lights no longer count, the headlights only",0);
+    return true;
+}
+// the menu changed the Color scheme (choiceAction, Reset values): with the rule at this start, the file at once
+void lightsScheme(){
+    if(!g_parkLightsOn)return;
+    pthread_mutex_lock(&g_lightsMu);
+    if(lightsRule()&&nightlights::written(g_lights))lightsFile();
+    pthread_mutex_unlock(&g_lightsMu);
+}
+bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){
+    if(!g_parkLightsOn){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
+    char text[160];cdsText(v,text,sizeof(text));
+    char line[200];snprintf(line,sizeof(line),"CDS %s = '%s'","controls.headlights",text);
+    pthread_mutex_lock(&g_lightsMu);
+    plog(line,0);
+    lightsRule();
+    nightlights::headlights(g_lights,text);
+    lightsFile();   // one write: the readers never see the headlights' 0 while the parking lights say night
+    pthread_mutex_unlock(&g_lightsMu);
+    return true;
+}
+// controls.lights also changes with the high beam and the fog lights: logged and written only when "parking" changes
+// (written also with the rule switched since, as the menu does; with the rule off the value is kept for its return)
+bool onLights(void*,const bmw::BasicString<unsigned short>& v){
+    static bool unreadable=false;
+    char text[160];cdsText(v,text,sizeof(text));
+    pthread_mutex_lock(&g_lightsMu);
+    const bool switched=lightsRule()&&nightlights::written(g_lights);
+    if(nightlights::field(text,"parking")<0){
+        if(!unreadable){unreadable=true;char line[220];snprintf(line,sizeof(line),"CDS controls.lights = '%s': no parking value in it, night by the headlights only",text);plog(line,0);}
+        if(switched)lightsFile();
+        pthread_mutex_unlock(&g_lightsMu);
+        return true;
+    }
+    if(!nightlights::parking(g_lights,text)){
+        if(switched)lightsFile();
+        pthread_mutex_unlock(&g_lightsMu);
+        return true;
+    }
+    char line[200];snprintf(line,sizeof(line),"CDS %s = '%s'","controls.lights",text);
+    plog(line,0);
+    if(switched||g_lights.on)lightsFile();
+    pthread_mutex_unlock(&g_lightsMu);
+    return true;
+}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
 bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
@@ -834,7 +910,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
     &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
-// The car's GPS (Features "Use the car's GPS in CarPlay / Android Auto *", car-gps-on; Rainer Tok's, discussion
+// The car's GPS (Navigation "Car's GPS for the phone's maps *", car-gps-on; Rainer Tok's, discussion
 // 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
 // boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,
 // become one line in /fs/ram3/nbt-aa-gps at each change (gpsLine), which the Android Auto session gives the phone as the
@@ -896,6 +972,8 @@ public:
         bmw::BasicString<char> dm("driving.mode");
         bmw::CdsDelegate ddm={app,&onDriveMode};
         g_gpsOn=flagSet(kFlagCarGps);   // before the handlers: the first values may come at once
+        g_parkLightsOn=choiceGet(kChoices[kSchemeChoice])==kSchemeParking;   // once: unsubscribe() follows it
+        nightlights::clear(g_lights);
         app->cdsAddPropertyChangedEventHandler(g,0,dg);
         app->cdsAddPropertyChangedEventHandler(p,0,dp);
         app->cdsAddPropertyChangedEventHandler(d,0,dd);
@@ -914,10 +992,16 @@ public:
             bmw::CdsDelegate dt={app,kGpsFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
+        if(g_parkLightsOn){
+            bmw::BasicString<char> t("controls.lights");
+            bmw::CdsDelegate dt={app,&onLights};
+            app->cdsAddPropertyChangedEventHandler(t,0,dt);
+        }
         registered=true;
         if(g_gpsOn)app->post(&g_gpsReport,30000);
         plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display, vehicle.VIN and the trip computer registered",0);
         if(g_gpsOn)plog("CDS handlers for the car's GPS registered (car-gps-on)",0);
+        if(g_parkLightsOn)plog("CDS handler for controls.lights registered (color-scheme auto-parking)",0);
     }
     void unsubscribe() {
         if(!app||!registered)return;
@@ -936,6 +1020,7 @@ public:
             app->cdsRemovePropertyChangedEventHandler(t);
         }
         for(int i=0;g_gpsOn&&i<2;++i){bmw::BasicString<char> t(kGpsNames[i]);app->cdsRemovePropertyChangedEventHandler(t);}
+        if(g_parkLightsOn){bmw::BasicString<char> t("controls.lights");app->cdsRemovePropertyChangedEventHandler(t);}
     }
 };
 CdsSubscribe g_cds;
@@ -956,11 +1041,12 @@ public:
     int shownChoice[kChoiceCount];
     int shownGain;   // the Audio gain gauge's step as last set (-1: not yet)
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
-    unsigned shownRedirectText; int shownGreyed[kGreyedCount];
+    unsigned shownRedirectText; int shownGreyed[kGreyedCount], shownOneCluster[kOneClusterCount];
     bmw::PluginApp* app;
     bool stopping, polling, running, linesOff;   // linesOff: holdLines
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging,
-                                                 // 128 features, 256 compatibility, 512 dead reckoning)
+                                                 // 128 navigation, 256 compatibility, 512 dead reckoning, 1024 wireless,
+                                                 // 2048 sound, 4096 display, 8192 buttons)
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
     char shownDr[drpage::kLines][drpage::kWidth]; int shownDrReset;   // page 61's lines as last set (-1: not yet)
     char shownStep[160]; int shownStepping;   // page 13's session stage (showStep): -1 not shown yet
@@ -974,7 +1060,7 @@ public:
     HoldSlot slots[kHoldCount];
     Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
-            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),backUsb(1024,"back to the usb update page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
+            backAdvanced(2|4|128|256|1024|2048|4096|8192,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),backUsb(16384,"back to the usb update page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; backUsb.e=this; shownDrReset=-1;
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
@@ -983,6 +1069,7 @@ public:
         for(int c=0;c<kChoiceCount;++c){shownChoice[c]=-1;for(int i=0;i<kChoices[c].n;++i,++k){choiceSlots[k].e=this;choiceSlots[k].c=c;choiceSlots[k].i=i;}}
         shownRedirectText=0;shownGain=-1;shownDpi=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
+        for(int i=0;i<kOneClusterCount;++i)shownOneCluster[i]=-1;
     }
     bool holdFocused() const { return focusMask!=0; }
     bool holdVisible() const { return visibleMask!=0; }
@@ -1024,6 +1111,7 @@ public:
             shownListenText=shownRedirectText=0;shownListen=shownListenEnabled=-1;
             for(int i=0;i<kBoxCount;++i)shownBox[i]=-1;
             for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
+            for(int i=0;i<kOneClusterCount;++i)shownOneCluster[i]=-1;
             for(int c=0;c<kChoiceCount;++c)shownChoice[c]=-1;
             shownGain=shownDpi=-1;
         }
@@ -1065,6 +1153,15 @@ public:
                 static bmw::Parcel* no=new bmw::Parcel(false);
                 app->setProperty(kGreyed[i].checkbox,kPropEnabled,en?*yes:*no);
                 shownGreyed[i]=en;
+            }
+        }
+        for(int i=0;i<kOneClusterCount;++i){   // the rows of the other cluster hidden
+            const int v=hidden(kOneCluster[i].row)?0:1;
+            if(v!=shownOneCluster[i]){
+                static bmw::Parcel* yes=new bmw::Parcel(true);
+                static bmw::Parcel* no=new bmw::Parcel(false);
+                app->setProperty(kOneCluster[i].row,kPropVisible,v?*yes:*no);
+                shownOneCluster[i]=v;
             }
         }
         for(int i=0;i<kBoxCount;++i){
@@ -1213,33 +1310,12 @@ public:
     static bool settingsFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,2,"settings focus"); }
     static bool advancedFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4,"advanced focus"); }
     static bool resetFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,8,"reset page focus"); }
-    void wifiInfoModels() {
-        char vin[16], psk[64], line[112];
-        vin[0]=0; psk[0]=0;
-        {
-            FILE* f=std::fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.vin7","r");
-            if(f){ if(std::fgets(vin,sizeof(vin),f)){ size_t n=std::strlen(vin); while(n&&(vin[n-1]=='\n'||vin[n-1]=='\r'||vin[n-1]==' '))vin[--n]=0; } std::fclose(f); }
-        }
-        {
-            FILE* f=std::fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.psk","r");
-            if(f){ if(std::fgets(psk,sizeof(psk),f)){ size_t n=std::strlen(psk); while(n&&(psk[n-1]=='\n'||psk[n-1]=='\r'||psk[n-1]==' '))psk[--n]=0; } std::fclose(f); }
-        }
-        if(psk[0]){
-            const char* tail=(std::strlen(vin)>=5)?(vin+std::strlen(vin)-5):vin;
-            if(tail[0]) snprintf(line,sizeof(line),"Wi-Fi: BMW %s / %s",tail,psk);
-            else        snprintf(line,sizeof(line),"Wi-Fi password: %s",psk);
-        } else {
-            snprintf(line,sizeof(line),"Wi-Fi password: (starts with Wi-Fi)");
-        }
-        app->updateModel(3150,line);
-    }
-    static bool featuresFocus(void* self,const bmw::Parcel& p) {
-        Entry* e=static_cast<Entry*>(self);
-        menuFocusBit(e,p,128,"features focus");
-        if((e->menuMask&128)&&!e->stopping&&e->app)e->wifiInfoModels();
-        return true;
-    }
+    static bool featuresFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,128,"features focus"); }
     static bool compatFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,256,"compatibility focus"); }
+    static bool wirelessFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,1024,"wireless focus"); }
+    static bool soundFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,2048,"sound focus"); }
+    static bool displayFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4096,"display focus"); }
+    static bool buttonsFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,8192,"buttons focus"); }
     // About: its texts at each focus (the slots only change with an install or a reboot)
     static bool aboutFocus(void* self,const bmw::Parcel& p) {
         Entry* e=static_cast<Entry*>(self);
@@ -1330,6 +1406,7 @@ public:
         e->lastBoxMs=tm;
         choiceSet(ch,slot->i);
         plog(ch.name,slot->i);
+        if(slot->c==kSchemeChoice)lightsScheme();   // away from Automatic (Parking Light) or back: at once
         e->shownChoice[slot->c]=-1;   // every option's model again: a click on the ticked one may have unticked it
         e->showModels(false);
         e->backAdvanced.go(300);
@@ -1421,6 +1498,7 @@ public:
         const bool web=flagSet(kFlagWebServer), dpi=resetAll();
         if(web)webServerSync();
         plog("settings reset to their defaults",0);
+        lightsScheme();   // Color scheme: Automatic (Low Beam) again
         if(dpi)e->reconnectForDpi(kDpiMin+dpiChoice().def*kDpiStep);
         e->showModels(true);
         e->backAdvanced.go(300);
@@ -1997,7 +2075,7 @@ public:
 };
 SysPoll g_sysPoll;
 
-// Update from USB (pages 63, 64): runs nbt_usb_update --check on focus and --install on Yes, polling
+// Update from USB (pages 69, 70): runs nbt_usb_update --check on focus and --install on Yes, polling
 // /fs/ram3/nbt-usb-update.status every 500 ms for live progress and calling nbt_reset when install succeeds.
 const char* const kUsbStatus="/fs/ram3/nbt-usb-update.status";
 const char* const kUsbRc="/fs/ram3/nbt-usb-update.rc";
@@ -2074,10 +2152,10 @@ bool usbFocus(void* self,const bmw::Parcel& p) {
     bool focused=false; p.readBool(focused);
     Entry* e=static_cast<Entry*>(self);
     if(focused){
-        e->menuMask|=1024;
+        e->menuMask|=16384;
         if(!g_usbPoll.installing)g_usbPoll.start(false);
     }else{
-        e->menuMask&=~1024u;
+        e->menuMask&=~16384;
     }
     return true;
 }
@@ -2945,7 +3023,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         }
     }
     if(open){
-        if(!inMacro){
+        if(parkOpenCounts(inMacro,entry.holdFocused())){
             if(preserveParkReturn(macroApp,g_oeMacroApps[0],g_pdcActive,g_oeMacroSavedHold!=0))
                 plog("oe hook: repeated PDC open, preserving original hold",macroApp);
             else
@@ -3771,11 +3849,13 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     bmw::ActionDelegate onFeatures={&entry,&Entry::featuresFocus};
     bmw::ActionDelegate onCompat={&entry,&Entry::compatFocus};
     app->addHandler(kFeaturesState,kFocus,onFeatures);
-    app->addHandler(65,kFocus,onFeatures);
-    app->addHandler(66,kFocus,onFeatures);
-    app->addHandler(67,kFocus,onFeatures);
-    app->addHandler(68,kFocus,onFeatures);
     app->addHandler(kCompatState,kFocus,onCompat);
+    bmw::ActionDelegate onWireless={&entry,&Entry::wirelessFocus}, onSound={&entry,&Entry::soundFocus},
+                        onDisplay={&entry,&Entry::displayFocus}, onButtons={&entry,&Entry::buttonsFocus};
+    app->addHandler(kWirelessState,kFocus,onWireless);
+    app->addHandler(kSoundState,kFocus,onSound);
+    app->addHandler(kDisplayState,kFocus,onDisplay);
+    app->addHandler(kButtonsState,kFocus,onButtons);
     app->addHandler(kResetState,kFocus,onReset);
     for(int i=0;i<kBoxCount;++i){
         bmw::ActionDelegate onBox={&entry.boxSlots[i],&Entry::boxAction};

@@ -21,6 +21,8 @@ struct Car {
     bool cameras;          // so do the side view and night vision over our page (2026-12-17); false = the code before
     bool focusEnds;        // our focus can end it (the fix)
     bool pollEnds;         // TargetPoll can end it while our page keeps the focus (2026-12-16)
+    bool focusCounts;      // an open over our page counts whatever iDrive's active application says (2026-12-21)
+    int active;            // iDrive's active application at the hook (curApp; 9 as in the F06 log's opens)
     bool focused;          // our page has the focus (holdFocused)
     long long focusAt;     // its last focus change (Entry::lastFocusMs), -1: never opened
     bool savedHold;        // a camera display opened over our page (g_oeMacroSavedHold)
@@ -35,9 +37,9 @@ struct Car {
     bool linesOff;         // the hold page's lines are off
     bool flash;            // the picture went from our page with the lines still on it
     explicit Car(bool fixed)
-        : early(fixed), cameras(fixed), focusEnds(fixed), pollEnds(fixed), focused(false), focusAt(-1), savedHold(false),
-          on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1), linesRule(fixed ? 2 : 0), session(true),
-          linesOff(false), flash(false) {}
+        : early(fixed), cameras(fixed), focusEnds(fixed), pollEnds(fixed), focusCounts(fixed), active(9),
+          focused(false), focusAt(-1), savedHold(false), on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1),
+          linesRule(fixed ? 2 : 0), session(true), linesOff(false), flash(false) {}
     void hide(long long t)
     {
         if (hidden) return;
@@ -64,7 +66,10 @@ struct Car {
     void display(long long t, int app, bool open)
     {
         if (open) {
-            if (!preserveParkReturn(app, kApps[0], on, savedHold)) savedHold = focused;
+            const bool inMacro = oeIsMacroApp(active, kApps);
+            if ((focusCounts ? parkOpenCounts(inMacro, focused) : !inMacro) &&
+                !preserveParkReturn(app, kApps[0], on, savedHold))
+                savedHold = focused;
             if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
             if (focused) blur(t);
             lines(t);
@@ -342,6 +347,30 @@ int main()
         const bool back = c.focused && !c.hidden;
         c.pdc(16443, 2);
         check(back, "park display opened twice (F06, discussion 151): its close brings our page back, picture shown");
+    }
+    // F06 build 117 (discussion 151): after that return iDrive still says the park display (curApp=10, as at the closes
+    // after a second open on 2026-12-19; our return skips its close), so the next cycle's open over our page saved no
+    // return and its close came with savedHold=0 (259.800, 287.207)
+    for (int fixed = 0; fixed <= 1; ++fixed) {
+        Car c(true);
+        c.focusCounts = fixed != 0;
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.pdc(10090, 1);
+        c.display(12765, 10, true);
+        c.active = 10;
+        c.display(16392, 10, false);
+        c.pdc(16443, 2);
+        const bool first = c.focused && !c.hidden;
+        c.display(30000, 10, true);
+        c.pdc(30090, 1);
+        c.display(35000, 10, false);
+        c.pdc(35050, 2);
+        const bool second = c.focused && !c.hidden;
+        if (fixed)
+            check(first && second, "park display again after that return, iDrive still saying app 10: its close brings our page back too");
+        else
+            check(first && !second, "park display again after that return, code before: no return saved, our page not back (F06 build 117)");
     }
     {   // once it is over (our page's focus after 2 s), a new open over another iDrive page saves no return to ours
         Car c(true);

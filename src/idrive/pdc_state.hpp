@@ -55,6 +55,16 @@ inline bool preserveParkReturn(int macroApp, int parkApp, bool pdcOn, bool saved
     return macroApp == parkApp && pdcOn && savedHold;
 }
 
+// whether a camera display's open=1 decides the return to our page: when iDrive's active application is none of them,
+// or our page is in front (then no camera display is, whatever that application says). After our straight return,
+// which skips iDrive's own close, it can still say the park display: car F06 build 117 (discussion 151), 3 of 5 cycles
+// came back, the two closes with savedHold=0 (259.800, 287.207) each in the cycle after a return (250.819, 275.563);
+// after a second open the close had come with curApp=10 (cycles 1, 3, 4 of 2026-12-19).
+inline bool parkOpenCounts(bool inMacro, bool ourPageFocused)
+{
+    return !inMacro || ourPageFocused;
+}
+
 // our page got the focus while the parking assistant counts as on: over when it has been on for kPdcFocusMinMs, in R
 // too. Car 2026-12-18 (f10test33): BACK in R brought our page back at 210.410 and the car stayed in R until 267.181;
 // with R keeping it on, that was 56.8 s of the hold page without the picture, every key dropped. BMW's camera stream

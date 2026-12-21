@@ -339,7 +339,7 @@ static int send_identification(struct link* l)
     gn = prm_str(g, gn, 1, "Media Playback Remote");
     gn = prm_u8(g, gn, 2, 1);
     at = prm(b, at, 18, g, gn);
-    /* The car's position (Features "Use the car's GPS in CarPlay / Android Auto"): GGA 17, RMC 18, the speed PASCD 20 and
+    /* The car's position (Navigation "Car's GPS for the phone's maps"): GGA 17, RMC 18, the speed PASCD 20 and
      * the yaw rate PAGCD 21 only when the car gives them now; 16 + the component id of the iPhone's 0xFFFA */
     if (l->loc_offer) {
         gn = prm_u16(g, 0, 0, 0);

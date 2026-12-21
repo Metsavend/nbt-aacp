@@ -352,16 +352,19 @@ line) replaces the URL without a new build, e.g. `waze://`.
 the automatic UI and map appearance in `/info` (`uiAppearanceMode`, `uiAppearanceSetting`, `mapAppearanceMode`,
 `mapAppearanceSetting` = 0 in the display), as ChairPlay does (GPL-3.0, `D:\Personal\ChairPlay\upstream`:
 `AirPlaySession.setNightMode`, `AirPlayInfoPlist`, `docs/TANG21_APPEARANCE.md`; car-tested there on a BYD). Our code:
-`cp_airplay.c`, `airplay_night_poll`. The value comes from "Color scheme" in Advanced (Day / Night), or, with
-Automatic, from the headlights (as Android Auto's).
+`cp_airplay.c`, `airplay_night_poll`. The value comes from "Color scheme" in Display (Day / Night), or, with
+Automatic (Low Beam), from the headlights (as Android Auto's). Automatic (Parking Light) counts the parking lights as
+the headlights too (a change to it applies from the plugin's next start; a change away from it, and back while it was
+the choice at this start, applies at once): that rule was car-tested on one F10 with Android Auto, through an
+earlier checkbox of its own; as a Color scheme option it is host-tested only.
 
 **In the car** (CarPlay connected, Apple Maps open in CarPlay):
 
-1. Features > Color scheme > Night. Within a second CarPlay should turn dark. Then:
+1. Display > Color scheme > Night. Within a second CarPlay should turn dark. Then:
 ```
 %CAR% "grep 'night mode' /fs/ram3/nbt-aa-native/carplay-*.log"
 ```
-2. Color scheme > Day: CarPlay should turn light again. Then Automatic, and switch the headlights on and off.
+2. Color scheme > Day: CarPlay should turn light again. Then Automatic (Low Beam), and switch the headlights on and off.
 
 **Send back:** the output of step 1 and whether CarPlay changed each time.
 

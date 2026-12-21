@@ -653,6 +653,15 @@ static void test_ap(void)
         ap_rx(&ap, f, n);
     }
     check("message 4: connected", ap.sta.state == 3 && g_events[AP_CONNECTED] == 1);
+    /* A second station cannot evict the connected phone with open authentication. */
+    g_nout = 0;
+    n = mgmt(f, 0xb0, BSSID);
+    f[15] ^= 1;
+    memcpy(f + n, "\0\0\1\0\0\0", 6);
+    ap_rx(&ap, f, n + 6);
+    check("second station refused, phone still connected", g_nout == 1 && g_out[0].f[0] == 0xb0 &&
+          !memcmp(g_out[0].f + 4, f + 10, 6) && g_out[0].f[28] == 1 &&
+          ap.sta.state == 3 && !memcmp(ap.sta.mac, IPHONE, 6));
     /* an IPv4 frame from the iPhone, QoS data under the TK -> an Ethernet frame to the stack */
     {
         unsigned char plain[200], enc[300];

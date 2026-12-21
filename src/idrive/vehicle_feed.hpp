@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
-// vehicle_feed.hpp - the plugin's /fs/ram3/nbt-aa-vehicle for CarPlay (Features "Use the car's GPS in CarPlay / Android
-// Auto" only): what the car data (CDS) last said, with the time of each, so nbt_carplay (cp_location.c, loc_records)
+// vehicle_feed.hpp - the plugin's /fs/ram3/nbt-aa-vehicle for CarPlay (Navigation "Car's GPS for the phone's
+// maps" only): what the car data (CDS) last said, with the time of each, so nbt_carplay (cp_location.c, loc_records)
 // gets every speed change although it looks only a few times a second. Text, one record a line, times CLOCK_MONOTONIC ms:
 //   p <ms>            the line in /fs/ram3/nbt-aa-gps was written then (the position itself is never in this file)
 //   g <ms> <letter>   the gear: P R N D, "?" not known (driving.gear: 1 N, 2 R, 3 P, 5 and up D; car

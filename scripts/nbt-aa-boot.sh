@@ -19,10 +19,10 @@ V=`sed 1q $S/version 2>/dev/null`
 echo "version ${V:-unknown} (${S##*/})"
 # first (2026-12-06): disabled starts nothing, not even the shim's link for natp below
 if test -e $P/disabled; then echo 'disabled'; exit 0; fi
-# Automatic Wireless Android Auto over Bluetooth RFCOMM: isolates AAWirelessSrv inside /opt/conn/bin/scp
-# before BMW Connectivity sees it, then runs nbt_bt_aa. Disabled automatically if Wireless is off (wifi.off),
-# bt-shim.off is set, or the previous boot did not survive 60 s (bt-shim.trying).
-if test -e $P/wifi.off; then
+# Legacy Wireless AA Bluetooth shim (opt-in via bt-shim.on; upstream WICOME /dev/scp_pss -> /dev/AA1 in aa_bt.c is used by default).
+if ! test -e $P/bt-shim.on; then
+  echo "bt-shim: off (using native WICOME aa_bt; touch bt-shim.on for legacy shim)"
+elif test -e $P/wifi.off; then
   echo "bt-shim: off (wifi.off)"
 elif test -e $P/bt-shim.off; then
   echo "bt-shim: off (bt-shim.off)"
@@ -228,7 +228,7 @@ else
   rm -f /fs/ram3/nbt-aa-logging
 fi
 export NBT_AA_VERSION="${V:-unknown}" NBT_AA_SLOT="${S##*/}"
-# Features > "Use the car's GPS in CarPlay / Android Auto" (car-gps-on; Rainer Tok's): nbt_carplay offers the iPhone the
+# Navigation > "Car's GPS for the phone's maps" (car-gps-on; Rainer Tok's): nbt_carplay offers the iPhone the
 # car's position (docs/CARPLAY.md), nbt_knob listens for the wheels; the Android Auto session declares the LOCATION sensor
 # and sends the car's position (patches/nbt-aad-zz-sensor-gps.patch); decided at boot, as the plugin subscribes to the
 # car's GPS only at its start
@@ -255,7 +255,7 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
     HA=--6wa-hud
     read HG < $P/hud-6wa
   fi
-  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Features, file cluster-f15-hud);
+  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Navigation, file cluster-f15-hud);
   # on a 6WB nbt_cluster leaves it unused
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud

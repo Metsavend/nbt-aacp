@@ -11,8 +11,8 @@
 //   ch 16 system     16 kHz mono (if the phone uses it)
 // Mono is doubled, other rates are converted to 48 kHz (polyphase filter, ../carplay/hq_resample.h). Media is turned
 // down while a prompt or system sound plays.
-// Each stream waits for a small reserve before it plays (and again after running dry), and media is cut back when the
-// phone has queued more than ~0.5 s, so the delay stays short.
+// Each stream waits for a small reserve before it plays (and again after running dry), and media is cut back to 1 s
+// when the phone has queued more than 1.25 s, so the delay stays bounded.
 //
 // Prompts while another source plays (NBT_AA_PROMPT_OUT, input_stereo_3): guidance and system sounds go there instead
 // of the main mix whenever the car's main source (written by nbt_knob to /fs/ram3/nbt-aa-source) is not Android Auto's

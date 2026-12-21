@@ -648,6 +648,9 @@ inline Items lanes(const Display& s, const std::vector<bool>& take, int rowEnd =
         const int e = kLaneDivider + (flags22 & 1 && (k == 0 || k == n) ? kBorder : kDashed);
         entry(s, e, x + (int)k * pitch + (k == 0 ? -xw(s, e) : k == n ? xw(s, e) : 0), y, out);
     }
+    // a 6WB's HUD shows the dividers' 05 orange by day too (16E6 HUD table 0x803E08A8, row 5) beside a white arrow and
+    // lane (owner 2026-12-21): there they take the arrow's 04, white by day and orange at night like the cluster's 05
+    if (s.hud) for (size_t i = 0; i < out.size(); ++i) if (out[i].colour == 0x05) out[i].colour = 0x04;
     return out;
 }
 

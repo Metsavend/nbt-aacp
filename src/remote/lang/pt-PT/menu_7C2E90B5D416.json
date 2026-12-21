@@ -1,0 +1,8 @@
+{
+	"Settings": "Definições",
+	"Back": "Voltar",
+	"All settings get their default values. That ends the web server too, and with it this page. Go on?": "Todas as definições voltam aos valores predefinidos. Isto também encerra o servidor web e, com ele, esta página. Continuar?",
+	"This ends the web server, and with it this page. It can be enabled again only in iDrive. Go on?": "Isto encerra o servidor web e, com ele, esta página. Só pode voltar a ser ativado no iDrive. Continuar?",
+	"The menu of the installed version was not found.": "O menu da versão instalada não foi encontrado.",
+	"None": "Nenhum"
+}

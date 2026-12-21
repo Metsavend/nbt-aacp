@@ -1481,7 +1481,7 @@ bool telModeOn() { return g_telMode; }
 // soon as our page loses the focus (iDrive's history goes straight back to CarPlay); hidden "3", MENU, then the show
 // request. Not car-tested.
 const char* const kTelToCp = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/tel-to-carplay";
-// "Redirect these buttons to CarPlay / Android Auto" (Features > its page: MEDIA, TEL, NAV; media-to-phone,
+// "Forward buttons" (Buttons > its page: MEDIA, TEL, NAV; media-to-phone,
 // tel-to-carplay, nav-to-phone; user 2026-12-06; TEL and NAV were Advanced rows of their own before). With a session,
 // the key opens the phone's own app at once, as OrpheeGT's build does:
 //   - Android Auto: its keys MEDIA 65537, TEL 65540, NAV 65538 (declared in the DHU template's keycodes_supported,

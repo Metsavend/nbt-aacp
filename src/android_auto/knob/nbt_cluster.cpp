@@ -2028,6 +2028,8 @@ int main(int argc, char** argv) {
     if (forceCluster == 1) { g_6wa = true; printf("[cluster] forced 6WA\n"); }
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
     else detectCluster();
+    // for the menu: the rows of the other cluster hidden (settings.hpp kOneCluster)
+    if (FILE* f = fopen("/fs/ram3/nbt-aa-cluster", "w")) { fputs(g_6wa ? "6wa\n" : "6wb\n", f); fclose(f); }
     g_fastTx = true;
     const bool colourHud = f15 && g_6wa;
     const ClusterLayout& layout = colourHud ? kF15Hud : k6wa;

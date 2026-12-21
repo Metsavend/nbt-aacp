@@ -24,10 +24,10 @@ const unsigned kNotHere[] = { 3100 };   // components: Dead reckoning (live valu
 inline Str item(const Str& all, unsigned key, const Str& value) { return (all.empty() ? "" : ",") + ("\"" + web::num((long long)key) + "\":" + value); }
 
 // {"values":{action: 0 / 1 or a gauge's value}, "gauges":{action:[name, unit]}, "buttons":{action: what it does},
-//  "greyed":[components], "texts":{model: text}}; running: the slot in use or 0
+//  "greyed":[components], "hidden":[components], "texts":{model: text}}; running: the slot in use or 0
 inline Str json(char running) {
     using namespace settings;
-    Str values, gauges, buttons, grey, texts;
+    Str values, gauges, buttons, grey, hide, texts;
     for (int i = 0; i < kBoxCount; ++i) values += item(values, kBoxes[i].action, boxTicked(i) ? "1" : "0");
     for (int c = 0; c < kChoiceCount; ++c) {
         const int now = choiceGet(kChoices[c]);
@@ -40,6 +40,7 @@ inline Str json(char running) {
     for (size_t i = 0; i < sizeof(kButtons) / sizeof(kButtons[0]); ++i) buttons += item(buttons, kButtons[i].action, web::Json::quote(kButtons[i].does));
     for (size_t i = 0; i < sizeof(kNotHere) / sizeof(kNotHere[0]); ++i) grey += (grey.empty() ? "" : ",") + web::num((long long)kNotHere[i]);
     for (int i = 0; i < kGreyedCount; ++i) if (greyed(kGreyed[i].checkbox)) grey += "," + web::num((long long)kGreyed[i].checkbox);
+    for (int i = 0; i < kOneClusterCount; ++i) if (hidden(kOneCluster[i].row)) hide += (hide.empty() ? "" : ",") + web::num((long long)kOneCluster[i].row);
     const char other = slotOther(running);
     if (!slotHas(other, kSlotMain)) grey += "," + web::num((long long)kAboutButton);
     char line[4][96];
@@ -48,7 +49,7 @@ inline Str json(char running) {
     texts += item(texts, kAboutButtonModel, web::Json::quote("Reboot and use slot " + name));
     texts += item(texts, kSlotAskModel, web::Json::quote("Reboot head unit and use slot " + name + "?"));
     if (loggingLines(line)) for (int i = 0; i < 4; ++i) texts += item(texts, kLogModel[i], web::Json::quote(line[i]));
-    return "{\"values\":{" + values + "},\"gauges\":{" + gauges + "},\"buttons\":{" + buttons + "},\"greyed\":[" + grey + "],\"texts\":{" + texts + "}}";
+    return "{\"values\":{" + values + "},\"gauges\":{" + gauges + "},\"buttons\":{" + buttons + "},\"greyed\":[" + grey + "],\"hidden\":[" + hide + "],\"texts\":{" + texts + "}}";
 }
 
 // native_service's status: an Android Auto session is running

@@ -17,7 +17,7 @@ function Menu_Text(row) {
     const chosen = rows.filter((r) => r.tagName == "radiobutton" && Menu_Value(r) == 1).map((r) => r.getAttribute("text"));
     if (chosen.length) return text.slice(0, at + 2) + chosen[0];
     if (!rows.some((r) => r.tagName == "checkbox")) return text;
-    return text.slice(0, at + 2) + (rows.filter((r) => r.tagName == "checkbox" && Menu_Value(r) == 1).map((r) => r.getAttribute("text").split(" ")[0]).join(", ") || "None");
+    return text.slice(0, at + 2) + (rows.filter((r) => r.tagName == "checkbox" && Menu_Value(r) == 1).map((r) => r.getAttribute("text").split(" ")[0]).join(", ") || "[[None]]");
 }
 async function Menu_Send(action, value, live) {
     const error = document.getElementById("menuError");
@@ -34,6 +34,7 @@ async function Menu_Send(action, value, live) {
     return d;
 }
 function Menu_Row(row) {
+    if ((menu_values.hidden || []).includes(Number(row.getAttribute("id")))) return null;   // the other cluster's rows
     const kind = row.tagName, action = row.getAttribute("action"), value = Menu_Value(row), text = Menu_Text(row), id = "menu" + row.getAttribute("id");
     const hidden = [...row.querySelectorAll("property")].some((p) => p.getAttribute("id") == "3" && p.getAttribute("value") == "false");
     if (kind == "label") {

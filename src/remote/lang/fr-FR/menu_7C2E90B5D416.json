@@ -1,0 +1,8 @@
+{
+	"Settings": "Paramètres",
+	"Back": "Retour",
+	"All settings get their default values. That ends the web server too, and with it this page. Go on?": "Tous les paramètres seront rétablis à leurs valeurs par défaut. Cela arrêtera également le serveur Web et fermera cette page. Continuer ?",
+	"This ends the web server, and with it this page. It can be enabled again only in iDrive. Go on?": "Cette action arrêtera le serveur Web et fermera cette page. Il ne pourra être réactivé que depuis iDrive. Continuer ?",
+	"The menu of the installed version was not found.": "Le menu de la version installée est introuvable.",
+	"None": "Aucun"
+}

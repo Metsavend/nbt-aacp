@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  *
- * Only with NBT_CAR_GPS=1 (boot.sh: Features "Use the car's GPS in CarPlay / Android Auto", car-gps-on, the same switch
+ * Only with NBT_CAR_GPS=1 (boot.sh: Navigation "Car's GPS for the phone's maps", car-gps-on, the same switch
  * as Android Auto's); without it location_start() does nothing and every other call here answers "no".
  *   in    /fs/ram3/nbt-aa-gps       the plugin's line at each change of the car's GPS (read as Android Auto does)
  *         /fs/ram3/nbt-aa-vehicle   the plugin's latest speeds, the gear, when the GPS line was written

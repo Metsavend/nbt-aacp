@@ -572,7 +572,11 @@ static void auth_req(struct ap* ap, const unsigned char* f, unsigned n)
         return;
     if (alg != 0)
         status = 13;   /* algorithm not supported (SAE, shared key) */
-    else if (s->state && memcmp(s->mac, f + 10, 6)) {
+    else if (s->state == 3 && memcmp(s->mac, f + 10, 6)) {
+        /* Keep the WPA2 peer until it leaves or ap_tick expires it. */
+        say(ap, "busy: keeping connected station, refusing another");
+        status = 1;
+    } else if (s->state && memcmp(s->mac, f + 10, 6)) {
         say(ap, "%s authenticates while %s is here: that one goes", mac_text(f + 10, m), mac_text(s->mac, m2));
         send_deauth(ap, s->mac, 3);
         sta_left(ap, 3, "replaced by another station");

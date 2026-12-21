@@ -203,51 +203,79 @@ How to get there:
 
 | Option | What it does | Default |
 |---|---|---|
-| Connect automatically when a device is plugged in | The phone connects as soon as you plug it in. Off: it waits until you open CarPlay / Android Auto. | On |
+| Connect automatically when plugged in | The phone connects as soon as you plug it in. Off: it waits until you open CarPlay / Android Auto. | On |
+| Open when connected | When it opens by itself: never, for the first phone after the car starts (At startup), or every time a phone connects (Always). | At startup |
 | Listen to CarPlay / Android Auto | Switches the car's sound to the phone and starts playing. Greyed out without a phone. | – |
 | Resume playback when coming back | If the phone was playing when you went to iDrive, coming back switches the sound back to the phone and carries on. | On |
-| Hold BACK button to open CarPlay / Android Auto | Holding <kbd>BACK</kbd> on any iDrive screen opens it. Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
-| Display Trip / Vehicle overlay | A small box with trip and car data over the picture. | Off |
-| Features | What it shows and how it behaves (below). | |
+| Hold BACK to open CarPlay / Android Auto | Holding <kbd>BACK</kbd> on any iDrive screen opens it. Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
+| Show Trip / Vehicle overlay | A small box with trip and car data over the picture. | Off |
+| Navigation | The arrows in the instrument cluster and the head-up display, and the car's GPS (below). | |
+| Wireless | Wireless CarPlay / Android Auto (below). | |
+| Sound | Volume and what plays when (below). | |
+| Display | How the picture looks (below). | |
+| Buttons | What the car's buttons do while a phone is connected (below). | |
 | Compatibility | Fixes for cars and phones that need them (below). | |
 | Advanced | Logging, debugging, Reset and Reboot (below). | |
 | About | The version in each slot, and a button to reboot into the other one. | |
 
-Options marked **\*** only take effect after the NBT reboots (**Advanced** > **Reboot**).
+Options marked **\*** only take effect after the NBT reboots (**Advanced** > **Reboot**). Rows starting with 6WB: or
+6WA: only show up for that cluster, once the plug-in has seen which one the car has.
 
 <details>
 <summary><b>Show all options</b></summary>
 
-**Features**
+**Navigation**
 
 | Option | What it does | Default |
 |---|---|---|
-| Open when connected | When it opens by itself: never, for the first phone after the car starts (At startup), or every time a phone connects (Always). | At startup |
-| Forward to CarPlay / Android Auto | While a phone is connected, <kbd>MEDIA</kbd>, <kbd>TEL</kbd> or <kbd>NAV</kbd> open the phone's music, phone or navigation app instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
-| Color scheme | Light or dark maps. Automatic follows the headlights. | Automatic |
-| Trip / Vehicle overlay position | Which side the trip box sits on. | Right |
-| Audio gain | Makes the phone's music and navigation louder or quieter than other sources, −24 to +24 dB. You hear it as you turn the controller. Calls aren't affected. | 0 dB |
-| Show navigation arrows in cluster / Head-Up Display | Turn arrows, distance and street from the phone's navigation in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)). Off: nothing from the phone there. The options below need it. | On |
-| Show Waze arrows from the CarPlay picture | CarPlay only: Waze's turn card is read for the cluster and the head-up display, as Waze gives the car no turn data. The iPhone draws it on a second screen it is given for that, whatever the main screen shows. Takes effect at the next connection. | Off |
-| Show navigation in the 6WB Head-Up Display \* | The cluster's turn arrows and distance in the head-up display of a 6WB car too. Nothing changes on a 6WA. | Off |
-| 6WA: layout with distance and street \* | For a 6WA that shows the arrow without distance or street, or only every second arrow: draws the arrow, distance, unit, street and bar where BMW's own navigation puts them on some 6WA cars (seen on an F10 2012, an F11 and an F15; in the cluster or in the colour Head-Up Display, depending on the car). Nothing changes on a 6WB. Tried on one F11 (its Head-Up Display). Was called "Use F11 / F15 colour Head-Up Display layout". | Off |
-| Show lane arrows in 6WA cluster / Head-Up Display | The lanes from the phone under the arrow on a 6WA cluster and its HUD. A 6WB shows them anyway. | Off |
+| Navigation arrows in cluster / HUD | Turn arrows, distance and street from the phone's navigation in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)). Off: nothing from the phone there. The options below need it. | On |
+| Waze arrows from the CarPlay picture | CarPlay only: Waze's turn card is read for the cluster and the head-up display, as Waze gives the car no turn data. The iPhone draws it on a second screen it is given for that, whatever the main screen shows. Takes effect at the next connection. | Off |
+| Own arrows instead of BMW's \* | The plug-in's own arrows instead of BMW's shapes, where the head unit's navigation has them. | Off |
 | Prefer street names to road numbers | Android Auto: the street's name instead of a road number in the cluster's street line, when the phone has both. | Off |
-| Phone map speed limit | Waze only: the speed limit sign on Waze's map is shown next to the arrow while it guides: in the cluster and the head-up display, the cluster only or the head-up display only. It's the map's limit, not the car's own sign. Read off Waze's map, so only while the map is on screen. Needs "Show Waze arrows from the CarPlay picture"; Apple Maps and Google Maps show their own guidance only. | Off |
-| Use the car's GPS in CarPlay / Android Auto \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](docs/CARPLAY.md#the-cars-gps)). Car-tested with CarPlay; Android Auto's heading is still wrong (being fixed). | Off |
+| Phone map speed limit | Waze only: the speed limit sign on Waze's map is shown next to the arrow while it guides: in the cluster and the head-up display, the cluster only or the head-up display only. It's the map's limit, not the car's own sign. Read off Waze's map, so only while the map is on screen. Needs "Waze arrows from the CarPlay picture"; Apple Maps and Google Maps show their own guidance only. | Off |
+| 6WB: navigation in the HUD \* | The cluster's turn arrows and distance in the head-up display of a 6WB car too. Nothing changes on a 6WA. | Off |
+| 6WA: alternative layout (some F10/F11/F15) \* | For a 6WA that shows the arrow without distance or street, or only every second arrow: draws the arrow, distance, unit, street and bar where BMW's own navigation puts them on some 6WA cars (seen on an F10 2012, an F11 and an F15; in the cluster or in the colour Head-Up Display, depending on the car). Nothing changes on a 6WB. Tried on one F11 (its Head-Up Display). Was called "Use F11 / F15 colour Head-Up Display layout", then "6WA: layout with distance and street". Off: valinet's 6WA layout. | Off |
+| 6WA: show lane arrows | The lanes from the phone under the arrow on a 6WA cluster and its HUD. A 6WB shows them anyway. | Off |
+| 6WA: modern 3D HUD layout | A 3D perspective layout in a 6WA's head-up display instead of BMW's regular one. | Off |
+| 6WA HUD top line | What the top line of a 6WA's head-up display shows: Street name, ETA + distance, ETA + time or Off. | Street name |
+| Car's GPS for the phone's maps \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](docs/CARPLAY.md#the-cars-gps)). Car-tested with CarPlay; Android Auto's heading is still wrong (being fixed). | Off |
+
+**Wireless**
+
+| Option | What it does | Default |
+|---|---|---|
 | Wireless CarPlay / Android Auto | No cable: the phone connects over a USB Wi-Fi stick or the head unit's own Wi-Fi module ([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md)). Off: neither is used, and an iPhone on the cable is no longer offered wireless CarPlay. A bridge board or a wireless adapter is not affected. | On |
-| Wireless: use the head unit's own Wi-Fi | Wireless without a USB Wi-Fi stick. Needs the car's Wi-Fi antenna. | Off |
-| Wireless: Android Auto instead of CarPlay | Wireless Android Auto instead of wireless CarPlay, from the next wireless session. A test: the phone needs Android Auto's *Start head unit server* ([docs/WIRELESS-ANDROID-AUTO.md](docs/WIRELESS-ANDROID-AUTO.md)). | Off |
+| Use the head unit's own Wi-Fi | Wireless without a USB Wi-Fi stick. Needs the car's Wi-Fi antenna. | Off |
+| Android Auto instead of CarPlay | Wireless Android Auto instead of wireless CarPlay, from the next wireless session. A test: a phone paired with the car over Bluetooth connects by itself, else with Android Auto's *Start head unit server* ([docs/WIRELESS-ANDROID-AUTO.md](docs/WIRELESS-ANDROID-AUTO.md)). | Off |
+
+**Sound**
+
+| Option | What it does | Default |
+|---|---|---|
+| Audio gain | Makes the phone's music and navigation louder or quieter than other sources, −24 to +24 dB. You hear it as you turn the controller. Calls aren't affected. | 0 dB |
 | Resume playback when connected | When the phone connects, the car switches to its sound and starts playing. | On |
-| Hold voice button for Siri / Android assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
-| Volume display | How the volume shows on the picture when you change it: BMW (the car's own bar), Compact (a small bar at the top, as in CarPlay) or Off. | BMW |
-| Always mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
-| Steering wheel button shows Favourites first | With Bluetooth off, the <kbd>PHONE</kbd> button shows the iPhone's favourites first in the instrument cluster. | Off |
-| BMW app in CarPlay / Android Auto opens button 8 | The car icon in CarPlay / Android Auto presses favourite button 8 instead of opening iDrive's menu. | Off |
 | Restore audio source when disconnected | When the phone disconnects, the car goes back to the source you had before (radio, Bluetooth, …). | On |
-| Use large Trip / Vehicle overlay | A bigger trip box. | Off |
-| Prefer rounded corners in CarPlay / Android Auto | CarPlay only: rounded screen corners instead of square ones. | Off |
-| Use entire display width for CarPlay / Android Auto \* | Off: a narrower picture that leaves room for iDrive's split screen. | On |
+| Mute music during navigation prompts | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
+
+**Display**
+
+| Option | What it does | Default |
+|---|---|---|
+| Color scheme | Light or dark maps. Automatic (Low Beam) follows the headlights. Automatic (Parking Light) \* is dark already with the parking lights, for cars that report the headlights as off until the low beam is on; a change to it applies from the next start (the star), a change away from it, and back while it was the choice at this start, applies at once (the rule was car-tested on one F10 as an earlier checkbox of its own; this option is host-tested only). | Automatic (Low Beam) |
+| Volume display | How the volume shows on the picture when you change it: BMW (the car's own bar), Compact (a small bar at the top, as in CarPlay) or Off. | BMW |
+| Trip / Vehicle overlay position | Which side the trip box sits on. | Right |
+| Large Trip / Vehicle overlay | A bigger trip box. | Off |
+| Rounded corners in CarPlay | CarPlay only: rounded screen corners instead of square ones. | Off |
+| Use the entire display width \* | Off: a narrower picture that leaves room for iDrive's split screen. | On |
+
+**Buttons**
+
+| Option | What it does | Default |
+|---|---|---|
+| Forward buttons | While a phone is connected, <kbd>MEDIA</kbd>, <kbd>TEL</kbd> or <kbd>NAV</kbd> open the phone's music, phone or navigation app instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
+| Hold voice button for Siri / Assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
+| Phone key shows Favourites first | With Bluetooth off, the <kbd>PHONE</kbd> button shows the iPhone's favourites first in the instrument cluster. | Off |
+| BMW app icon opens favourite 8 | The car icon in CarPlay / Android Auto presses favourite button 8 instead of opening iDrive's menu. | Off |
 
 **Compatibility**
 
@@ -259,11 +287,11 @@ Options marked **\*** only take effect after the NBT reboots (**Advanced** > **R
 |---|---|---|
 | Driver side | Which side the CarPlay dock and the Android Auto bar sit on. Automatic is the left side for now. | Automatic |
 | Audio source \* | Which of the car's sources plays the phone's sound: F3 (Online Entertainment) or F6. Try F6 only if CarPlay / Android Auto plays no music in your car (see [Troubleshooting](#troubleshooting)). | F3 |
-| Charge iPhone with 500 mA (if CarPlay keeps reconnecting) | Tick it when the iPhone keeps dropping CarPlay right after connecting, as on some cars it leaves USB the moment it is offered 1000 mA (JayJay #157, #162, #35). The iPhone then charges more slowly. From the next connection. | Off |
+| 500 mA for iPhones that keep reconnecting | Tick it when the iPhone keeps dropping CarPlay right after connecting, as on some cars it leaves USB the moment it is offered 1000 mA (JayJay #157, #162, #35). The iPhone then charges more slowly. From the next connection. | Off |
 | Enable MINI screen | For the MINI's round display: the phone draws 1200x480 in the middle with 40 px black on each side, from the next connection (full width only; turns split screen off at the next start). | Off |
-| Decode picture from device in software \* | Decodes the picture with the NBT's processor instead of its video chip. | Off |
+| Decode picture in software \* | Decodes the picture with the NBT's processor instead of its video chip. | Off |
 | Limit display rate to 30 FPS \* | Asks the phone for 30 frames per second instead of up to 60. | Off |
-| Always keep telephone connected via Bluetooth \* | On: calls go over Bluetooth as before. Off: CarPlay calls go through CarPlay without Bluetooth (not tried in a car yet). | Off |
+| Keep phone connected via Bluetooth \* | On: calls go over Bluetooth as before. Off: CarPlay calls go through CarPlay without Bluetooth (not tried in a car yet). | Off |
 
 **Advanced**
 
@@ -271,8 +299,9 @@ Options marked **\*** only take effect after the NBT reboots (**Advanced** > **R
 |---|---|---|
 | Dead reckoning | What CarPlay learned of your car's wheels and turns for tunnels, where there is no GPS: the steps of the learning, when it was learned, changed and last confirmed, and how far off it is. **Reset dead reckoning learning** starts again. Greyed out without "Use the car's GPS ..." ([details](docs/CARPLAY.md#the-cars-gps)). | |
 | Logging > Enable persistent logging \* | Keeps the logs after a restart, for bug reports (up to 20 MB). | Off |
+| Enable web server | iDrive in a laptop's browser over the ENET cable, for parked use ([docs/REMOTE.md](docs/REMOTE.md)). | Off |
 | Show frame rate overlay | Shows the picture's size and frame rate on screen. | Off |
-| Hide CarPlay / Android Auto picture (debug) | For developers: hides the picture while everything else keeps running. | Off |
+| Hide the phone's picture (debug) | For developers: hides the picture while everything else keeps running. | Off |
 | Android Auto DPI | Size of Android Auto's text and icons, 100 to 200. Changing it reconnects the phone. | 150 |
 | Reset | Puts every option back to its default (asks first). | |
 | Reboot | Restarts the NBT (asks first). | |
@@ -290,15 +319,15 @@ isn't running at all. Check that:
 
 If none of that helps, or it stopped working after a crash or a coding change, run **Install / Update** again.
 
-**CarPlay / Android Auto is in Multimedia, but holding <kbd>BACK</kbd> does nothing.** Check that **Hold BACK button to
-open CarPlay / Android Auto** is ticked in the [Settings](#settings).
+**CarPlay / Android Auto is in Multimedia, but holding <kbd>BACK</kbd> does nothing.** Check that **Hold BACK to open
+CarPlay / Android Auto** is ticked in the [Settings](#settings).
 
 **CarPlay keeps going connected / disconnected, or the Trust prompt disappears.** Most of the time it's the cable, a
 dirty port on the phone or not enough power. Use a good data cable straight into the NBT's USB port, without adapters.
 
 **No turn arrows in the instrument cluster.** With CarPlay, Apple Maps and Google Maps send them (both tried in a car);
-Waze doesn't, but Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads its turn
-card off a second screen the iPhone is given for it instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display gets them with Features > "Show navigation in the 6WB Head-Up Display" (off by default). The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
+Waze doesn't, but Navigation > "Waze arrows from the CarPlay picture" (off by default, experimental) reads its turn
+card off a second screen the iPhone is given for it instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display gets them with Navigation > "6WB: navigation in the HUD" (off by default). The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
 says what it found (`[cluster] detected …`). If that's wrong for your car, decide it yourself over SSH and restart the
 head unit: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa` (or `cluster-6wb`).
 
@@ -317,7 +346,7 @@ cluster opens its guidance area only when BMW's navigation says a route is activ
 makes the plug-in say so while it shows a route, and the opposite when it hides it ([CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)).
 
 **No music, but calls and navigation prompts work.** Some cars play nothing on the F3 source. Set **Audio source** to
-**F6** in the advanced settings and restart the head unit. F6 is a workaround: the sound may not come back after the
+**F6** in Settings > Compatibility and restart the head unit. F6 is a workaround: the sound may not come back after the
 parking display, and rear-seat entertainment does not get it. Seen so far on NBT\_B13322A; we are working on making F3
 play there ([discussion #45](https://github.com/valinet/nbt-aacp/discussions/45)).
 

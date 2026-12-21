@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Valentin Radu
 //
 // motion_feed.hpp - the car's wheel counters and yaw rate, listened to on the MOST bus (nothing is sent), for CarPlay's
-// location (Features "Use the car's GPS in CarPlay / Android Auto" only; nbt_carplay's cp_location.c, loc_records).
+// location (Navigation "Car's GPS for the phone's maps" only; nbt_carplay's cp_location.c, loc_records).
 // FBlock 05 instance 00, op Status, from 3002 to 200C and other receivers. Car 2026-12-15 (manual gearbox): both axles
 // and the yaw rate 10 times a second, the direction only when it changes, no 22C; another car's is what the log line
 // answers. Values big endian:

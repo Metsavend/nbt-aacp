@@ -29,6 +29,7 @@
 #include "lwip/tcpip.h"
 #include "netif/ethernet.h"
 
+#include "aa_bt.h"
 #include "aa_video_capture.h"
 #include "aa_wifi.h"
 #include "../wifi/wifi_link.h"
@@ -54,6 +55,7 @@ static struct wl_up g_up;
 static volatile int g_up_now;
 static volatile int g_have_ip;
 static unsigned char g_phone_ip[4];
+static long long g_lease_ms;
 static volatile int g_run;
 static const char* g_sock_path;
 
@@ -191,7 +193,10 @@ static void take_down(const char* why)
     if (!g_up_now)
         return;
     g_up_now = 0;
+    pthread_mutex_lock(&g_m);
     g_have_ip = 0;
+    g_lease_ms = 0;
+    pthread_mutex_unlock(&g_m);
     LOCK_TCPIP_CORE();
     if (g_added)
         netif_set_link_down(&g_netif);
@@ -271,6 +276,7 @@ static void* link_thread(void* arg)
                         if (!wl_up_get(p, len, &up)) {
                             g_up = up;
                             bring_up();
+                            aa_bt_update(&up);
                         }
                     } else if (type == WL_LINK_DOWN) {
                         take_down("ap-down");
@@ -278,12 +284,16 @@ static void* link_thread(void* arg)
                         printf("AA_WIFI_PHONE_JOINED mac=%02x:%02x:%02x:%02x:%02x:%02x\n",
                                p[0], p[1], p[2], p[3], p[4], p[5]);
                     } else if (type == WL_STA_LEFT && len >= 6) {
+                        pthread_mutex_lock(&g_m);
                         g_have_ip = 0;
+                        g_lease_ms = 0;
+                        pthread_mutex_unlock(&g_m);
                         puts("AA_WIFI_PHONE_LEFT");
                     } else if (type == WL_LEASE && len == 10) {
                         pthread_mutex_lock(&g_m);
                         memcpy(g_phone_ip, p + 6, 4);
                         g_have_ip = 1;
+                        g_lease_ms = now_ms();
                         pthread_mutex_unlock(&g_m);
                         printf("AA_WIFI_PHONE_LEASE ip=%u.%u.%u.%u\n", p[6], p[7], p[8], p[9]);
                     }
@@ -504,6 +514,7 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     }
     printf("AA_WIFI_LISTENING port=%d (also probing leased phone:%d for Head Unit Server after 8s)\n",
            AA_WIFI_PORT, AA_WIFI_PORT);
+    aa_bt_start(&g_up, AA_WIFI_PORT);
     next_connect = now_ms() + 8000;
 
     while (!g_stop && g_up_now) {
@@ -514,9 +525,13 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
             printf("AA_WIFI_CONNECTED mode=incoming peer=%u.%u.%u.%u:%u\n",
                    ip[0], ip[1], ip[2], ip[3], (unsigned)port);
         } else if (now_ms() >= next_connect) {
-            next_connect = now_ms() + 2000;
+            const long long now = now_ms();
+            long long lease_ms = 0;
+            int have_ip = 0;
             pthread_mutex_lock(&g_m);
-            if (g_have_ip) {
+            have_ip = g_have_ip;
+            lease_ms = g_lease_ms;
+            if (have_ip) {
                 memcpy(ip, g_phone_ip, 4);
             } else {
                 ip[0] = g_up.ip[0];
@@ -525,13 +540,20 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
                 ip[3] = 10;   /* fallback: first DHCP pool IP if station stayed connected across restart */
             }
             pthread_mutex_unlock(&g_m);
-            peer_fd = aa_tcp_connect(ip, AA_WIFI_PORT);
-            if (peer_fd >= 0) {
-                printf("AA_WIFI_CONNECTED mode=headunit-server peer=%u.%u.%u.%u:%d\n",
-                       ip[0], ip[1], ip[2], ip[3], AA_WIFI_PORT);
+            /* Give inbound Wireless AA ~8 s after DHCP lease before probing Head Unit Server. */
+            if (have_ip && lease_ms > 0 && now - lease_ms < 8000) {
+                next_connect = lease_ms + 8000;
+            } else {
+                next_connect = now + 2000;
+                peer_fd = aa_tcp_connect(ip, AA_WIFI_PORT);
+                if (peer_fd >= 0) {
+                    printf("AA_WIFI_CONNECTED mode=headunit-server peer=%u.%u.%u.%u:%d\n",
+                           ip[0], ip[1], ip[2], ip[3], AA_WIFI_PORT);
+                }
             }
         }
         if (peer_fd >= 0) {
+            aa_bt_set_busy(1);
             aa_tcp_setup_session(peer_fd);
             rc = nbt_video_capture_run(aa_tcp_transfer, &peer_fd, prefix ? prefix : "/fs/ram3/nbt-aa-wifi");
             aa_tcp_close(peer_fd);
@@ -542,6 +564,7 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     }
 
 done:
+    aa_bt_stop();
     aa_tcp_close(listen_fd);
     g_run = 0;
     /* lwIP tcpip_thread and detached link_thread are still running; calling return/exit()

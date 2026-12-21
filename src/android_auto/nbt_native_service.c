@@ -360,7 +360,7 @@ static void keep_reported(unsigned session)
 #define USB_VENDOR_TPLINK 0x2357
 #define WIFI_STICK_PRODUCT 0x011e  /* Archer T2U Nano */
 #define WIFI_STICK_PRODUCT2 0x012d /* Archer T3U */
-#define WIFI_STICK_T3U_NANO 0x012e /* Archer T3U Nano */
+#define WIFI_STICK_T3U_NANO 0x012e
 #define USB_VENDOR_MERCUSYS 0x2c4e
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
 #define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
@@ -471,7 +471,7 @@ static int find_phone(int* bus, int* device)
         int type = PHONE_NONE;
         unsigned c = cls[i];
         if ((u->v == USB_VENDOR_TPLINK && (u->p == WIFI_STICK_PRODUCT || u->p == WIFI_STICK_PRODUCT2 ||
-                                           u->p == WIFI_STICK_T3U_NANO)) ||
+                                         u->p == WIFI_STICK_T3U_NANO)) ||
             (u->v == USB_VENDOR_MERCUSYS && u->p == WIFI_STICK_PRODUCT3)) {
             g_stick_present = 1;
             continue;

@@ -106,6 +106,8 @@ bool pb_varint(const uint8_t*& p, const uint8_t* e, unsigned long long& v)
     return false;
 }
 
+} // namespace, for pb_field: aa_bt.c reads with it too (aa_video_capture.h)
+
 // First occurrence of field num in a message: varint -> *v, length-delimited -> *d / *n.
 // Returns the wire type (0 or 2) or -1 if the field is missing or the message is malformed.
 int pb_field(const uint8_t* p, size_t len, unsigned num, unsigned long long* v, const uint8_t** d, size_t* n)
@@ -148,6 +150,8 @@ int pb_field(const uint8_t* p, size_t len, unsigned num, unsigned long long* v, 
     }
     return -1;
 }
+
+namespace {
 
 // sub-message (or bytes) field num
 bool pb_sub(const uint8_t* p, size_t len, unsigned num, const uint8_t** d, size_t* n)
@@ -219,7 +223,7 @@ std::string pb_str(const uint8_t* p, size_t len, unsigned num)
 
 // ---- nav.state ----
 
-// The step's road (field 2) into road; a step without one keeps the last. With nav-street-name (Features "Prefer street
+// The step's road (field 2) into road; a step without one keeps the last. With nav-street-name (Navigation "Prefer street
 // names to road numbers") the road is the step's alone and gets the text of its cue (field 4, else 5: string 1, else 2)
 // as "road / cue" when it does not have it yet, as Google Maps names many roads by their number only and has the street
 // in the cue; nbt_cluster then shows the street name (ctext::preferStreet). Rainer Tok's, discussion 56, 2026-12-14.
@@ -841,7 +845,7 @@ int car_night()
     return atoi(p) != 0 ? 1 : 0;
 }
 
-// The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;
+// The car's position for Android Auto (Navigation "Car's GPS for the phone's maps *": boot.sh sets NBT_CAR_GPS=1;
 // Rainer Tok's, discussion 56, 2026-12-14): the plugin's line in /fs/ram3/nbt-aa-gps (aa_entry_plugin.cpp gpsLine)
 // goes to the session once a second while it is at most 30 s old; patches/nbt-aad-zz-sensor-gps.patch declares the
 // LOCATION sensor and sends it once the phone has started it.

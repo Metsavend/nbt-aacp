@@ -8,7 +8,7 @@ function Terminal_Size() {
 function Terminal_Connect() {
     terminal_view.reset();
     terminal_fit.fit();
-    const ws = terminal_socket = new WebSocket(addr + "/terminal?cols=" + terminal_view.cols + "&rows=" + terminal_view.rows);
+    const ws = terminal_socket = new WebSocket(addr + "/terminal?cols=" + terminal_view.cols + "&rows=" + terminal_view.rows + "&tok=" + wsTok);
     ws.binaryType = "arraybuffer";
     ws.onmessage = (event) => { if (ws === terminal_socket) terminal_view.write(new Uint8Array(event.data)); };
     ws.onclose = () => {

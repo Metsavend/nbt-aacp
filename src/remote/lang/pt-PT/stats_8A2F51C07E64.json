@@ -1,0 +1,23 @@
+{
+	"Statistics": "Estatísticas",
+	"Processor": "Processador",
+	"Memory in use": "Memória em uso",
+	"Refresh every (seconds)": "Atualizar a cada (segundos)",
+	"Partition": "Partição",
+	"Budget": "Orçamento",
+	"Program": "Programa",
+	"Priority": "Prioridade",
+	"Threads": "Threads",
+	"Private memory": "Memória privada",
+	"Bold: this web server. Private memory is an estimate and is looked up a few programs at a time.": "A negrito: este servidor web. A memória privada é uma estimativa e é consultada alguns programas de cada vez.",
+	"The last pictures of the live view, step by step": "As últimas imagens da vista em direto, passo a passo",
+	"After the one before": "Após a anterior",
+	"Waited for a new frame": "Espera por nova imagem",
+	"GPU": "GPU",
+	"Queued": "Em fila",
+	"Packing": "Compressão",
+	"Handed over": "Entregue",
+	"Frames since": "Imagens desde",
+	"Programs to show, e.g. HmiMain3D,nbt_remote": "Programas a mostrar, p. ex. HmiMain3D,nbt_remote",
+	"Together": "Total"
+}

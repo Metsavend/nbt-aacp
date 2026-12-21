@@ -275,7 +275,7 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
 
 ## The car's GPS
 
-Features > "Use the car's GPS in CarPlay / Android Auto" (`car-gps-on`, off by default, after a reboot; one switch for
+Navigation > "Car's GPS for the phone's maps" (`car-gps-on`, off by default, after a reboot; one switch for
 both). On, the iPhone is offered the car's position over iAP2 LocationInformation; whether and what it takes is the
 iPhone's decision. Off, nbt_carplay sends the same bytes as before the feature (host-tested on every kind of link), and
 there is no new file, log line or subscription.
