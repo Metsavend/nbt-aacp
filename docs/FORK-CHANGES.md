@@ -238,6 +238,15 @@ The head unit restarted on 2026-12-07 (a crash of the NVIDIA graphics driver, se
   written). A CarPlay session writes about 4 KB a minute (car 2026-12-03). `/fs/ram3/nbt-aa-logging` says it runs at
   this start. restart.sh's snapshot looks in both places; "Save diagnostic logs" takes `logs` and `logs.prev` as
   before. Tested on Linux (the placement, the line, the trimming) and in the emulator (the page); not car-tested.
+- **Logs in RAM capped** (2026-12-21): native_service cuts a log in `/fs/ram3/nbt-aa-native` or
+  `/fs/ram3/nbt-cluster.log` back to its `===` line once it passes 256 KB (every 5 s; spawn and boot.sh open them with
+  O_APPEND, so the writers go on at the new end) and keeps the newest 3 RAM session logs of each kind. Persistent
+  logging keeps its own 20 MB limit and is not cut.
+- **All logs off** (`logs-off` in the package, no menu switch yet; read at each start of the service): boot.sh exports
+  `NBT_AA_LOGS=off` and writes `/fs/ram3/nbt-aa-logs-off`; native_service sends every program's log to /dev/null but
+  `switch.log` (read for `AOA_PROTOCOL_OK`), native.log and nbt-cluster.log go there too, persistent logging,
+  gpu-watch and the copies below do not run, nbt_decoder silences FFmpeg, and the plugin's and natp's audio shim's
+  logs stop. `nbt-aa-boot.log` stays (64 KB at most): the installer reads the version from it.
 - **Copies when the state changes** (persistent logging off): CarPlay's logs (`carplay-N`, `nbt_decoder-N`) are copied
   to `logs` as `carplay-last.log` / `nbt_decoder-last.log` too; until 2026-12-07 only Android Auto's were, so nothing of
   a CarPlay session was kept.

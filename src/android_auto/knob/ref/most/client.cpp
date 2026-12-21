@@ -103,7 +103,10 @@ bool Client::send(const Msg& msg) {
     std::vector<uint8_t> body = buildMessage(m);
     p.insert(p.end(), body.begin(), body.end());
     while (p.size() % 4) p.push_back(0);
-    printf("[MOST] TX %04X->%04X %02X/%02X fkt=%03X op=%X tx=%u var=%u/%u tag=%u len=%u\n", m.src, m.dst, m.fblock, m.inst,
+    // only with the raw log (2026-12-21): nbt_cluster sends one message per drawing command, two log lines each in
+    // nbt-cluster.log (this one and DsiClient's) were MBs an hour while guiding
+    if (rawLog_)
+        printf("[MOST] TX %04X->%04X %02X/%02X fkt=%03X op=%X tx=%u var=%u/%u tag=%u len=%u\n", m.src, m.dst, m.fblock, m.inst,
            m.fkt, m.opType, m.txType, m.varTag, m.varVal, m.hdrTag, (unsigned)m.data.size());
     return dsi_.sendRequest(kReqProcessMessage, p);
 }
@@ -126,6 +129,7 @@ bool Client::start(const char* clientName) {
     snprintf(name_, sizeof(name_), "%s", clientName);
     started_ = true;
     lastHealthMs_ = nowMs();
+    if (getenv("NBT_MOST_RAW")) rawLog_ = true;   // the TX/RX lines back, for debugging (2026-12-21)
     dsi_.setQuiet(!rawLog_);
     dsi_.setCallbacks(&Client::attachedTramp, &Client::dataTramp, this);
     dsi_.setDetachCallback(&Client::detachedTramp);

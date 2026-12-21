@@ -11,6 +11,8 @@ P=/var/opt/hmi/data/rw/NbtAndroidAutoRT
 case $0 in */*) S=${0%/*} ;; *) S=. ;; esac
 R=/fs/ram3/nbt-aa-native
 LOG=/fs/ram3/nbt-aa-boot.log
+# about 2 KB per run (every service restart runs this again): started over past 64 KB (2026-12-21)
+if test -f $LOG; then n=`wc -c < $LOG`; if test $n -gt 65536; then : > $LOG; fi; fi
 exec >> $LOG 2>&1
 echo "=== boot.sh `date` (programs from $S)"
 # the version in use first (user 2026-12-07: every log says what is being debugged); native_service puts it at the top
@@ -19,6 +21,18 @@ V=`sed 1q $S/version 2>/dev/null`
 echo "version ${V:-unknown} (${S##*/})"
 # first (2026-12-06): disabled starts nothing, not even the shim's link for natp below
 if test -e $P/disabled; then echo 'disabled'; exit 0; fi
+# One switch for every log (logs-off in the package, 2026-12-21): native_service sends its programs' logs to /dev/null
+# (NBT_AA_LOGS=off; all but switch.log, which it reads), native.log and nbt-cluster.log go there too, the HMI plugin's
+# and natp's audio shim's logs see /fs/ram3/nbt-aa-logs-off (written here, before the shim's link below), and
+# persistent logging, gpu-watch and the copies into logs/ do not run. This log stays (the installer reads the version
+# from it). Without logs-off, native_service caps the logs in RAM (256 KB each, the newest 3 session logs of a kind).
+unset NBT_AA_LOGS
+rm -f /fs/ram3/nbt-aa-logs-off
+if test -e $P/logs-off; then
+  export NBT_AA_LOGS=off
+  echo off > /fs/ram3/nbt-aa-logs-off
+  echo 'logs: off (logs-off)'
+fi
 # CarPlay calls in the car's call audio (docs/CARPLAY.md): at every boot the shim is linked as natp's liba2i_client.so
 # (process manager link, memory only) before the starter launches natp, which waits for the HMI. Guard: a2i-shim.trying
 # is written before the link and removed once natp has run 60 s with the shim; still there at a boot (that boot did not
@@ -181,8 +195,9 @@ mkdir -p $L
 # keeps logs + logs.prev under 20 MB. Decided per service start: /fs/ram3/nbt-aa-logging tells the Logging page.
 # Off: only the copies below, taken when the service's state changes.
 NL=$R/native.log
+test -n "$NBT_AA_LOGS" && NL=/dev/null
 unset NBT_AA_LOG_DIR
-if test -e $P/session-logs; then
+if test -e $P/session-logs -a -z "$NBT_AA_LOGS"; then
   export NBT_AA_LOG_DIR=$L
   NL=$L/native.log
   echo on > /fs/ram3/nbt-aa-logging
@@ -197,7 +212,8 @@ export NBT_AA_VERSION="${V:-unknown}" NBT_AA_SLOT="${S##*/}"
 # car's GPS only at its start
 if test -e $P/car-gps-on; then export NBT_CAR_GPS=1; echo "car GPS for CarPlay / Android Auto: on"; fi
 cd $R
-NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >$NL 2>&1 &
+: > $NL   # new for this start; appended to (>> below), so that native_service can cut it back (log_cut)
+NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >>$NL 2>&1 &
 echo "native_service started pid=$!"
 
 # Android Auto turn-by-turn in the instrument cluster (arrow, distance, street, road shield, lanes; nbt_cluster draws only
@@ -216,7 +232,11 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
   test -z "$F15" -a -e $P/hud-6wa-std && F15=--6wa-std-hud
-  (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
+  # appended to, so that native_service can cut it back past 256 KB (log_cut); /dev/null with logs-off
+  CL=/fs/ram3/nbt-cluster.log
+  test -n "$NBT_AA_LOGS" && CL=/dev/null
+  : > $CL
+  (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null >> $CL 2>&1 &)
   echo 'cluster guidance started'
 fi
 
@@ -234,7 +254,7 @@ if test -e $P/trace-most -a -x $R/nbt_knob; then
   echo 'most boot trace started'
 fi
 # iDrive graphics hang recorder (2026-11-26): snapshots every 20 s from the first NVRM wait on, see gpu-watch.sh
-if test ! -e $P/gpu-watch.off -a -f $S/gpu-watch.sh; then
+if test ! -e $P/gpu-watch.off -a -z "$NBT_AA_LOGS" -a -f $S/gpu-watch.sh; then
   sh $S/gpu-watch.sh </dev/null >/dev/null 2>&1 &
 fi
 # optional read-only observer for the cluster investigation (touch $P/trace-cluster; writes $L/cluster-trace.txt)
@@ -244,8 +264,9 @@ if test -e $P/trace-cluster -a -f $P/cluster-trace.sh; then
 fi
 # Copies into $L whenever the public state changes (connecting, running, draining, ...), so the flash sees a few small
 # writes per session. The newest log of each session program as <kind>-last.log (carplay and nbt_decoder since
-# 2026-12-07: CarPlay's logs were never copied); not with persistent logging, which has them in $L already.
-(
+# 2026-12-07: CarPlay's logs were never copied); not with persistent logging, which has them in $L already. Not with
+# logs-off.
+test -z "$NBT_AA_LOGS" && (
   last=''
   while test -e $R/service.lock -o -z "$last"; do
     s=`cat /fs/ram3/nbt-aa-state 2>/dev/null | tr '\n' ' '`

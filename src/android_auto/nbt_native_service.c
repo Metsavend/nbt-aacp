@@ -208,6 +208,8 @@ static void log_trim(void)
     }
 }
 
+static void log_ram_keep(int k);
+
 /* where log goes (RAM, or the persistent folder for a session log) and the line it starts with */
 static const char* log_place(char* const args[], const char* log, char* path, size_t size, char* head, size_t hsize)
 {
@@ -223,7 +225,8 @@ static const char* log_place(char* const args[], const char* log, char* path, si
         snprintf(g_log_newest[k], sizeof(g_log_newest[k]), "%s", log);
         log_trim();
         snprintf(path, size, "%s/%s", g_log_dir, log);
-    }
+    } else if (k >= 0)
+        log_ram_keep(k);
     strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", gmtime(&now));
     n = (size_t)snprintf(head, hsize, "=== %s %s UTC, version %s (%s)%s:", log, date, version ? version : "unknown",
                          slot ? slot : "no slot", g_log_dir && k >= 0 ? ", persistent" : "");
@@ -236,12 +239,102 @@ static const char* log_place(char* const args[], const char* log, char* path, si
     return path;
 }
 
+/* ---- logs in RAM (2026-12-21) -----------------------------------------------------------------------------------
+ * NBT_AA_LOGS=off (boot.sh: logs-off in the package): every program's log goes to /dev/null, all but switch.log (read
+ * below for AOA_PROTOCOL_OK). Otherwise the logs in RAM are capped: a log in the runtime directory (or
+ * /fs/ram3/nbt-cluster.log) over LOG_RAM_CAP is cut back to its "===" first line (who wrote it) and a line saying so,
+ * looked at every 5 s (report); the writers have them open with O_APPEND (spawn, boot.sh), so they go on at the new
+ * end. Of each session kind (LOG_KINDS) only the newest LOG_RAM_KEEP stay in RAM (before, one per session stayed until
+ * the service ended). The persistent folder (NBT_AA_LOG_DIR) keeps its own limit (LOG_LIMIT) and is not cut. */
+#define LOG_RAM_CAP (256L * 1024)
+#define LOG_RAM_KEEP 3
+#define CLUSTER_LOG "/fs/ram3/nbt-cluster.log"
+static int g_logs_off;
+
+static void log_cut(const char* path)
+{
+    char head[400], line[120];
+    struct stat st;
+    ssize_t n = 0;
+    int fd, m;
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= LOG_RAM_CAP)
+        return;
+    fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        n = read(fd, head, sizeof(head));
+        close(fd);
+    }
+    if (n > 0) {
+        const char* nl = memchr(head, '\n', (size_t)n);
+        n = nl && !strncmp(head, "===", 3) ? nl - head + 1 : 0;
+    }
+    if (truncate(path, 0))
+        return;
+    fd = open(path, O_WRONLY | O_APPEND);
+    if (fd < 0)
+        return;
+    m = snprintf(line, sizeof(line), "[native] %lld.%03lld log cut at %ld bytes (limit %ld)\n", ms() / 1000,
+                 ms() % 1000, (long)st.st_size, LOG_RAM_CAP);
+    if ((n > 0 && write(fd, head, (size_t)n) < 0) || write(fd, line, (size_t)m) < 0) {
+    }
+    close(fd);
+}
+
+static void log_cap(void)
+{
+    static long long next;
+    DIR* d;
+    struct dirent* e;
+    const size_t len = 4;
+    if (g_logs_off || ms() < next)
+        return;
+    next = ms() + 5000;
+    d = opendir(".");
+    while (d && (e = readdir(d))) {
+        const size_t n = strlen(e->d_name);
+        if (n > len && !strcmp(e->d_name + n - len, ".log"))
+            log_cut(e->d_name);
+    }
+    if (d)
+        closedir(d);
+    log_cut(CLUSTER_LOG);
+}
+
+/* before a session log of kind k is opened in RAM: the oldest of its kind go until LOG_RAM_KEEP - 1 are left */
+static void log_ram_keep(int k)
+{
+    for (;;) {
+        DIR* d = opendir(".");
+        struct dirent* e;
+        struct stat st;
+        char oldest[256] = "";
+        time_t when = 0;
+        int count = 0;
+        while (d && (e = readdir(d))) {
+            if (log_kind(e->d_name) != k || stat(e->d_name, &st) || !S_ISREG(st.st_mode))
+                continue;
+            ++count;
+            if (!oldest[0] || st.st_mtime < when) {
+                snprintf(oldest, sizeof(oldest), "%s", e->d_name);
+                when = st.st_mtime;
+            }
+        }
+        if (d)
+            closedir(d);
+        if (count < LOG_RAM_KEEP || !oldest[0] || unlink(oldest))
+            return;
+        printf("[native] RAM logs: %s removed (the newest %d of its kind stay)\n", oldest, LOG_RAM_KEEP);
+    }
+}
+
 /* start args[0] in its own process group, stdin from input (or /dev/null), stdout+stderr to log (or /dev/null);
  * the log begins with log_place's line */
 static Child spawn(char* const args[], const char* input, const char* log)
 {
     Child c = {0, 0, 0};
     char path[200], head[400];
+    if (log && g_logs_off && strcmp(log, "switch.log"))
+        log = 0;
     if (log)
         log = log_place(args, log, path, sizeof(path), head, sizeof(head));
     c.pid = fork();
@@ -257,7 +350,7 @@ static Child spawn(char* const args[], const char* input, const char* log)
         dup2(fd, 0);
         if (fd > 2)
             close(fd);
-        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);   /* O_APPEND: log_cut */
         if (fd < 0)
             _exit(126);
         if (log && write(fd, head, strlen(head)) < 0) {
@@ -307,6 +400,7 @@ static void report(const char* state, unsigned session)
     }
     snprintf(g_last_state, sizeof(g_last_state), "%s", state);
     g_last_report = ms();
+    log_cap();   /* every 2 s with the state (keep_reported), at most every 5 s */
     /* the session's stage (step below) belongs to a session: gone when there is none */
     if (strcmp(state, "connecting") && strcmp(state, "starting_decoder") && strcmp(state, "running"))
         unlink(HMI_STEP_FILE);
@@ -1453,6 +1547,7 @@ int main(int argc, char** argv)
     g_log_dir = getenv("NBT_AA_LOG_DIR");
     if (g_log_dir && !g_log_dir[0])
         g_log_dir = 0;
+    g_logs_off = getenv("NBT_AA_LOGS") && !strcmp(getenv("NBT_AA_LOGS"), "off");
     {
         const char* version = getenv("NBT_AA_VERSION");
         const char* slot = getenv("NBT_AA_SLOT");
@@ -1461,7 +1556,7 @@ int main(int argc, char** argv)
         strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", gmtime(&now));
         printf("=== native.log %s UTC, version %s (%s)\n[native] session logs: %s%s\n", date,
                version ? version : "unknown", slot ? slot : "no slot", g_log_dir ? g_log_dir : "in RAM",
-               g_log_dir ? " (persistent logging)" : "");
+               g_log_dir ? " (persistent logging)" : g_logs_off ? " (off: logs-off)" : " (capped)");
     }
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);

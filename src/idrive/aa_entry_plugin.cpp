@@ -398,6 +398,7 @@ long long now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); retur
 void plog(const char* what,int a=0) {
     const char* const path="/fs/ram3/nbt-aa-plugin.log";
     struct stat st;
+    if(stat("/fs/ram3/nbt-aa-logs-off",&st)==0)return;   // logs-off in the package (boot.sh, 2026-12-21): neither log
     int flags=O_WRONLY|O_CREAT|O_APPEND;
     if(stat(path,&st)==0&&st.st_size>65536)flags=O_WRONLY|O_CREAT|O_TRUNC;
     int fd=open(path,flags,0644);
