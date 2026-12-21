@@ -8,7 +8,8 @@
 > This fork extends [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp) (`test/next`) with extra features car-tested on a **BMW F11 LCI** (`NBT_O16255A`, 6WA + LCI HUD):
 >
 > - **Zero-Config Wireless Android Auto** — Automatic Bluetooth RFCOMM trigger (no Head Unit Server needed) over TP-Link Archer T2U Nano (`2357:011e`), T3U (`2357:012d`), or onboard Wi-Fi ([Wireless Guide](docs/GUIDE-WIRELESS.md)).
-> - **Modern 3D Full-Colour Windscreen HUD** — 5-way mode (`Day` / `Night` / `Auto` / `2D` / `Off`), live top-line selector (`Street` / `ETA` / `Time + distance` / `Off`), full-height lane guidance, Waze & Google Maps speed-limit / camera signs, and a 30 s HUD Demo ([3D HUD Guide](docs/GUIDE-HUD-3D.md)).
+> - **Modern 3D Full-Colour Windscreen HUD** — 5-way mode (`Classic` / `Modern 3D` / `Street 3D` / `Sport Hollow` / `Minimal Bold`), live top-line selector (`Street` / `ETA` / `Time + distance` / **`Time + dist + fuel`** / `Off`), full-height lane guidance, Waze & Google Maps speed-limit / camera signs, and a 30 s HUD Demo ([3D HUD Guide](docs/GUIDE-HUD-3D.md)).
+> - **1-Click `Unlock SSH (ENET)` in Windows Installer** — Opens temporary SSH on original `HU_NBT` (`BTLD 00001275`) over ENET in ~15 seconds without paid codes (powered by [mmsa-tech/nbt-tool](https://github.com/mmsa-tech/nbt-tool); [Install Guide](docs/GUIDE-INSTALL.md)).
 > - **FAT32 USB `.zip` Updater** — Drop a release `.zip` on a FAT32 USB stick and update directly in iDrive (`Settings → Advanced → Update from USB`) with SHA-256 verification and A/B slot safety ([Install & Updates](docs/GUIDE-INSTALL.md)).
 > - **Phone Wi-Fi OTA Updates** — Upload `.zip` or `.exe` updates directly from your phone browser at `http://192.168.105.1:8000` over the car's Wi-Fi ([Install & Updates](docs/GUIDE-INSTALL.md)).
 > - **BMW NBT Coding & Troubleshooting Guides** — Full step-by-step checklists ([Coding Guide](docs/GUIDE-CODING.md) · [Troubleshooting](docs/GUIDE-TROUBLESHOOTING.md)).

@@ -16,6 +16,7 @@
 1. Download **`NBT-AndroidAuto-Installer-....exe`** from [GitHub Releases](https://github.com/Metsavend/nbt-aacp/releases).
 2. Connect the ENET cable to the car's OBD port and turn ignition **ON**.
 3. Run the installer:
+   - **Don't have SSH unlocked yet?** Click **`Unlock SSH (ENET)`** first (original `HU_NBT` / `BTLD 00001275` only; opens temporary SSH on port `22` in ~15 seconds without a reboot, powered by [mmsa-tech/nbt-tool](https://github.com/mmsa-tech/nbt-tool)).
    - Default NBT IP: `169.254.199.99` (the installer can also auto-discover it).
    - Default SSH port: `22` (use `31` if you unlocked SSH with HU Tool USB).
    - Enter your NBT SSH root password.
@@ -23,7 +24,7 @@
 5. Click **Reboot head unit**.
 6. After reboot, wait **2 minutes** while the red *"Checking new version for stability..."* banner counts down and turns green — do not turn off the car during this 2-minute check so the new A/B slot is marked `proven`.
 
-> **macOS / Linux users:** Download the `-python.zip` archive from Releases and run `python3 nbt_aa_installer.py` (or `--cli install`).
+> **macOS / Linux users:** Download the `-python.zip` archive from Releases, run `pip3 install -r requirements.txt`, and run `python3 nbt_aa_installer.py` (or `--cli install`). To use `Unlock SSH (ENET)` on macOS/Linux, place `app/nbt_ssh_open.py` from [mmsa-tech/nbt-tool](https://github.com/mmsa-tech/nbt-tool) next to `nbt_aa_installer.py` and run `--cli unlock-ssh`.
 
 ---
 
