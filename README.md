@@ -7,7 +7,7 @@
 >
 > This fork extends [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp) (`test/next`) with extra features car-tested on a **BMW F11 LCI** (`NBT_O16255A`, 6WA + LCI HUD):
 >
-> - **Zero-Config Wireless Android Auto** — Automatic Bluetooth RFCOMM trigger (no Head Unit Server needed) over TP-Link Archer T2U Nano (`2357:011e`), T3U (`2357:012d`), or onboard Wi-Fi ([Wireless Guide](docs/GUIDE-WIRELESS.md)).
+> - **Zero-Config Wireless Android Auto & CarPlay** — Automatic Bluetooth RFCOMM trigger (no Head Unit Server needed). Supported USB Wi-Fi sticks: **TP-Link Archer T2U Nano** (`2357:011e`), **T3U** (`2357:012d`), **T3U Nano** (`2357:012e`), **Mercusys MA30N** (`2c4e:010a`), or the NBT's **onboard Wi-Fi** (with external antenna) ([Wireless Guide](docs/GUIDE-WIRELESS.md)).
 > - **Modern 3D Full-Colour Windscreen HUD** — 5-way mode (`Classic` / `Modern 3D` / `Street 3D` / `Sport Hollow` / `Minimal Bold`), live top-line selector (`Street` / `ETA` / `Time + distance` / **`Time + dist + fuel`** / `Off`), full-height lane guidance, Waze & Google Maps speed-limit / camera signs, and a 30 s HUD Demo ([3D HUD Guide](docs/GUIDE-HUD-3D.md)).
 > - **1-Click `Unlock SSH (ENET)` in Windows Installer** — Opens temporary SSH on original `HU_NBT` (`BTLD 00001275`) over ENET in ~15 seconds without paid codes (powered by [mmsa-tech/nbt-tool](https://github.com/mmsa-tech/nbt-tool); [Install Guide](docs/GUIDE-INSTALL.md)).
 > - **FAT32 USB `.zip` Updater** — Drop a release `.zip` on a FAT32 USB stick and update directly in iDrive (`Settings → Advanced → Update from USB`) with SHA-256 verification and A/B slot safety ([Install & Updates](docs/GUIDE-INSTALL.md)).

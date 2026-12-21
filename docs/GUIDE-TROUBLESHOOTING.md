@@ -14,7 +14,7 @@
 5. Open the CarPlay status page (**hold BACK**) — it displays the exact live connection stage where it stopped.
 
 ## Wireless Android Auto Doesn't Connect
-1. Verify your USB Wi-Fi stick is a supported model: **TP-Link Archer T2U Nano (`2357:011e`)** or **T3U (`2357:012d`)**.
+1. Verify your USB Wi-Fi stick is a supported model: **TP-Link Archer T2U Nano (`2357:011e`)**, **T3U (`2357:012d`)**, **T3U Nano (`2357:012e`)**, or **Mercusys MA30N (`2c4e:010a`)**.
 2. Confirm **Settings → Features → Wireless: Android Auto instead of CarPlay** is **ticked**.
 3. Ensure your phone is paired to BMW Bluetooth and **Wireless Android Auto** is enabled in the phone's Android Auto settings.
 4. Wait ~15 seconds after NBT boot for the Wi-Fi AP and BT RFCOMM service to come up.
