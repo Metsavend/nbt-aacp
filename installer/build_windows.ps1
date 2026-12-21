@@ -8,7 +8,15 @@ Push-Location $PSScriptRoot
 try {
     $extraData = @()
     if (Test-Path "$PSScriptRoot\..\local\nbt_ssh_open.py") {
-        $extraData += @('--add-data', "$PSScriptRoot\..\local\nbt_ssh_open.py;.")
+        $extraData += @(
+            '--add-data', "$PSScriptRoot\..\local\nbt_ssh_open.py;.",
+            '--hidden-import', 'uuid',
+            '--hidden-import', 'dataclasses',
+            '--hidden-import', 'ipaddress',
+            '--hidden-import', 'logging',
+            '--hidden-import', 'math',
+            '--hidden-import', 'datetime'
+        )
     }
     & $Python -m PyInstaller --noconfirm --clean --onefile --windowed --name NBT-AndroidAuto-Installer `
         --add-data "$PSScriptRoot\payload;payload" @extraData --distpath dist --workpath build --specpath build "$PSScriptRoot\nbt_aa_installer.py"
