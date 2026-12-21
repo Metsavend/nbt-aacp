@@ -10,9 +10,11 @@ Choose **one** of these options:
 | --- | --- | --- |
 | **TP-Link Archer T2U Nano (AC600)** *(Recommended)* | `2357:011e` | Compact 5 GHz USB stick. Plug into the car's USB port. Car-tested with both Wireless AA & Wireless CarPlay. |
 | **TP-Link Archer T3U (AC1300)** | `2357:012d` | 5 GHz USB stick (RTL8812BU). Plug into the car's USB port. |
+| **TP-Link Archer T3U Nano (AC1300)** | `2357:012e` | Compact 5 GHz USB stick (RTL8812BU, same driver/firmware as T3U). Car-tested on F15 NBT. |
+| **Mercusys MA30N (AC1300 Nano)** | `2c4e:010a` | Compact 5 GHz USB stick (RTL8812BU). |
 | **NBT Onboard Wi-Fi (No Stick)** | Head unit's own Marvell 8688 module | Off by default. Enable in **Settings → Features → Wireless: use the head unit's own Wi-Fi**. **Requires an external Wi-Fi antenna** connected to the NBT (without the antenna, 2.4 GHz signal is weak and laggy). |
 
-> **Important:** Other USB Wi-Fi sticks (including **TP-Link Archer T2U Plus** or random RTL/Mediatek dongles) are **not supported**. Only USB IDs `2357:011e` and `2357:012d` are recognized.
+> **Important:** Other USB Wi-Fi sticks (including **TP-Link Archer T2U Plus** or random RTL/Mediatek dongles) are **not supported**. Only USB IDs `2357:011e`, `2357:012d`, `2357:012e`, and `2c4e:010a` are recognized.
 
 ---
 

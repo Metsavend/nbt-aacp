@@ -53,6 +53,7 @@
 const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x011e, "RTL8821AU", 0},   /* TP-Link Archer T2U Nano (FreeBSD rtwn: RTL8821AU) */
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
+    {0x2357, 0x012e, "RTL8812BU", 1},   /* TP-Link Archer T3U Nano */
     {0x2c4e, 0x010a, "RTL8812BU", 1},   /* Mercusys MA30N AC1300 Nano (Linux rtw88: rtw8822bu) */
     {0, 0, 0, 0}};
 /* BMW's media launcher (vdev-medialaunch) probes a USB device it does not know 2 to 3 s after it appears, with a USB
@@ -1055,8 +1056,9 @@ int main(int argc, char** argv)
         if (!id) {
             seen = 0;
             if (!waiting_said) {
-                say("wifi: waiting for a stick (%04x:%04x %s, %04x:%04x %s)", WUSB_IDS[0].vendor, WUSB_IDS[0].product,
-                    WUSB_IDS[0].name, WUSB_IDS[1].vendor, WUSB_IDS[1].product, WUSB_IDS[1].name);
+                const struct wusb_id* stick;
+                for (stick = WUSB_IDS; stick->vendor; ++stick)
+                    say("wifi: waiting for a stick, supported %04x:%04x %s", stick->vendor, stick->product, stick->name);
                 waiting_said = 1;
             }
             usleep(500000);
