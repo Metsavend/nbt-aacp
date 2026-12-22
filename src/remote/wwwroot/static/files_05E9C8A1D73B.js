@@ -225,17 +225,131 @@ cbSocketOnMessage.push((event) => {
     const btn = document.getElementById("ghCheckBtn"), sel = document.getElementById("ghRepoSelect");
     const status = document.getElementById("ghStatus"), out = document.getElementById("ghResult");
     if (!btn || !sel || !status || !out) return;
+    const installedCommit = "[[_proj_commit]]".replace(/\+.*$/, "").trim();
+    const installedDate = "[[_proj_commit_dt]]".trim();
+
+    async function loadOtaZip(url, filename, progFill, progWrap, loadBtn, msgEl) {
+        loadBtn.disabled = true;
+        progWrap.classList.remove("d-none");
+        progFill.style.width = "0%";
+        progFill.className = "progress-bar";
+        msgEl.textContent = "Downloading " + filename + " ...";
+        try {
+            const resp = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const total = parseInt(resp.headers.get("Content-Length") || "0", 10);
+            let blob;
+            if (resp.body && resp.body.getReader) {
+                const reader = resp.body.getReader(), chunks = [];
+                let got = 0;
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    chunks.push(value);
+                    got += value.byteLength;
+                    if (total > 0) {
+                        const pct = Math.min(100, Math.round(got * 100 / total));
+                        progFill.style.width = pct + "%";
+                        msgEl.textContent = "Downloading " + filename + ": " + pct + "% (" + Files_Size(got) + " / " + Files_Size(total) + ")";
+                    } else {
+                        msgEl.textContent = "Downloading " + filename + ": " + Files_Size(got);
+                    }
+                }
+                blob = new Blob(chunks, { type: "application/zip" });
+            } else {
+                blob = await resp.blob();
+            }
+            progFill.style.width = "100%";
+            progFill.classList.add("bg-success");
+            msgEl.textContent = "Verifying package ...";
+            const file = new File([blob], filename, { type: "application/zip" });
+            const pkgText = document.getElementById("updatePackage");
+            Updates_Busy(true);
+            updates_package = await Updates_Package(file);
+            if (pkgText) pkgText.textContent = "[[In this file:]] " + updates_package.version + " (" + updates_package.files + " [[files]], " + Files_Size(updates_package.blob.size) + ")";
+            Updates_Busy(false);
+            try {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                document.getElementById("updateInput").files = dt.files;
+            } catch (e) { }
+            msgEl.textContent = "Ready! Click Install above to flash " + updates_package.version + ".";
+            document.getElementById("updateForm").scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (err) {
+            progFill.classList.add("bg-danger");
+            msgEl.textContent = "Download failed: " + err;
+            Updates_Busy(false);
+        } finally {
+            loadBtn.disabled = false;
+        }
+    }
+
     btn.addEventListener("click", async () => {
         const repo = sel.value;
         btn.disabled = true;
         out.replaceChildren();
-        status.textContent = "Checking GitHub (" + repo + ") ...";
+        const curLabel = installedCommit && installedCommit != "-" ? "Installed: " + installedDate + " (" + installedCommit + ")" : "";
+        status.textContent = "Checking GitHub (" + repo + ") ..." + (curLabel ? " · " + curLabel : "");
         try {
+            if (repo === "Metsavend/nbt-aacp") {
+                try {
+                    const rOta = await fetch("https://raw.githubusercontent.com/" + repo + "/ota/latest.json?t=" + Date.now(), { cache: "no-store" });
+                    if (rOta.ok) {
+                        const ota = await rOta.json();
+                        const same = installedCommit && ota.commit &&
+                            installedCommit.slice(0, 7).toLowerCase() === String(ota.commit).slice(0, 7).toLowerCase();
+                        const card = document.createElement("div");
+                        card.className = "border rounded p-3 mb-3 " + (same ? "border-success bg-light" : "border-primary bg-light");
+                        const top = document.createElement("div");
+                        top.className = "d-flex justify-content-between align-items-center flex-wrap gap-2";
+                        const title = document.createElement("div");
+                        title.className = "fw-bold";
+                        title.textContent = "1-Click OTA: " + (ota.version || ota.commit);
+                        const badge = document.createElement("span");
+                        badge.className = "badge " + (same ? "bg-success" : "bg-primary");
+                        badge.textContent = same ? "Up to date (already installed)" : "Update available";
+                        top.append(title, badge);
+                        card.append(top);
+                        if (curLabel) {
+                            const sub = document.createElement("div");
+                            sub.className = "small text-muted mt-1";
+                            sub.textContent = curLabel + " · Released: " + (ota.date || "") + (ota.size ? " · " + Files_Size(ota.size) : "");
+                            card.append(sub);
+                        }
+                        if (Array.isArray(ota.changes) && ota.changes.length) {
+                            const ul = document.createElement("ul");
+                            ul.className = "small mb-2 mt-2 ps-3";
+                            for (const c of ota.changes) {
+                                const li = document.createElement("li");
+                                li.textContent = c;
+                                ul.append(li);
+                            }
+                            card.append(ul);
+                        }
+                        const loadBtn = document.createElement("button");
+                        loadBtn.type = "button";
+                        loadBtn.className = "btn btn-sm " + (same ? "btn-outline-secondary" : "btn-success");
+                        loadBtn.textContent = (same ? "Re-download & load into installer" : "Download & load into installer") +
+                            (ota.size ? " (" + Files_Size(ota.size) + ")" : "");
+                        const progWrap = document.createElement("div");
+                        progWrap.className = "progress mt-2 d-none";
+                        const progFill = document.createElement("div");
+                        progFill.className = "progress-bar";
+                        progWrap.append(progFill);
+                        const msgEl = document.createElement("div");
+                        msgEl.className = "small text-muted mt-1";
+                        const zipUrl = "https://raw.githubusercontent.com/" + repo + "/ota/" + (ota.file || "nbt-aa-update.zip");
+                        loadBtn.addEventListener("click", () => loadOtaZip(zipUrl, ota.file || "nbt-aa-update.zip", progFill, progWrap, loadBtn, msgEl));
+                        card.append(loadBtn, progWrap, msgEl);
+                        out.append(card);
+                    }
+                } catch (e) { }
+            }
             const resp = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=3", { headers: { Accept: "application/vnd.github+json" } });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
             const list = await resp.json();
             if (!Array.isArray(list) || !list.length) { status.textContent = "No releases found for " + repo + "."; return; }
-            status.textContent = "Latest releases on " + repo + ":";
+            status.textContent = "Releases on " + repo + (curLabel ? " · " + curLabel : "") + ":";
             for (const rel of list) {
                 const box = document.createElement("div");
                 box.className = "border rounded p-2 mb-2";
@@ -252,6 +366,22 @@ cbSocketOnMessage.push((event) => {
                 dt.textContent = (rel.published_at || "").slice(0, 10);
                 hdr.append(title, dt);
                 box.append(hdr);
+                if (rel.body && rel.body.trim()) {
+                    const det = document.createElement("details");
+                    det.className = "mt-1";
+                    const sum = document.createElement("summary");
+                    sum.className = "small text-muted";
+                    sum.style.cursor = "pointer";
+                    sum.textContent = "What's new";
+                    const pre = document.createElement("pre");
+                    pre.className = "small bg-light border rounded p-2 mt-1 mb-1";
+                    pre.style.whiteSpace = "pre-wrap";
+                    pre.style.maxHeight = "180px";
+                    pre.style.overflowY = "auto";
+                    pre.textContent = rel.body.trim().slice(0, 2000);
+                    det.append(sum, pre);
+                    box.append(det);
+                }
                 const assets = (rel.assets || []).filter((a) => /\.(zip|exe)$/i.test(a.name));
                 assets.sort((a, b) => (a.name.includes("Update") ? -1 : 0) - (b.name.includes("Update") ? -1 : 0));
                 if (assets.length) {
