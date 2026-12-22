@@ -295,6 +295,44 @@ cbSocketOnMessage.push((event) => {
         const curLabel = installedCommit && installedCommit != "-" ? "Installed: " + installedDate + " (" + installedCommit + ")" : "";
         status.textContent = "Checking GitHub (" + repo + ") ..." + (curLabel ? " · " + curLabel : "");
         try {
+            if (repo.indexOf("@") !== -1) {
+                const parts = repo.split("@"), slug = parts[0], branch = parts[1];
+                const resp = await fetch("https://api.github.com/repos/" + slug + "/actions/runs?branch=" + encodeURIComponent(branch) + "&status=success&per_page=5", { headers: { Accept: "application/vnd.github+json" } });
+                if (!resp.ok) throw new Error("HTTP " + resp.status);
+                const data = await resp.json(), runs = (data && data.workflow_runs) || [];
+                if (!runs.length) { status.textContent = "No successful CI builds found for " + repo + "."; return; }
+                status.textContent = "Latest " + branch + " CI builds on " + slug + (curLabel ? " · " + curLabel : "") + " (GitHub login required for Actions artifacts):";
+                for (const run of runs) {
+                    const sha = (run.head_sha || "").slice(0, 8);
+                    const same = installedCommit && sha && installedCommit.slice(0, 7).toLowerCase() === sha.slice(0, 7).toLowerCase();
+                    const box = document.createElement("div");
+                    box.className = "border rounded p-2 mb-2" + (same ? " border-success bg-light" : "");
+                    const hdr = document.createElement("div");
+                    hdr.className = "d-flex justify-content-between align-items-center flex-wrap gap-1";
+                    const title = document.createElement("a");
+                    title.href = run.html_url;
+                    title.target = "_blank";
+                    title.rel = "noopener";
+                    title.className = "fw-semibold text-decoration-none";
+                    title.textContent = "Build #" + run.run_number + " (" + sha + ") — " + (run.display_title || branch);
+                    const dt = document.createElement("small");
+                    dt.className = "text-muted";
+                    dt.textContent = (run.created_at || "").slice(0, 10) + (same ? " · Installed" : "");
+                    hdr.append(title, dt);
+                    const btnRow = document.createElement("div");
+                    btnRow.className = "mt-2";
+                    const link = document.createElement("a");
+                    link.href = run.html_url + "#artifacts";
+                    link.target = "_blank";
+                    link.rel = "noopener";
+                    link.className = "btn btn-sm btn-outline-primary";
+                    link.textContent = "Open build #" + run.run_number + " artifacts on GitHub";
+                    btnRow.append(link);
+                    box.append(hdr, btnRow);
+                    out.append(box);
+                }
+                return;
+            }
             if (repo === "Metsavend/nbt-aacp") {
                 try {
                     const rOta = await fetch("https://raw.githubusercontent.com/" + repo + "/ota/latest.json?t=" + Date.now(), { cache: "no-store" });
