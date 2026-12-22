@@ -35,6 +35,9 @@
                 <a class="nav-link" id="updates-tab" data-bs-toggle="tab" href="#updates" role="tab" aria-controls="updates" aria-selected="false" onclick="displayDefault()">[[Updates]]</a>
             </li>
             <li class="nav-item">
+                <a class="nav-link" id="addons-tab" data-bs-toggle="tab" href="#addons" role="tab" aria-controls="addons" aria-selected="false" onclick="displayDefault()">Add-ons</a>
+            </li>
+            <li class="nav-item">
                 <a class="nav-link" id="password-tab" data-bs-toggle="tab" href="#password" role="tab" aria-controls="password" aria-selected="false" onclick="displayDefault()">[[Password]]</a>
             </li>
             <li class="nav-item">
@@ -89,6 +92,50 @@
                         </div>
                         <div id="ghStatus" class="form-text mt-2">Uses your phone's mobile data to check GitHub Releases. Download the .zip / .exe and select it above to install.</div>
                         <div id="ghResult" class="mt-2"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="addons" role="tabpanel" aria-labelledby="addons-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="card-title mb-0">Installed NBT Add-ons &amp; Apps</h6>
+                            <button type="button" id="addonRefreshBtn" class="btn btn-outline-primary btn-sm">Refresh</button>
+                        </div>
+                        <div id="addonList" class="form-text">Open this tab to scan /var/opt/hmi/data/rw/Plugins...</div>
+                    </div>
+                </div>
+                <div class="card mt-3">
+                    <div class="card-body">
+                        <h6 class="card-title mb-2">Install Add-on / BMW App (.zip)</h6>
+                        <form id="addonForm">
+                            <div class="mb-3">
+                                <label for="addonFileInput" class="form-label">Select an NBT plugin or add-on archive (.zip with addon.json or *.manifest):</label>
+                                <input type="file" class="form-control" id="addonFileInput" accept=".zip" required>
+                                <div class="form-text" id="addonInfo">Installs safely into /var/opt/hmi/data/rw/Plugins/&lt;Name&gt;/ without touching CarPlay / Android Auto.</div>
+                            </div>
+                            <button type="submit" id="addonInstallBtn" class="btn btn-primary" disabled>Install Add-on</button>
+                        </form>
+                        <div id="addonProgressWrap" class="progress mt-3 d-none" style="height: 8px;">
+                            <div id="addonProgressBar" class="progress-bar bg-primary" style="width: 0%;"></div>
+                        </div>
+                        <div id="addonLog" class="border rounded p-2 mt-3 d-none" style="overflow-y: auto; max-height: 30vh; font-family: monospace; white-space: pre-wrap;"></div>
+                        <button type="button" id="addonRebootBtn" class="btn btn-dark mt-2 d-none" onclick="reboot()">[[Restart the head unit]]</button>
+                    </div>
+                </div>
+                <div class="card mt-3">
+                    <div class="card-body">
+                        <h6 class="card-title mb-2">Download Add-on from GitHub</h6>
+                        <div class="row g-2 align-items-center">
+                            <div class="col-sm-8">
+                                <input type="text" class="form-control form-control-sm" id="addonGhRepo" placeholder="owner/repo (e.g. Metsavend/nbt-bmw-apps)">
+                            </div>
+                            <div class="col-sm-4">
+                                <button type="button" id="addonGhCheckBtn" class="btn btn-outline-primary btn-sm w-100">Check Releases</button>
+                            </div>
+                        </div>
+                        <div id="addonGhStatus" class="form-text mt-2">Enter a GitHub repository to download its latest .zip release over mobile data.</div>
+                        <div id="addonGhResult" class="mt-2"></div>
                     </div>
                 </div>
             </div>

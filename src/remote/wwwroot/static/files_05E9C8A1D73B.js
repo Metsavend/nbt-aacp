@@ -409,3 +409,261 @@ cbSocketOnMessage.push((event) => {
         }
     });
 })();
+
+// --- NBT Add-ons & Apps manager (install/remove extra iDrive plugins safely alongside CarPlay/AA) ---
+(function () {
+    const tab = document.getElementById("addons-tab");
+    const listEl = document.getElementById("addonList");
+    const refreshBtn = document.getElementById("addonRefreshBtn");
+    const fileInput = document.getElementById("addonFileInput");
+    const infoEl = document.getElementById("addonInfo");
+    const installBtn = document.getElementById("addonInstallBtn");
+    const form = document.getElementById("addonForm");
+    const progWrap = document.getElementById("addonProgressWrap");
+    const progBar = document.getElementById("addonProgressBar");
+    const logEl = document.getElementById("addonLog");
+    const rebootBtn = document.getElementById("addonRebootBtn");
+    const ghRepo = document.getElementById("addonGhRepo");
+    const ghBtn = document.getElementById("addonGhCheckBtn");
+    const ghStatus = document.getElementById("addonGhStatus");
+    const ghResult = document.getElementById("addonGhResult");
+    if (!tab || !listEl || !form) return;
+
+    let parsedAddon = null;
+    const validName = (n) => /^[A-Za-z0-9_-]{1,64}$/.test(n) && n !== "NbtAndroidAuto" && n !== "NbtAndroidAutoRT";
+
+    async function readZipMap(file) {
+        const tailFrom = Math.max(0, file.size - 65560);
+        const tail = new Uint8Array(await file.slice(tailFrom).arrayBuffer()), tv = new DataView(tail.buffer);
+        let eocd = tail.length - 22;
+        while (eocd >= 0 && tv.getUint32(eocd, true) !== 0x06054b50) --eocd;
+        if (eocd < 0) throw "Not a valid .zip archive.";
+        const total = tv.getUint16(eocd + 10, true), cdSize = tv.getUint32(eocd + 12, true), cdOff = tv.getUint32(eocd + 16, true);
+        const cd = new Uint8Array(await file.slice(cdOff, cdOff + cdSize).arrayBuffer()), cv = new DataView(cd.buffer);
+        const entries = new Map();
+        for (let i = 0, pos = 0; i < total && pos + 46 <= cd.length; ++i) {
+            if (cv.getUint32(pos, true) !== 0x02014b50) break;
+            const method = cv.getUint16(pos + 10, true), csz = cv.getUint32(pos + 20, true), usz = cv.getUint32(pos + 24, true);
+            const nlen = cv.getUint16(pos + 28, true), xlen = cv.getUint16(pos + 30, true), clen = cv.getUint16(pos + 32, true);
+            const loff = cv.getUint32(pos + 42, true);
+            const name = new TextDecoder().decode(cd.subarray(pos + 46, pos + 46 + nlen)).replaceAll("\\", "/");
+            if (!name.endsWith("/")) entries.set(name, { method, csz, usz, loff });
+            pos += 46 + nlen + xlen + clen;
+        }
+        const readEntry = async (e) => {
+            const lh = new DataView(await file.slice(e.loff, e.loff + 30).arrayBuffer());
+            const off = e.loff + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+            const raw = file.slice(off, off + e.csz);
+            if (e.method === 0) return new Uint8Array(await raw.arrayBuffer());
+            if (e.method === 8) return await Updates_UnpackRaw(raw);
+            throw "Unsupported zip compression method " + e.method;
+        };
+        return { entries, readEntry };
+    }
+
+    async function parseAddonZip(file) {
+        const { entries, readEntry } = await readZipMap(file);
+        // Mode 1: explicit addon.json manifest
+        let mfKey = null;
+        for (const k of entries.keys()) if (k === "addon.json" || k.endsWith("/addon.json")) { mfKey = k; break; }
+        if (mfKey) {
+            const prefix = mfKey.slice(0, mfKey.length - 10);
+            const mf = JSON.parse(new TextDecoder().decode(await readEntry(entries.get(mfKey))));
+            if (!validName(mf.name || "")) throw "Invalid add-on name in addon.json.";
+            if (!Array.isArray(mf.files) || !mf.files.length) throw "addon.json has no files.";
+            const plan = [];
+            for (const f of mf.files) {
+                const e = entries.get(prefix + f.source);
+                if (!e) throw "Missing file in zip: " + f.source;
+                if (!f.target || !f.target.startsWith("/var/opt/hmi/data/rw/") || f.target.includes("..") || f.target.includes("/NbtAndroidAuto"))
+                    throw "Disallowed target path: " + f.target;
+                plan.push({ entry: e, target: f.target });
+            }
+            return { name: mf.name, version: mf.version || "", plan, readEntry };
+        }
+        // Mode 2: zero-config standard BMW iDrive plugin zip containing *.manifest
+        let plugMf = null;
+        for (const k of entries.keys()) if (k.endsWith(".manifest") && !k.includes("NbtAndroidAuto")) { plugMf = k; break; }
+        if (!plugMf) throw "No addon.json or *.manifest found in this .zip.";
+        const slash = plugMf.lastIndexOf("/");
+        const prefix = slash >= 0 ? plugMf.slice(0, slash + 1) : "";
+        const base = plugMf.slice(slash + 1, plugMf.length - 9);
+        if (!validName(base)) throw "Invalid plugin name: " + base;
+        const plan = [];
+        for (const [k, e] of entries.entries()) {
+            if (!k.startsWith(prefix)) continue;
+            const rel = k.slice(prefix.length);
+            if (!rel || rel.includes("..")) continue;
+            plan.push({ entry: e, target: "/var/opt/hmi/data/rw/Plugins/" + base + "/" + rel });
+        }
+        return { name: base, version: "", plan, readEntry };
+    }
+
+    async function refreshAddons() {
+        listEl.textContent = "Scanning /var/opt/hmi/data/rw/Plugins...";
+        try {
+            const r = await fetch("/folder?path=" + encodeURIComponent("/var/opt/hmi/data/rw/Plugins"));
+            if (!r.ok) { listEl.textContent = "Could not list Plugins folder (" + r.status + ")."; return; }
+            const data = await r.json();
+            const items = (data.entries || data.items || []).filter((e) => e.dir || e.type === "dir" || e.kind === "d");
+            const addons = items.map((e) => e.name).filter((n) => n && n !== "." && n !== ".." && n !== "NbtAndroidAuto");
+            listEl.replaceChildren();
+            if (!addons.length) {
+                listEl.textContent = "No extra add-ons installed yet. Core CarPlay / Android Auto (NbtAndroidAuto) is protected.";
+                return;
+            }
+            for (const name of addons) {
+                const row = document.createElement("div");
+                row.className = "d-flex justify-content-between align-items-center border rounded p-2 mb-2";
+                const left = document.createElement("div");
+                const strong = document.createElement("strong");
+                strong.textContent = name;
+                const sub = document.createElement("div");
+                sub.className = "small text-muted";
+                sub.textContent = "/var/opt/hmi/data/rw/Plugins/" + name;
+                left.append(strong, sub);
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "btn btn-sm btn-danger";
+                rm.textContent = "Remove";
+                rm.addEventListener("click", async () => {
+                    if (!confirm("Remove add-on \"" + name + "\" from the head unit?")) return;
+                    rm.disabled = true;
+                    try {
+                        const res = await fetch("/addon-remove", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                            body: "name=" + encodeURIComponent(name)
+                        });
+                        if (!res.ok) throw "HTTP " + res.status;
+                        rebootBtn.classList.remove("d-none");
+                        await refreshAddons();
+                    } catch (err) {
+                        alert("Failed to remove " + name + ": " + err);
+                        rm.disabled = false;
+                    }
+                });
+                row.append(left, rm);
+                listEl.append(row);
+            }
+        } catch (err) {
+            listEl.textContent = "Scan failed: " + err;
+        }
+    }
+
+    tab.addEventListener("shown.bs.tab", refreshAddons);
+    refreshBtn.addEventListener("click", refreshAddons);
+
+    fileInput.addEventListener("change", async () => {
+        parsedAddon = null;
+        installBtn.disabled = true;
+        const f = fileInput.files && fileInput.files[0];
+        if (!f) { infoEl.textContent = "Select a .zip archive to install."; return; }
+        infoEl.textContent = "Reading " + f.name + "...";
+        try {
+            parsedAddon = await parseAddonZip(f);
+            infoEl.textContent = "Ready: " + parsedAddon.name + (parsedAddon.version ? " (" + parsedAddon.version + ")" : "") +
+                " — " + parsedAddon.plan.length + " files";
+            installBtn.disabled = false;
+        } catch (err) {
+            infoEl.textContent = "Error: " + err;
+        }
+    });
+
+    form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (!parsedAddon) return;
+        installBtn.disabled = true;
+        progWrap.classList.remove("d-none");
+        progBar.style.width = "0%";
+        logEl.classList.remove("d-none");
+        logEl.textContent = "Installing " + parsedAddon.name + "...\n";
+        try {
+            const dirs = new Set();
+            for (const item of parsedAddon.plan) {
+                const d = item.target.slice(0, item.target.lastIndexOf("/"));
+                if (d) dirs.add(d);
+            }
+            for (const d of dirs) {
+                logEl.textContent += "mkdir " + d + "\n";
+                const mr = await fetch("/addon-mkdir", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: "path=" + encodeURIComponent(d)
+                });
+                if (!mr.ok) throw "mkdir failed for " + d + " (HTTP " + mr.status + ")";
+            }
+            let done = 0;
+            for (const item of parsedAddon.plan) {
+                const bytes = await parsedAddon.readEntry(item.entry);
+                logEl.textContent += "upload " + item.target + " (" + bytes.length + " B)\n";
+                const ur = await fetch("/upload?path=" + encodeURIComponent(item.target) + "&program=auto", {
+                    method: "POST",
+                    body: new Blob([bytes])
+                });
+                if (!ur.ok) throw "upload failed for " + item.target + " (HTTP " + ur.status + ")";
+                ++done;
+                progBar.style.width = Math.round((done / parsedAddon.plan.length) * 100) + "%";
+            }
+            logEl.textContent += "Done! Restart the head unit to load " + parsedAddon.name + ".\n";
+            rebootBtn.classList.remove("d-none");
+            await refreshAddons();
+        } catch (err) {
+            logEl.textContent += "FAILED: " + err + "\n";
+        } finally {
+            installBtn.disabled = false;
+        }
+    });
+
+    if (ghBtn && ghRepo) {
+        ghBtn.addEventListener("click", async () => {
+            const repo = (ghRepo.value || "").trim();
+            if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+                ghStatus.textContent = "Enter a valid GitHub repo like Metsavend/nbt-bmw-apps";
+                return;
+            }
+            ghBtn.disabled = true;
+            ghStatus.textContent = "Checking GitHub releases for " + repo + "...";
+            ghResult.replaceChildren();
+            try {
+                const r = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=3", {
+                    headers: { "Accept": "application/vnd.github+json" }
+                });
+                if (!r.ok) throw "GitHub HTTP " + r.status;
+                const rels = await r.json();
+                if (!rels.length) { ghStatus.textContent = "No releases found on " + repo + "."; return; }
+                ghStatus.textContent = "Latest releases on " + repo + ":";
+                for (const rel of rels) {
+                    const box = document.createElement("div");
+                    box.className = "border rounded p-2 mb-2";
+                    const title = document.createElement("strong");
+                    title.textContent = rel.name || rel.tag_name;
+                    box.append(title);
+                    const zips = (rel.assets || []).filter((a) => /\.zip$/i.test(a.name));
+                    const links = document.createElement("div");
+                    links.className = "d-flex flex-wrap gap-2 mt-2";
+                    for (const a of zips) {
+                        const link = document.createElement("a");
+                        link.href = a.browser_download_url;
+                        link.className = "btn btn-sm btn-success";
+                        link.textContent = "Download " + a.name + " (" + Files_Size(a.size) + ")";
+                        links.append(link);
+                    }
+                    if (!zips.length) {
+                        const none = document.createElement("div");
+                        none.className = "small text-muted mt-1";
+                        none.textContent = "No .zip assets in this release.";
+                        box.append(none);
+                    } else {
+                        box.append(links);
+                    }
+                    ghResult.append(box);
+                }
+            } catch (err) {
+                ghStatus.textContent = "Could not reach GitHub: " + err;
+            } finally {
+                ghBtn.disabled = false;
+            }
+        });
+    }
+})();

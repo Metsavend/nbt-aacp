@@ -1603,6 +1603,51 @@ bool saveSetting(const char* key, const Str& value) {
     if (!readFile(g_confPath, &text)) text = "# nbt_remote (docs/REMOTE.md); restart it after a change by hand\n";
     return writeFile(g_confPath, conf::change(text, key, value));
 }
+bool validAddonName(const Str& n) {
+    if (n.empty() || n.size() > 64) return false;
+    if (n == "NbtAndroidAuto" || n == "NbtAndroidAutoRT") return false;
+    for (size_t i = 0; i < n.size(); ++i) {
+        const char ch = n[i];
+        const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+bool validAddonPath(const Str& p) {
+    const Str root = "/var/opt/hmi/data/rw/";
+    if (p.size() <= root.size() || p.compare(0, root.size(), root) != 0) return false;
+    if (p.find("..") != Str::npos || p.find('\0') != Str::npos) return false;
+    if (p.find("/NbtAndroidAuto") != Str::npos) return false;
+    return true;
+}
+bool mkdirs(const Str& path) {
+    for (size_t i = 1; i < path.size(); ++i) {
+        if (path[i] == '/') {
+            const Str sub = path.substr(0, i);
+            mkdir(sub.c_str(), 0755);
+        }
+    }
+    if (mkdir(path.c_str(), 0755) == 0 || errno == EEXIST) {
+        struct stat st;
+        return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    }
+    return false;
+}
+bool rmTree(const Str& path) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0) return errno == ENOENT;
+    if (!S_ISDIR(st.st_mode)) return unlink(path.c_str()) == 0;
+    DIR* d = opendir(path.c_str());
+    if (!d) return false;
+    struct dirent* e;
+    bool ok = true;
+    while ((e = readdir(d)) != 0) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (!rmTree(path + "/" + e->d_name)) ok = false;
+    }
+    closedir(d);
+    return rmdir(path.c_str()) == 0 && ok;
+}
 void post(Conn* c, const web::Request& r) {
     Map f = web::fields(r.body);
     if (r.path == "/password") {
@@ -1629,6 +1674,22 @@ void post(Conn* c, const web::Request& r) {
     } else if (r.path == "/reboot") {
         say("web: %s reboots the head unit", c->peer.c_str());
         jobStart(c, Job::kReboot, "");
+    } else if (r.path == "/addon-mkdir") {
+        const Str p = folder::clean(f["path"]);
+        if (!validAddonPath(p)) { respondError(c, 403, "Forbidden"); return; }
+        const Str full = settings::g_top + p;
+        if (!mkdirs(full)) { respondError(c, 500, "Failed to create directory"); return; }
+        respond(c, 200, "OK", "application/json", "{\"ok\":true}", "Cache-Control: no-store\r\n");
+    } else if (r.path == "/addon-remove") {
+        const Str name = f["name"];
+        if (!validAddonName(name)) { respondError(c, 403, "Forbidden"); return; }
+        const Str pdir = settings::g_top + Str("/var/opt/hmi/data/rw/Plugins/") + name;
+        const Str rtdir = settings::g_top + Str("/var/opt/hmi/data/rw/") + name + "RT";
+        const bool ok1 = rmTree(pdir);
+        const bool ok2 = rmTree(rtdir);
+        say("web: %s removed add-on %s (plugin=%d rt=%d)", c->peer.c_str(), name.c_str(), ok1 ? 1 : 0, ok2 ? 1 : 0);
+        if (!ok1 && !ok2) { respondError(c, 500, "Failed to remove add-on"); return; }
+        respond(c, 200, "OK", "application/json", "{\"ok\":true}", "Cache-Control: no-store\r\n");
     } else if (r.path == "/menu") {              // a control of the plugin's menu: its action, its value
         const menu::Did did = menu::act((unsigned)strtoul(f["action"].c_str(), 0, 10), atoi(f["value"].c_str()), f["live"] == "1", slotInUse());
         if (f["live"] != "1") say("web: %s: menu, action %s, value %s%s", c->peer.c_str(), f["action"].c_str(), f["value"].c_str(), did == menu::kUnknown ? ": unknown" : "");
