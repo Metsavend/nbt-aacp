@@ -367,7 +367,54 @@ static void keep_reported(unsigned session)
 static int g_stick_present; /* find_phone saw the stick */
 /* "Wireless CarPlay / Android Auto" unticked: no stick, no own module, at once (the bridge board is not meant) */
 #define WIFI_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off"
-static int wireless_off(void) { return access(WIFI_OFF, F_OK) == 0; }
+#define WIFI_SLEEP_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-sleep-off"
+#define KEYPOS_FILE "/fs/ram3/nbt-aa-keyposition"
+
+/* Optional (Wireless > "Turn off Wi-Fi 30 s after car locks", file wifi-sleep-off):
+ * Reads /fs/ram3/nbt-aa-keyposition written by the plugin from CDS driving.keyPosition.
+ * Stops nbt_wifi when running==0 && accessory==0 persists for >= 30 s so the phone
+ * drops the car's Wi-Fi shortly after locking; restarts immediately on accessory/running==1. */
+static int wifi_car_off(void)
+{
+    static long long off_since;
+    static int was_sleeping;
+    char b[192] = "";
+    FILE* f;
+    int off = 0;
+    if (access(WIFI_SLEEP_OFF, F_OK) != 0) {
+        off_since = 0;
+        was_sleeping = 0;
+        return 0;
+    }
+    f = fopen(KEYPOS_FILE, "r");
+    if (!f) {
+        off_since = 0;
+        was_sleeping = 0;
+        return 0;
+    }
+    if (fread(b, 1, sizeof(b) - 1, f) > 0)
+        off = strstr(b, "\"running\":0") != 0 && strstr(b, "\"accessory\":0") != 0;
+    fclose(f);
+    if (!off) {
+        if (was_sleeping) {
+            printf("[native] local wireless: car awake again (keyPosition), re-enabling Wi-Fi\n");
+            was_sleeping = 0;
+        }
+        off_since = 0;
+        return 0;
+    }
+    if (!off_since)
+        off_since = ms();
+    if (ms() - off_since < 30000)
+        return 0;
+    if (!was_sleeping) {
+        printf("[native] local wireless: car off for 30 s (keyPosition running=0 accessory=0), stopping Wi-Fi\n");
+        was_sleeping = 1;
+    }
+    return 1;
+}
+
+static int wireless_off(void) { return access(WIFI_OFF, F_OK) == 0 || wifi_car_off(); }
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
  * no phone, no board, no stick. Only with WIFI_ONBOARD_ON (off without it since 2026-12-17: the module needs the car's Wi-Fi
  * antenna; with it a phone saw -43 dBm, without it -80 to -87 at the head unit on one car and no phone ever joined on another) */
