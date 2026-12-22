@@ -263,16 +263,20 @@ cbSocketOnMessage.push((event) => {
             progFill.classList.add("bg-success");
             msgEl.textContent = "Verifying package ...";
             const file = new File([blob], filename, { type: "application/zip" });
-            const pkgText = document.getElementById("updatePackage");
+            const pkgText = document.getElementById("updateVersion");
+            const fileInput = document.getElementById("fileInput");
             Updates_Busy(true);
             updates_package = await Updates_Package(file);
             if (pkgText) pkgText.textContent = "[[In this file:]] " + updates_package.version + " (" + updates_package.files + " [[files]], " + Files_Size(updates_package.blob.size) + ")";
+            if (fileInput) {
+                fileInput.required = false;
+                try {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    fileInput.files = dt.files;
+                } catch (e) { }
+            }
             Updates_Busy(false);
-            try {
-                const dt = new DataTransfer();
-                dt.items.add(file);
-                document.getElementById("updateInput").files = dt.files;
-            } catch (e) { }
             msgEl.textContent = "Ready! Click Install above to flash " + updates_package.version + ".";
             document.getElementById("updateForm").scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (err) {
