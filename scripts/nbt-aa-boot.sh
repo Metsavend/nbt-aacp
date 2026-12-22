@@ -301,6 +301,7 @@ fi
       last="$s"
       echo "`date +%T` $s" >> $L/states.txt
       cp /fs/ram3/nbt-aa-plugin.log /fs/ram3/nbt-aa-boot.log $L/ 2>/dev/null
+      cp /fs/ram3/nbt-bt-shim.log /fs/ram3/nbt-bt-aa.log $L/ 2>/dev/null
       if test -z "$NBT_AA_LOG_DIR"; then
         cp $R/native.log $L/ 2>/dev/null
         for k in capture decoder hwvideo carplay nbt_decoder; do

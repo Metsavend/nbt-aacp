@@ -514,7 +514,10 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     }
     printf("AA_WIFI_LISTENING port=%d (also probing leased phone:%d for Head Unit Server after 8s)\n",
            AA_WIFI_PORT, AA_WIFI_PORT);
-    aa_bt_start(&g_up, AA_WIFI_PORT);
+    if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/bt-shim.on", F_OK) == 0)
+        puts("AA_BT_SKIPPED reason=bt-shim.on (using legacy bt-shim daemon)");
+    else
+        aa_bt_start(&g_up, AA_WIFI_PORT);
     next_connect = now_ms() + 8000;
 
     while (!g_stop && g_up_now) {

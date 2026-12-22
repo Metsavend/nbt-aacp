@@ -159,6 +159,7 @@
       <raAction id="3201"/>
       <raAction id="3204"/>
       <raAction id="3207"/>
+      <raAction id="3210"/>
       <!-- "HUD arrow style" (Navigation -> page 71): Classic / Modern 3D / Street 3D / Sport Hollow / Minimal Bold, live -->
       <hmiAction id="3401" target="71"/>
       <raAction id="3810"/>
@@ -368,6 +369,7 @@
       <raBoolModel id="3202"/>
       <raBoolModel id="3205"/>
       <raBoolModel id="3208"/>
+      <raBoolModel id="3211"/>
       <raBoolModel id="3302"/>
       <textIdModel id="3402" textId="239" preinst="false"/>
       <textIdModel id="3800" textId="244" preinst="false"/>
@@ -551,6 +553,7 @@
           <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto"/>
           <checkbox id="3203" action="3204" model="3205" text="Use the head unit's own Wi-Fi"/>
           <checkbox id="3206" action="3207" model="3208" text="Android Auto instead of CarPlay"/>
+          <checkbox id="3209" action="3210" model="3211" text="Wireless AA: legacy BT shim (older NBT) *"/>
         </components>
       </hmiState>
       <hmiState id="66" parentId="40" textModel="3722" text="Sound">
