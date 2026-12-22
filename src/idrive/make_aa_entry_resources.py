@@ -132,6 +132,9 @@ GERMAN = {
     301: 'HUD-Kopfzeile',
     302: 'HUD-Elemente',
     303: 'HUD-Hardwaremodus',
+    304: 'Update von USB',
+    305: 'Update von USB installieren',
+    306: 'Update von USB installieren und neu starten?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -249,6 +252,9 @@ ENGLISH = {
     301: 'HUD top line',
     302: 'HUD elements',
     303: 'HUD hardware mode',
+    304: 'Update from USB',
+    305: 'Install update from USB',
+    306: 'Install update from USB and reboot?',
 }
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)

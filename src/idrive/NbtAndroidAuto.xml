@@ -132,6 +132,11 @@
       <hmiAction id="716" target="44"/>
       <hmiAction id="80" target="33"/>
       <hmiAction id="1026" target="52"/>
+      <!-- Update from USB (System -> pages 83, 84) -->
+      <hmiAction id="3901" target="83"/>
+      <hmiAction id="3931" target="84"/>
+      <raAction id="3936"/>
+      <raAction id="3938"/>
       <hmiAction id="1089" target="56"/>
       <raAction id="3301"/>
       <raAction id="725"/>
@@ -297,6 +302,12 @@
       <raBoolModel id="797"/>
       <raBoolModel id="788"/>
       <raBoolModel id="782"/>
+      <!-- Update from USB (pages 83, 84) -->
+      <textIdModel id="3902" textId="304" preinst="false"/>
+      <raDataModel id="3920"/>
+      <raDataModel id="3921"/>
+      <textIdModel id="3932" textId="305" preinst="false"/>
+      <textIdModel id="3934" textId="306" preinst="false"/>
     </models>
     <events>
       <actionEvent id="785" action="727"/>
@@ -547,9 +558,25 @@
       <hmiState id="42" parentId="40" textModel="6005" text="System">
         <components>
           <button id="4460" action="4461" model="6069" text="Developer Options"/>
+          <button id="3900" action="3901" model="3902" text="Update from USB"/>
           <button id="826" action="716" model="753" text="Reset"/>
           <button id="86" action="80" model="82" text="Reboot"/>
           <button id="1025" action="1026" model="1027" text="About"/>
+        </components>
+      </hmiState>
+      <!-- Update from USB (pages 83, 84): status/progress lines + Install button -->
+      <hmiState id="83" parentId="42" textModel="3902" text="Update from USB">
+        <components>
+          <label id="3910" model="3920" text=""><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="3911" model="3921" text=""><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="3930" action="3931" model="3932" text="Install update from USB"/>
+        </components>
+      </hmiState>
+      <hmiState id="84" parentId="83" textModel="3902" text="Update from USB">
+        <components>
+          <label id="3933" model="3934" text="Install update from USB and reboot?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="3935" action="3936" model="757" text="Yes"/>
+          <button id="3937" action="3938" model="758" text="No"/>
         </components>
       </hmiState>
       <!-- Developer Options: what is rarely needed (owner 2026-12-21) -->
