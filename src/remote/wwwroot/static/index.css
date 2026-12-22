@@ -1,23 +1,387 @@
-body {
+/* BMW iDrive / M-Sport Dark Cockpit Theme for nbt_remote */
+:root {
+    --bmw-bg: #0b0e14;
+    --bmw-surface: #131822;
+    --bmw-surface-2: #1a2130;
+    --bmw-border: rgba(255, 255, 255, 0.09);
+    --bmw-border-strong: rgba(255, 255, 255, 0.16);
+    --bmw-text: #e8edf5;
+    --bmw-muted: #93a1b8;
+    --bmw-blue: #1c69d4;
+    --bmw-blue-bright: #3b8bff;
+    --bmw-cyan: #009ada;
+    --bmw-red: #e22718;
+    --bmw-amber: #ff8a1f;
+    --bmw-green: #1ea866;
+}
+
+html, body {
+    background-color: var(--bmw-bg) !important;
+    background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(28, 105, 212, 0.18), transparent 70%),
+        radial-gradient(ellipse 50% 35% at 90% 100%, rgba(255, 138, 31, 0.07), transparent 70%);
+    background-attachment: fixed;
+    color: var(--bmw-text) !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     overflow-y: scroll;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* BMW M-Sport tri-color top accent bar */
+body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--bmw-cyan) 0%, var(--bmw-blue) 45%, var(--bmw-red) 100%);
+    z-index: 2000;
+}
+
+.container {
+    max-width: 980px;
+}
+
+/* Navbar */
+nav.navbar {
+    padding-top: 14px !important;
+    padding-bottom: 10px !important;
+}
+
+.tbBtn {
+    border-radius: 999px !important;
+    padding: 6px 14px !important;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    border: 1px solid var(--bmw-border-strong) !important;
+    transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tbBtn.btn-dark {
+    background: var(--bmw-surface-2) !important;
+    color: var(--bmw-text) !important;
+}
+
+.tbBtn.btn-dark:hover {
+    background: #232d40 !important;
+    box-shadow: 0 0 0 2px rgba(59, 139, 255, 0.25);
+}
+
+.tbBtn.btn-danger {
+    background: rgba(226, 39, 24, 0.18) !important;
+    border-color: rgba(226, 39, 24, 0.45) !important;
+    color: #ff7b72 !important;
+}
+
+.tbBtn.btn-danger:hover {
+    background: rgba(226, 39, 24, 0.32) !important;
+    color: #fff !important;
+}
+
+/* Scrollable pill-style tabs */
+.nav-tabs {
+    border-bottom: 1px solid var(--bmw-border) !important;
+    gap: 6px;
+    padding-bottom: 8px;
+    margin-bottom: 14px !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.nav-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.nav-tabs .nav-link {
+    color: var(--bmw-muted) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: 999px !important;
+    padding: 7px 15px !important;
+    font-size: 0.9rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.nav-tabs .nav-link:hover {
+    color: var(--bmw-text) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.nav-tabs .nav-link.active {
+    color: #fff !important;
+    background: linear-gradient(135deg, var(--bmw-blue), #144fa3) !important;
+    border-color: rgba(59, 139, 255, 0.5) !important;
+    box-shadow: 0 4px 14px rgba(28, 105, 212, 0.35);
 }
 
 .tab-pane.fade {
-    transition: opacity 0.05s linear;
+    transition: opacity 0.08s linear;
 }
-  
+
 .tab-pane.fade.show {
     opacity: 1;
 }
 
-a {
+/* Cards & surfaces */
+.card {
+    background: var(--bmw-surface) !important;
+    border: 1px solid var(--bmw-border) !important;
+    border-radius: 14px !important;
+    color: var(--bmw-text) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.card-title, h1, h2, h3, h4, h5, h6 {
+    color: #f4f7fc !important;
+    letter-spacing: -0.01em;
+}
+
+body .bg-light, body .bg-white, .table-light, .table-light > th, .table-light > td, .table thead, .table thead tr, .table thead th {
+    background-color: var(--bmw-surface-2) !important;
+    color: var(--bmw-text) !important;
+    --bs-table-bg: var(--bmw-surface-2);
+    --bs-table-color: var(--bmw-text);
+}
+
+body .border {
+    border-color: var(--bmw-border) !important;
+}
+
+body .border-primary {
+    border-color: rgba(59, 139, 255, 0.55) !important;
+    box-shadow: 0 0 0 1px rgba(59, 139, 255, 0.15) inset;
+}
+
+body .border-success {
+    border-color: rgba(30, 168, 102, 0.55) !important;
+}
+
+body .text-muted, body .form-text, body small.text-muted, body summary, body summary.text-muted {
+    color: #a8b7ce !important;
+}
+
+body .text-dark, body .text-body {
+    color: var(--bmw-text) !important;
+}
+
+/* Links */
+body a {
+    color: #79b8ff !important;
     text-decoration: none !important;
 }
 
-a:hover {
+body a:hover {
+    color: #a8d1ff !important;
     text-decoration: underline !important;
+}
+
+body a.btn-success, body a.btn-primary {
+    color: #fff !important;
+}
+
+body a.btn-outline-secondary {
+    color: #d0dbeb !important;
+}
+
+body a.btn-outline-primary {
+    color: #79b8ff !important;
+}
+
+/* Form controls */
+.form-label {
+    color: #cbd6e6 !important;
+    font-weight: 500;
+    font-size: 0.9rem;
+}
+
+.form-control, .form-select {
+    background-color: #0e131c !important;
+    color: var(--bmw-text) !important;
+    border: 1px solid var(--bmw-border-strong) !important;
+    border-radius: 10px !important;
+    padding: 0.52rem 0.78rem;
+}
+
+.form-control:focus, .form-select:focus {
+    background-color: #0e131c !important;
+    color: #fff !important;
+    border-color: var(--bmw-blue-bright) !important;
+    box-shadow: 0 0 0 3px rgba(59, 139, 255, 0.22) !important;
+}
+
+.form-control::file-selector-button {
+    background: var(--bmw-surface-2) !important;
+    color: var(--bmw-text) !important;
+    border: 0;
+    border-right: 1px solid var(--bmw-border-strong);
+    margin-right: 12px;
+    padding: 0.52rem 0.9rem;
+    font-weight: 500;
+}
+
+.form-control::file-selector-button:hover {
+    background: #243045 !important;
+}
+
+.form-select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2393a1b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+}
+
+.form-check-input {
+    background-color: #0e131c !important;
+    border-color: var(--bmw-border-strong) !important;
+}
+
+.form-check-input:checked {
+    background-color: var(--bmw-blue) !important;
+    border-color: var(--bmw-blue-bright) !important;
+}
+
+/* Buttons */
+.btn {
+    border-radius: 10px !important;
+    font-weight: 500;
+    transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, var(--bmw-blue-bright), var(--bmw-blue)) !important;
+    border-color: rgba(59, 139, 255, 0.6) !important;
+    box-shadow: 0 4px 12px rgba(28, 105, 212, 0.3);
+}
+
+.btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #22c074, var(--bmw-green)) !important;
+    border-color: rgba(34, 192, 116, 0.55) !important;
+    box-shadow: 0 4px 12px rgba(30, 168, 102, 0.28);
+}
+
+.btn-outline-primary {
+    color: #63a4ff !important;
+    border-color: rgba(59, 139, 255, 0.5) !important;
+    background: rgba(28, 105, 212, 0.08) !important;
+}
+
+.btn-outline-primary:hover:not(:disabled) {
+    color: #fff !important;
+    background: var(--bmw-blue) !important;
+}
+
+.btn-outline-secondary {
+    color: #b7c4d8 !important;
+    border-color: var(--bmw-border-strong) !important;
+    background: rgba(255, 255, 255, 0.03) !important;
+}
+
+.btn-outline-secondary:hover:not(:disabled) {
+    color: #fff !important;
+    background: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Progress bars & badges */
+.progress {
+    background-color: #0e131c !important;
+    border: 1px solid var(--bmw-border);
+    border-radius: 999px !important;
+    height: 10px;
+}
+
+.progress-bar {
+    background: linear-gradient(90deg, var(--bmw-cyan), var(--bmw-blue-bright));
+    border-radius: 999px;
+}
+
+.progress-bar.bg-success {
+    background: linear-gradient(90deg, #1ea866, #2bd484) !important;
+}
+
+.badge.bg-primary {
+    background: linear-gradient(135deg, var(--bmw-blue-bright), var(--bmw-blue)) !important;
+}
+
+.badge.bg-success {
+    background: var(--bmw-green) !important;
+}
+
+/* Tables & lists (Files, Settings, Stats) */
+.table {
+    color: var(--bmw-text) !important;
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--bmw-text);
+    --bs-table-border-color: var(--bmw-border);
+    --bs-table-hover-bg: rgba(255, 255, 255, 0.04);
+    --bs-table-hover-color: #fff;
+}
+
+.table thead th {
+    color: var(--bmw-muted) !important;
+    font-weight: 600;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom-color: var(--bmw-border-strong) !important;
+}
+
+.list-group-item {
+    background-color: var(--bmw-surface-2) !important;
+    color: var(--bmw-text) !important;
+    border-color: var(--bmw-border) !important;
+}
+
+/* Alerts, modals & preformatted logs */
+.alert-success {
+    background: rgba(30, 168, 102, 0.15) !important;
+    border-color: rgba(30, 168, 102, 0.4) !important;
+    color: #7ee2b0 !important;
+}
+
+.alert-danger {
+    background: rgba(226, 39, 24, 0.16) !important;
+    border-color: rgba(226, 39, 24, 0.45) !important;
+    color: #ff948d !important;
+}
+
+.alert-info, .alert-secondary {
+    background: rgba(59, 139, 255, 0.12) !important;
+    border-color: rgba(59, 139, 255, 0.35) !important;
+    color: #b4d2ff !important;
+}
+
+.modal-content {
+    background: var(--bmw-surface) !important;
+    color: var(--bmw-text) !important;
+    border: 1px solid var(--bmw-border-strong) !important;
+    border-radius: 14px !important;
+}
+
+.modal-header, .modal-footer {
+    border-color: var(--bmw-border) !important;
+}
+
+pre, code {
+    color: #c9d6ea !important;
+}
+
+pre.bg-light {
+    background-color: #0e131c !important;
+    border-color: var(--bmw-border) !important;
 }
 
 #tasks_area::first-line {
     font-weight: bold;
+    color: var(--bmw-amber);
 }
