@@ -215,6 +215,7 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   # layout by itself; touch $P/cluster-f15-hud to force it. On a 6WB it is left unused
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
+  test -z "$F15" -a -e $P/hud-6wa-std && F15=--6wa-std-hud
   (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   echo 'cluster guidance started'
 fi

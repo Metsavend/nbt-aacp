@@ -114,6 +114,19 @@
       <raAction id="4172"/>
       <raAction id="1131"/>
       <raAction id="4404"/>
+      <raAction id="4182"/>
+      <raAction id="4189"/>
+      <combinedAction id="4184"><actions><raAction id="4185"/><hmiAction id="4186" target="79"/></actions></combinedAction>
+      <raAction id="4202"/>
+      <raAction id="4209"/>
+      <combinedAction id="4204"><actions><raAction id="4205"/><hmiAction id="4206" target="80"/></actions></combinedAction>
+      <hmiAction id="4501" target="81"/>
+      <raAction id="4511"/>
+      <raAction id="4514"/>
+      <raAction id="4517"/>
+      <raAction id="4520"/>
+      <raAction id="4523"/>
+      <raAction id="4526"/>
       <raAction id="3001"/>
       <hmiAction id="3101" target="61"/>
       <hmiAction id="4461" target="77"/>
@@ -265,6 +278,19 @@
       <textIdModel id="6068" textId="298" preinst="false"/>
       <raBoolModel id="1132"/>
       <raBoolModel id="4405"/>
+      <raListModel id="4181" modelType="Language"/>
+      <raListModel id="4188" modelType="Choice"/>
+      <raListModel id="4201" modelType="Language"/>
+      <raListModel id="4208" modelType="Choice"/>
+      <textIdModel id="6070" textId="300" preinst="false"/>
+      <textIdModel id="6071" textId="301" preinst="false"/>
+      <textIdModel id="6072" textId="302" preinst="false"/>
+      <raBoolModel id="4512"/>
+      <raBoolModel id="4515"/>
+      <raBoolModel id="4518"/>
+      <raBoolModel id="4521"/>
+      <raBoolModel id="4524"/>
+      <raBoolModel id="4527"/>
       <raBoolModel id="3002"/>
       <textIdModel id="6069" textId="299" preinst="false"/>
       <raBoolModel id="3302"/>
@@ -287,6 +313,8 @@
       <actionEvent id="4083" action="4084"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
+      <actionEvent id="4183" action="4184"/>
+      <actionEvent id="4203" action="4204"/>
       <!-- "Manage Bluetooth devices": ten of them, used in turn (a focus event is refused from its 11th use on) -->
       <focusEvent id="4440" targetModel="4435"/>
       <focusEvent id="4441" targetModel="4435"/>
@@ -370,6 +398,7 @@
           <label id="5003" model="6013" text="Use CarPlay / Android Auto wirelessly with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4430" model="4431" action="4432"><properties><property id="6" value="41,*"/></properties></list>
           <button id="4433" action="4434" model="6015" text="Manage Bluetooth devices"/>
+          <checkbox id="4525" action="4526" model="4527" text="Turn off Wi-Fi 30 s after car locks"/>
         </components>
       </hmiState>
       <!-- the selection pages: a list of the options (settings.hpp kChoices), a check mark at the chosen one -->
@@ -483,11 +512,33 @@
           <checkbox id="1130" action="1131" model="1132" text="Show directions in cluster / HUD"/>
           <!-- decoder.speedlimit "both": the phone map's speed limit sign; greyed out while the directions are off -->
           <checkbox id="4403" action="4404" model="4405" text="Show speed limit"/>
+          <list id="4180" model="4181" action="4182"/>
+          <list id="4200" model="4201" action="4202"/>
+          <button id="4500" action="4501" model="6072" text="HUD elements"/>
+          <checkbox id="4522" action="4523" model="4524" text="6WA Standard HUD (F15 CN) *"/>
           <checkbox id="4409" action="1115" model="1116" text="Mute audio when announcing navigation"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
           <!-- page 61; greyed out while the car's GPS is not offered -->
           <button id="3100" action="3101" model="3102" text="Dead reckoning"/>
+        </components>
+      </hmiState>
+      <hmiState id="79" parentId="58" textModel="6070" text="HUD arrow style">
+        <components>
+          <list id="4187" model="4188" action="4189"/>
+        </components>
+      </hmiState>
+      <hmiState id="80" parentId="58" textModel="6071" text="HUD top line">
+        <components>
+          <list id="4207" model="4208" action="4209"/>
+        </components>
+      </hmiState>
+      <hmiState id="81" parentId="58" textModel="6072" text="HUD elements">
+        <components>
+          <checkbox id="4510" action="4511" model="4512" text="Show maneuver arrows"/>
+          <checkbox id="4513" action="4514" model="4515" text="Show distance text"/>
+          <checkbox id="4516" action="4517" model="4518" text="Show distance bar"/>
+          <checkbox id="4519" action="4520" model="4521" text="Show lane guidance"/>
         </components>
       </hmiState>
       <!-- System -->

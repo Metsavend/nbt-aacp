@@ -2480,7 +2480,7 @@ static void sn_readback_poll(int reader_on)
 {
     const int flag = sn_readback_on();
     const enum sn_rb_state st = sn_rb_decide(flag, g_car.get_bits != 0, g_sn.rb_failed);
-    const int want = sn_rb_want_active(flag, g_car.get_bits != 0, g_sn.rb_failed, reader_on, g_carplay, g_hw.active);
+    const int want = sn_rb_want_active(flag, g_car.get_bits != 0, g_sn.rb_failed, reader_on, 1, g_hw.active);
     if (st == SN_RB_OFF) {
         if (g_sn.rb_enabled)
             say("screen-nav: readback off (decoder.snreadback-off): key frames again");
@@ -2495,7 +2495,7 @@ static void sn_readback_poll(int reader_on)
         }
         g_sn.rb_first_logged = 0;
         g_sn.rb_sign_logged = 0;
-    } else if (st == SN_RB_NO_SYM && reader_on && g_carplay && g_hw.active) {
+    } else if (st == SN_RB_NO_SYM && reader_on && g_hw.active) {
         if (!g_sn.rb_fail_file)
             sn_rb_write_fail_file();
         if (!g_sn.rb_unavail_logged) {
@@ -2615,12 +2615,14 @@ static void sn_off(void)
             g_sn.showing = 0;
             say("screen-nav: off, its arrow cleared");
         }
-        if (g_sn.uv_raw) {
-            free(g_sn.uv_raw);
-            g_sn.uv_raw = 0;
-            g_sn.uv_raw_cap = 0;
+        if (!g_sn.sign) {
+            if (g_sn.uv_raw) {
+                free(g_sn.uv_raw);
+                g_sn.uv_raw = 0;
+                g_sn.uv_raw_cap = 0;
+            }
+            sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
         }
-        sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
     }
     if (!g_sn.sign && g_sn.uv) {
         free(g_sn.uv);
@@ -2844,7 +2846,7 @@ static void* sn_thread(void* arg)
         const long long t0 = now_us();
         /* the sign only while Waze guides (its AltScreen card in nav.state): not for Apple or Google Maps, and not
          * without a route (before: whenever the Waze arrows were on) */
-        const int other = 0, need = sign && sn_waze_guiding();
+        const int other = 0, need = sign && (!g_carplay || sn_waze_guiding());
         if (!need)
             prev_sig.valid = 0;
         int pic = 0, got_chroma = 0;
@@ -3115,7 +3117,7 @@ static void settings_poll(long long now)
         say("screen-nav %s", sn_on ? "on" : "off");
     static int said;
     const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
-    const int sign = sign_flag && sn_on;   /* Waze's only: Apple and Google Maps keep their own guidance */
+    const int sign = sign_flag;   /* Waze/map speed-limit sign OCR for both CarPlay and Android Auto */
     if (sign_flag && !sign && !said) {
         said = 1;
         say("speed sign: only for Waze, with \"Show Waze arrows from the CarPlay picture\"");

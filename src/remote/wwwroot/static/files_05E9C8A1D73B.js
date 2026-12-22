@@ -98,8 +98,64 @@ document.getElementById("filesArea").addEventListener("drop", (e) => { e.prevent
 async function Updates_Unpack(blob) {
     return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
 }
+async function Updates_UnpackRaw(blob) {
+    return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+}
+async function Updates_PackZlib(blob) {
+    return new Blob([await new Response(blob.stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer()]);
+}
+async function Updates_PackageZip(file, not) {
+    const tailFrom = Math.max(0, file.size - 65560);
+    const tail = new Uint8Array(await file.slice(tailFrom).arrayBuffer()), tv = new DataView(tail.buffer);
+    let eocd = tail.length - 22;
+    while (eocd >= 0 && tv.getUint32(eocd, true) !== 0x06054b50) --eocd;
+    if (eocd < 0) throw not;
+    const total = tv.getUint16(eocd + 10, true), cdSize = tv.getUint32(eocd + 12, true), cdOff = tv.getUint32(eocd + 16, true);
+    const cd = new Uint8Array(await file.slice(cdOff, cdOff + cdSize).arrayBuffer()), cv = new DataView(cd.buffer);
+    const parts = new Map();
+    for (let i = 0, pos = 0; i < total && pos + 46 <= cd.length; ++i) {
+        if (cv.getUint32(pos, true) !== 0x02014b50) break;
+        const method = cv.getUint16(pos + 10, true), csz = cv.getUint32(pos + 20, true), usz = cv.getUint32(pos + 24, true);
+        const nlen = cv.getUint16(pos + 28, true), xlen = cv.getUint16(pos + 30, true), clen = cv.getUint16(pos + 32, true);
+        const loff = cv.getUint32(pos + 42, true);
+        const name = new TextDecoder().decode(cd.subarray(pos + 46, pos + 46 + nlen)).replaceAll("\\", "/");
+        parts.set(name, { method, csz, usz, loff });
+        pos += 46 + nlen + xlen + clen;
+    }
+    let prefix = null;
+    for (const k of parts.keys()) {
+        if (k === "manifest.json") { prefix = ""; break; }
+        if (k.endsWith("/manifest.json")) { prefix = k.slice(0, k.length - 13); break; }
+    }
+    if (prefix === null) throw not;
+    const readEntry = async (e) => {
+        const lh = new DataView(await file.slice(e.loff, e.loff + 30).arrayBuffer());
+        const off = e.loff + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+        const raw = file.slice(off, off + e.csz);
+        if (e.method === 0) return new Uint8Array(await raw.arrayBuffer());
+        if (e.method === 8) return await Updates_UnpackRaw(raw);
+        throw not;
+    };
+    const manifest = JSON.parse(new TextDecoder().decode(await readEntry(parts.get(prefix + "manifest.json"))));
+    if (manifest.layout != "slots") throw not;
+    let head = "NBTUPDATE2\nversion " + manifest.version + "\n";
+    const blobs = [];
+    for (const f of manifest.files) {
+        const e = parts.get(prefix + f.source);
+        if (!e || e.usz != f.size) throw not;
+        const plain = await readEntry(e);
+        const packed = await Updates_PackZlib(new Blob([plain]));
+        head += f.mode + " " + f.size + " " + f.sha256 + " " + packed.size + " " + f.target + "\n";
+        blobs.push(packed);
+    }
+    return { version: manifest.version, files: blobs.length, blob: new Blob([head + "\n", ...blobs]) };
+}
 async function Updates_Package(file) {       // resolves to { version, files, blob }; throws what is wrong
     const not = "[[This is not an installer of NBT Android Auto / CarPlay, or one this page cannot read.]]";
+    const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (sig.length === 4 && sig[0] === 0x50 && sig[1] === 0x4B && sig[2] === 0x03 && sig[3] === 0x04) {
+        return await Updates_PackageZip(file, not);
+    }
     const magic = [0x4D, 0x45, 0x49, 0x0C, 0x0B, 0x0A, 0x0B, 0x0E], cookie = 88, from = Math.max(0, file.size - 65536);
     const end = new Uint8Array(await file.slice(from).arrayBuffer());
     let at = end.length - cookie;
@@ -165,3 +221,191 @@ cbSocketOnMessage.push((event) => {
     result.textContent = d.state == "done" ? "[[Installed. It runs after the next restart of the head unit:]] " + d.message : d.message;
     document.getElementById("updateReboot").classList.toggle("d-none", d.state != "done");
 });
+(function () {
+    const btn = document.getElementById("ghCheckBtn"), sel = document.getElementById("ghRepoSelect");
+    const status = document.getElementById("ghStatus"), out = document.getElementById("ghResult");
+    if (!btn || !sel || !status || !out) return;
+    const installedCommit = "[[_proj_commit]]".replace(/\+.*$/, "").trim();
+    const installedDate = "[[_proj_commit_dt]]".trim();
+
+    async function loadOtaZip(url, filename, progFill, progWrap, loadBtn, msgEl) {
+        loadBtn.disabled = true;
+        progWrap.classList.remove("d-none");
+        progFill.style.width = "0%";
+        progFill.className = "progress-bar";
+        msgEl.textContent = "Downloading " + filename + " ...";
+        try {
+            const resp = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const total = parseInt(resp.headers.get("Content-Length") || "0", 10);
+            let blob;
+            if (resp.body && resp.body.getReader) {
+                const reader = resp.body.getReader(), chunks = [];
+                let got = 0;
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    chunks.push(value);
+                    got += value.byteLength;
+                    if (total > 0) {
+                        const pct = Math.min(100, Math.round(got * 100 / total));
+                        progFill.style.width = pct + "%";
+                        msgEl.textContent = "Downloading " + filename + ": " + pct + "% (" + Files_Size(got) + " / " + Files_Size(total) + ")";
+                    } else {
+                        msgEl.textContent = "Downloading " + filename + ": " + Files_Size(got);
+                    }
+                }
+                blob = new Blob(chunks, { type: "application/zip" });
+            } else {
+                blob = await resp.blob();
+            }
+            progFill.style.width = "100%";
+            progFill.classList.add("bg-success");
+            msgEl.textContent = "Verifying package ...";
+            const file = new File([blob], filename, { type: "application/zip" });
+            const pkgText = document.getElementById("updateVersion");
+            const fileInput = document.getElementById("fileInput");
+            Updates_Busy(true);
+            updates_package = await Updates_Package(file);
+            if (pkgText) pkgText.textContent = "[[In this file:]] " + updates_package.version + " (" + updates_package.files + " [[files]], " + Files_Size(updates_package.blob.size) + ")";
+            if (fileInput) {
+                fileInput.required = false;
+                try {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    fileInput.files = dt.files;
+                } catch (e) { }
+            }
+            Updates_Busy(false);
+            msgEl.textContent = "Ready! Click Install above to flash " + updates_package.version + ".";
+            document.getElementById("updateForm").scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (err) {
+            progFill.classList.add("bg-danger");
+            msgEl.textContent = "Download failed: " + err;
+            Updates_Busy(false);
+        } finally {
+            loadBtn.disabled = false;
+        }
+    }
+
+    btn.addEventListener("click", async () => {
+        const repo = sel.value;
+        btn.disabled = true;
+        out.replaceChildren();
+        const curLabel = installedCommit && installedCommit != "-" ? "Installed: " + installedDate + " (" + installedCommit + ")" : "";
+        status.textContent = "Checking GitHub (" + repo + ") ..." + (curLabel ? " · " + curLabel : "");
+        try {
+            if (repo === "Metsavend/nbt-aacp") {
+                try {
+                    const rOta = await fetch("https://raw.githubusercontent.com/" + repo + "/ota/latest.json?t=" + Date.now(), { cache: "no-store" });
+                    if (rOta.ok) {
+                        const ota = await rOta.json();
+                        const same = installedCommit && ota.commit &&
+                            installedCommit.slice(0, 7).toLowerCase() === String(ota.commit).slice(0, 7).toLowerCase();
+                        const card = document.createElement("div");
+                        card.className = "border rounded p-3 mb-3 " + (same ? "border-success bg-light" : "border-primary bg-light");
+                        const top = document.createElement("div");
+                        top.className = "d-flex justify-content-between align-items-center flex-wrap gap-2";
+                        const title = document.createElement("div");
+                        title.className = "fw-bold";
+                        title.textContent = "1-Click OTA: " + (ota.version || ota.commit);
+                        const badge = document.createElement("span");
+                        badge.className = "badge " + (same ? "bg-success" : "bg-primary");
+                        badge.textContent = same ? "Up to date (already installed)" : "Update available";
+                        top.append(title, badge);
+                        card.append(top);
+                        if (curLabel) {
+                            const sub = document.createElement("div");
+                            sub.className = "small text-muted mt-1";
+                            sub.textContent = curLabel + " · Released: " + (ota.date || "") + (ota.size ? " · " + Files_Size(ota.size) : "");
+                            card.append(sub);
+                        }
+                        if (Array.isArray(ota.changes) && ota.changes.length) {
+                            const ul = document.createElement("ul");
+                            ul.className = "small mb-2 mt-2 ps-3";
+                            for (const c of ota.changes) {
+                                const li = document.createElement("li");
+                                li.textContent = c;
+                                ul.append(li);
+                            }
+                            card.append(ul);
+                        }
+                        const loadBtn = document.createElement("button");
+                        loadBtn.type = "button";
+                        loadBtn.className = "btn btn-sm " + (same ? "btn-outline-secondary" : "btn-success");
+                        loadBtn.textContent = (same ? "Re-download & load into installer" : "Download & load into installer") +
+                            (ota.size ? " (" + Files_Size(ota.size) + ")" : "");
+                        const progWrap = document.createElement("div");
+                        progWrap.className = "progress mt-2 d-none";
+                        const progFill = document.createElement("div");
+                        progFill.className = "progress-bar";
+                        progWrap.append(progFill);
+                        const msgEl = document.createElement("div");
+                        msgEl.className = "small text-muted mt-1";
+                        const zipUrl = "https://raw.githubusercontent.com/" + repo + "/ota/" + (ota.file || "nbt-aa-update.zip");
+                        loadBtn.addEventListener("click", () => loadOtaZip(zipUrl, ota.file || "nbt-aa-update.zip", progFill, progWrap, loadBtn, msgEl));
+                        card.append(loadBtn, progWrap, msgEl);
+                        out.append(card);
+                    }
+                } catch (e) { }
+            }
+            const resp = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=3", { headers: { Accept: "application/vnd.github+json" } });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const list = await resp.json();
+            if (!Array.isArray(list) || !list.length) { status.textContent = "No releases found for " + repo + "."; return; }
+            status.textContent = "Releases on " + repo + (curLabel ? " · " + curLabel : "") + ":";
+            for (const rel of list) {
+                const box = document.createElement("div");
+                box.className = "border rounded p-2 mb-2";
+                const hdr = document.createElement("div");
+                hdr.className = "d-flex justify-content-between align-items-center flex-wrap gap-1";
+                const title = document.createElement("a");
+                title.href = rel.html_url;
+                title.target = "_blank";
+                title.rel = "noopener";
+                title.className = "fw-semibold text-decoration-none";
+                title.textContent = (rel.name || rel.tag_name) + (rel.prerelease ? " (pre-release)" : "");
+                const dt = document.createElement("small");
+                dt.className = "text-muted";
+                dt.textContent = (rel.published_at || "").slice(0, 10);
+                hdr.append(title, dt);
+                box.append(hdr);
+                if (rel.body && rel.body.trim()) {
+                    const det = document.createElement("details");
+                    det.className = "mt-1";
+                    const sum = document.createElement("summary");
+                    sum.className = "small text-muted";
+                    sum.style.cursor = "pointer";
+                    sum.textContent = "What's new";
+                    const pre = document.createElement("pre");
+                    pre.className = "small bg-light border rounded p-2 mt-1 mb-1";
+                    pre.style.whiteSpace = "pre-wrap";
+                    pre.style.maxHeight = "180px";
+                    pre.style.overflowY = "auto";
+                    pre.textContent = rel.body.trim().slice(0, 2000);
+                    det.append(sum, pre);
+                    box.append(det);
+                }
+                const assets = (rel.assets || []).filter((a) => /\.(zip|exe)$/i.test(a.name));
+                assets.sort((a, b) => (a.name.includes("Update") ? -1 : 0) - (b.name.includes("Update") ? -1 : 0));
+                if (assets.length) {
+                    const links = document.createElement("div");
+                    links.className = "d-flex flex-wrap gap-2 mt-2";
+                    for (const a of assets) {
+                        const link = document.createElement("a");
+                        link.href = a.browser_download_url;
+                        link.className = "btn btn-sm " + (/Update.*\.zip$/i.test(a.name) ? "btn-success" : "btn-outline-secondary");
+                        link.textContent = "Download " + a.name + " (" + Files_Size(a.size) + ")";
+                        links.append(link);
+                    }
+                    box.append(links);
+                }
+                out.append(box);
+            }
+        } catch (err) {
+            status.textContent = "Could not reach GitHub (" + err + "). Make sure your phone has mobile data or internet access.";
+        } finally {
+            btn.disabled = false;
+        }
+    });
+})();

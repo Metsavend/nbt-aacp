@@ -86,7 +86,7 @@ GERMAN = {
     # About (Settings, user 2026-12-06)
     144: 'Info',
     145: 'NBT AACP, CarPlay und Android Auto fuer BMW NBT',
-    146: '\u00a9 2026 Valentin Radu. Alle Rechte vorbehalten.',
+    146: '\u00a9 2026 Valentin Radu | Contributor: Rainer Tok',
     147: 'https://github.com/valinet/nbt-android-auto',
     148: 'Freie Software, nur nicht-kommerzielle Nutzung.',
     150: 'Neu starten und Slot A verwenden',
@@ -128,6 +128,9 @@ GERMAN = {
     290: 'Tasten weiterleiten',
     298: 'BMW-App',
     299: 'Entwickleroptionen',
+    300: 'HUD-Pfeilstil',
+    301: 'HUD-Kopfzeile',
+    302: 'HUD-Elemente',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -199,7 +202,7 @@ ENGLISH = {
     # About (Settings, user 2026-12-06; 145..148 the user's words, 2026-12-07)
     144: 'About',
     145: 'NBT AACP, CarPlay and Android Auto for BMW NBT',
-    146: '\u00a9 2026 Valentin Radu. All rights reserved.',
+    146: '\u00a9 2026 Valentin Radu | Contributor: Rainer Tok',
     147: 'https://github.com/valinet/nbt-android-auto',
     148: 'This is free software, non-commercial use only.',
     150: 'Reboot and use slot A',
@@ -241,6 +244,9 @@ ENGLISH = {
     290: 'Forward buttons',
     298: 'BMW app',
     299: 'Developer Options',
+    300: 'HUD arrow style',
+    301: 'HUD top line',
+    302: 'HUD elements',
 }
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)

@@ -5,9 +5,9 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 	<link type="image/png" rel="shortcut icon" href="/static/logo.png">
-    <link rel="stylesheet" href="/static/index.css">
 	<link rel="stylesheet" href="/static/bootstrap.min.css">
     <link rel="stylesheet" href="/static/fa/css/all.min.css">
+    <link rel="stylesheet" href="/static/index.css">
     [[_additionalStylesheets]]
 </head>
 <body>
@@ -53,7 +53,7 @@
                     <div class="card-body">
                         <form id="updateForm">
                             <div class="mb-3">
-                                <label for="fileInput" class="form-label">[[The Windows installer of NBT Android Auto / CarPlay (.exe):]]</label>
+                                <label for="fileInput" class="form-label">[[The installer of NBT Android Auto / CarPlay (.exe or .zip):]]</label>
                                 <input type="file" class="form-control" id="fileInput" required>
                                 <div class="form-text" id="updateVersion"></div>
                             </div>
@@ -71,6 +71,24 @@
                         <div id="updateLog" class="border rounded p-2 mt-3 d-none" style="overflow-y: auto; max-height: 40vh; font-family: monospace; white-space: pre-wrap; background: #181818; color: #c9d1d9;"></div>
                         <div id="updateResult" class="d-none"></div>
                         <button type="button" id="updateReboot" class="btn btn-dark d-none" onclick="reboot()">[[Restart the head unit]]</button>
+                    </div>
+                </div>
+                <div class="card mt-3">
+                    <div class="card-body">
+                        <h6 class="card-title mb-2">Check GitHub for updates</h6>
+                        <div class="row g-2 align-items-center">
+                            <div class="col-sm-8">
+                                <select class="form-select form-select-sm" id="ghRepoSelect">
+                                    <option value="Metsavend/nbt-aacp">Metsavend/nbt-aacp (3D HUD + Wireless AA + USB)</option>
+                                    <option value="valinet/nbt-aacp">valinet/nbt-aacp (Official releases)</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-4">
+                                <button type="button" id="ghCheckBtn" class="btn btn-outline-primary btn-sm w-100">Check latest</button>
+                            </div>
+                        </div>
+                        <div id="ghStatus" class="form-text mt-2">Uses your phone's mobile data to check GitHub Releases. Download the .zip / .exe and select it above to install.</div>
+                        <div id="ghResult" class="mt-2"></div>
                     </div>
                 </div>
             </div>

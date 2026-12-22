@@ -6,8 +6,20 @@ $ErrorActionPreference = 'Stop'
 if (-not (Test-Path "$PSScriptRoot\payload\manifest.json")) { throw 'payload missing: run python installer\make_payload.py' }
 Push-Location $PSScriptRoot
 try {
+    $extraData = @()
+    if (Test-Path "$PSScriptRoot\..\local\nbt_ssh_open.py") {
+        $extraData += @(
+            '--add-data', "$PSScriptRoot\..\local\nbt_ssh_open.py;.",
+            '--hidden-import', 'uuid',
+            '--hidden-import', 'dataclasses',
+            '--hidden-import', 'ipaddress',
+            '--hidden-import', 'logging',
+            '--hidden-import', 'math',
+            '--hidden-import', 'datetime'
+        )
+    }
     & $Python -m PyInstaller --noconfirm --clean --onefile --windowed --name NBT-AndroidAuto-Installer `
-        --add-data "$PSScriptRoot\payload;payload" --distpath dist --workpath build --specpath build "$PSScriptRoot\nbt_aa_installer.py"
+        --add-data "$PSScriptRoot\payload;payload" @extraData --distpath dist --workpath build --specpath build "$PSScriptRoot\nbt_aa_installer.py"
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
     Get-Item dist\NBT-AndroidAuto-Installer.exe | Select-Object Name, Length
 } finally { Pop-Location }

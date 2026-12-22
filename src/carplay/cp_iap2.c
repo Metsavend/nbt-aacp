@@ -987,11 +987,25 @@ static struct {
     char exits[36];   /* the junction's other roads, as nav.state's exits= */
 } g_man[64];
 static struct {
-    unsigned seq, state, unit, cur, next, has_next, lane, lanes_on;
+    unsigned seq, state, unit, cur, next, has_next, lane, lanes_on, dest_unit;
     int active;   /* 1 while iAP2 has written status=1 to nav.state */
-    long long dist, written;
+    int has_eta_sec, has_tz, tz_min;
+    long long dist, written, eta_epoch, eta_sec;
     char dist_text[16];
+    char dest_dist[16];
+    char eta_text[16];
 } g_rg;
+
+static long long get_uint_be(const unsigned char* v, unsigned l)
+{
+    unsigned long long r = 0;
+    unsigned i;
+    if (l > 8)
+        l = 8;
+    for (i = 0; i < l; ++i)
+        r = (r << 8) | v[i];
+    return (long long)r;
+}
 
 static char g_lanes[16][40];   /* per lane picture: "4h,1o,1o" as nbt_cluster reads it */
 /* 1 = on the route, 6 = "proceed to the route" (parked beside the road: the first manoeuvre is already given; car
@@ -1041,7 +1055,7 @@ static void nav_write(void)
     const int exit_number = raw >= 28 && raw <= 46 ? raw - 27 : 0;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
-                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\nexitno=%d\n",
+                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\nexitno=%d\neta_text=%s\neta_sec=%lld\ndest_dist=%s\ndest_unit=%u\n",
                            ++g_rg.seq, on, type,
                            !on ? 0 : type == 32 ? 180 + g_man[g_rg.cur].angle : 180 - g_man[g_rg.cur].angle,
                            ring && g_man[g_rg.cur].has_angle, g_rg.dist,
@@ -1049,7 +1063,11 @@ static void nav_write(void)
                            two ? nav_type((unsigned)g_man[g_rg.next].type, g_man[g_rg.next].angle, g_man[g_rg.next].lht) : -1,
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
-                           ring ? g_man[g_rg.cur].exits : "", exit_number);
+                           ring ? g_man[g_rg.cur].exits : "", exit_number,
+                           on ? g_rg.eta_text : "",
+                           on && g_rg.has_eta_sec ? g_rg.eta_sec : -1LL,
+                           on ? g_rg.dest_dist : "",
+                           on ? g_rg.dest_unit : 0u);
     static int logged = -1;   /* the manoeuvre the cluster gets, when it changes (discussion 40: wrong arrows on close
                                * turns); no road names */
     if (on && (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type) != logged) {
@@ -1163,6 +1181,58 @@ static void route_guidance(const unsigned char* p, unsigned n)
         if (v[0] != g_rg.state)
             say("iap2: route guidance state %u", v[0]);
         g_rg.state = v[0];
+        if (!GUIDING) {
+            g_rg.eta_epoch = 0;
+            g_rg.eta_sec = 0;
+            g_rg.has_eta_sec = 0;
+            g_rg.has_tz = 0;
+            g_rg.dest_unit = 0;
+            g_rg.dest_dist[0] = 0;
+            g_rg.eta_text[0] = 0;
+        }
+    }
+    /* 5 = EstimatedTimeOfArrival (Unix epoch s), 6 = TimeRemainingToDestination (s),
+     * 7 = DistanceRemaining (m), 8 = DistanceRemainingDisplayString, 9 = DistanceRemainingDisplayUnits,
+     * 21 = DestinationTimeZoneOffsetMinutes (signed int16). */
+    if ((v = prm_find(p, n, 5, &l)) != 0 && l >= 4)
+        g_rg.eta_epoch = get_uint_be(v, l);
+    if ((v = prm_find(p, n, 6, &l)) != 0 && l >= 4) {
+        g_rg.eta_sec = get_uint_be(v, l);
+        g_rg.has_eta_sec = 1;
+    }
+    if ((v = prm_find(p, n, 21, &l)) != 0 && l >= 2) {
+        g_rg.tz_min = (short)get16(v);
+        g_rg.has_tz = 1;
+    }
+    if (g_rg.eta_epoch > 1577836800) {
+        struct tm tm;
+        time_t t = (time_t)(g_rg.has_tz ? g_rg.eta_epoch + (long long)g_rg.tz_min * 60 : g_rg.eta_epoch);
+        if (g_rg.has_tz ? gmtime_r(&t, &tm) != 0 : localtime_r(&t, &tm) != 0)
+            snprintf(g_rg.eta_text, sizeof(g_rg.eta_text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+    } else if (g_rg.has_eta_sec && g_rg.eta_sec >= 0) {
+        const time_t now = time(0);
+        if (now > 1577836800) {
+            struct tm tm;
+            time_t t = now + (time_t)g_rg.eta_sec;
+            if (localtime_r(&t, &tm) != 0)
+                snprintf(g_rg.eta_text, sizeof(g_rg.eta_text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        }
+    }
+    np_text(p, n, 8, g_rg.dest_dist, sizeof(g_rg.dest_dist));
+    if ((v = prm_find(p, n, 9, &l)) != 0 && l >= 1)
+        g_rg.dest_unit = v[0] < 5 ? units[v[0]] : 0;
+    if (!g_rg.dest_dist[0] && (v = prm_find(p, n, 7, &l)) != 0 && l >= 4) {
+        const long long dm = get_uint_be(v, l);
+        if (dm >= 1000) {
+            if (dm >= 10000)
+                snprintf(g_rg.dest_dist, sizeof(g_rg.dest_dist), "%lld", (dm + 500) / 1000);
+            else
+                snprintf(g_rg.dest_dist, sizeof(g_rg.dest_dist), "%.1f", dm / 1000.0);
+            g_rg.dest_unit = 3; /* km */
+        } else if (dm >= 0) {
+            snprintf(g_rg.dest_dist, sizeof(g_rg.dest_dist), "%lld", dm);
+            g_rg.dest_unit = 1; /* m */
+        }
     }
     if ((v = prm_find(p, n, 10, &l)) != 0 && l >= 4)
         g_rg.dist = get32(v);

@@ -244,7 +244,8 @@ const unsigned kSettingsState=40, kSystemState=42, kResetState=44;
 const unsigned kPageBit=1024;
 const struct { unsigned state; const char* name; } kPages[]={{65,"connections focus"},{66,"display focus"},{67,"sound focus"},
     {68,"interaction focus"},{58,"navigation focus"},{77,"developer options focus"},{74,"overlay focus"},{70,"usb devices focus"},
-    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"}};
+    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"},
+    {81,"hud elements focus"}};
 const int kPageCount=sizeof(kPages)/sizeof(kPages[0]);
 const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9, kForwardPageBit=kPageBit<<10, kOverlayPageBit=kPageBit<<6;
 // The ticks of the device lists: iDrive's own checkbox pictures (PreinstImageID; the values of the widget
@@ -948,8 +949,8 @@ struct PictureCell : bmw::Variant::Box {
     int type() const { return 0x57; }
     Box* clone() const { return new PictureCell(id); }
 };
-// the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction
-const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
+// the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction, Navigation
+const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3,kPageBit<<4,kPageBit<<4};
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];

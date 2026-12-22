@@ -69,7 +69,8 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlags };
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2,
+            kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlag6waStdHud, kFlagWifiSleepOff, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -77,7 +78,8 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2"};
+                                     "decoder.panelpage2",
+                                     "hud-hide-arrows","hud-hide-dist","hud-hide-bar","hud-hide-lanes","hud-6wa-std","wifi-sleep-off"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
@@ -85,8 +87,8 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
 // the phone that comes).
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
                                "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
-                               "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on","hud-modern-3d",
-                               "hud-top-mode","nav-street-name","decoder.screennav","wifi-aa"};
+                               "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on",
+                               "nav-street-name","decoder.screennav","wifi-aa"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
 // a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
@@ -120,7 +122,10 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
                     {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},
                     {3301,3302,kFlagWebServer,true},{4404,4405,kFlagSpeed,true},
-                    {4407,4408,kFlagAltOverlay,true}};
+                    {4407,4408,kFlagAltOverlay,true},
+                    {4511,4512,kFlagHideArrows,false},{4514,4515,kFlagHideDist,false},
+                    {4517,4518,kFlagHideBar,false},{4520,4521,kFlagHideLanes,false},
+                    {4523,4524,kFlag6waStdHud,true},{4526,4527,kFlagWifiSleepOff,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // "Forward buttons" (page 50): a list, each row a tick of its own (its flag there: ticked), its name and what it does
 struct Forward { Flag flag; const char* title; const char* about; };
@@ -189,6 +194,22 @@ const char* const kBmwTitles[]={"Send BACK","Send MENU","Trigger shortcut 8","Do
 const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens iDrive's main menu",
                                "Press button 8 on the user programmable row",
                                "The session will remain on screen"};
+const char* const kHudStyleValues[]={"regular","modern","street","hollow","bold"};
+const char* const kHudStyleShown[]={"Classic BMW","Modern 3D","Street 3D","Sport Hollow","Minimal Bold"};
+const char* const kHudStyleAbout[]={"Factory BMW 6WA / 6WB cluster and HUD graphics",
+                                    "3D perspective white/amber arrows with bevel and lane bar",
+                                    "3D street perspective road with floating direction chevron",
+                                    "Sport hollow outlined 3D arrows for high visibility",
+                                    "Minimal bold clean 3D arrows without extra clutter"};
+const char* const kHudTopValues[]={"street","eta-dist","eta-time","off","time-dist","time-dist-fuel"};
+const char* const kHudTopShown[]={"Street name","ETA + dist","ETA + time","Off","Time + dist","Time+dist+fuel"};
+const char* const kHudTopTitles[]={"Street name","ETA + distance","ETA + time remaining","Off","Time + distance","Time + dist + fuel range"};
+const char* const kHudTopAbout[]={"Shows the current or next street name on the top line",
+                                  "Shows arrival time and remaining distance to destination",
+                                  "Shows arrival time and remaining travel time",
+                                  "Leaves the top line blank",
+                                  "Shows remaining travel time and remaining distance",
+                                  "Shows remaining time, distance, and fuel range margin"};
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
@@ -197,7 +218,9 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
-                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout}};
+                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout},
+                         {"hud-modern-3d","HUD arrow style",5,0,4180,79,false,kHudStyleValues,kHudStyleShown,kHudStyleShown,kHudStyleAbout},
+                         {"hud-top-mode","HUD top line",6,0,4200,80,false,kHudTopValues,kHudTopShown,kHudTopTitles,kHudTopAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
 // "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
 // ids as a row's from its base
