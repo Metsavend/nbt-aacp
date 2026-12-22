@@ -184,6 +184,12 @@
       <raAction id="3873"/>
       <raAction id="3874"/>
       <raAction id="3875"/>
+      <!-- "HUD elements" (Navigation -> page 73): live toggles for arrows, distance, distance bar, lane guidance -->
+      <hmiAction id="3887" target="73"/>
+      <raAction id="3895"/>
+      <raAction id="3896"/>
+      <raAction id="3897"/>
+      <raAction id="3898"/>
       <!-- Update from USB (Advanced -> pages 69, 70) -->
       <hmiAction id="3901" target="69"/>
       <hmiAction id="3931" target="70"/>
@@ -398,6 +404,13 @@
       <raBoolModel id="3883"/>
       <raBoolModel id="3884"/>
       <raBoolModel id="3885"/>
+      <!-- HUD elements (page 73) -->
+      <textIdModel id="3888" textId="252" preinst="false"/>
+      <textIdModel id="3890" textId="253" preinst="false"/>
+      <raBoolModel id="3903"/>
+      <raBoolModel id="3904"/>
+      <raBoolModel id="3905"/>
+      <raBoolModel id="3906"/>
       <!-- Update from USB (pages 69, 70) -->
       <textIdModel id="3902" textId="230" preinst="false"/>
       <raDataModel id="3920"/>
@@ -537,6 +550,7 @@
           <checkbox id="1130" action="1131" model="1132" text="Navigation arrows in cluster / HUD"/>
           <button id="3400" action="3401" model="3402" text="HUD arrow style: Classic (BMW)"/>
           <button id="3403" action="3404" model="3405" text="HUD top line: Street name"/>
+          <button id="3886" action="3887" model="3888" text="HUD elements"/>
           <checkbox id="2003" action="2004" model="2005" text="6WA: show lane arrows"/>
           <checkbox id="1133" action="1134" model="1135" text="Waze arrows from the CarPlay picture"/>
           <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
@@ -702,6 +716,16 @@
           <radiobutton id="3853" action="3873" model="3883" text="6WA HUD Scale (F30/F34/F25 anti-clip)"/>
           <radiobutton id="3854" action="3874" model="3884" text="6WB Digital + HUD (digital cluster)"/>
           <radiobutton id="3855" action="3875" model="3885" text="6WA Standard HUD (F15 CN 0x05+0x13)"/>
+        </components>
+      </hmiState>
+      <!-- HUD elements (page 73): live toggles for individual guidance elements -->
+      <hmiState id="73" parentId="58" textModel="3888" text="HUD elements">
+        <components>
+          <label id="3889" model="3890" text="Show in cluster / HUD (live)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <checkbox id="3891" action="3895" model="3903" text="Maneuver arrows"/>
+          <checkbox id="3892" action="3896" model="3904" text="Distance text"/>
+          <checkbox id="3893" action="3897" model="3905" text="Distance bar"/>
+          <checkbox id="3894" action="3898" model="3906" text="Lane guidance"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->

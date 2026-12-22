@@ -70,7 +70,8 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
             kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOn, kFlagWifiAa,
-            kFlagWebServer, kFlagOwnArrows, kFlagHud6wa, kFlagHud6wa05, kFlagHud6waStd, kFlagGuidanceActive, kFlagBtShim, kFlags };
+            kFlagWebServer, kFlagOwnArrows, kFlagHud6wa, kFlagHud6wa05, kFlagHud6waStd, kFlagGuidanceActive, kFlagBtShim,
+            kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -80,7 +81,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "hud-lanes","nav-street-name","carplay.500ma",
                                      "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.on","wifi-aa",
                                      "web-server","nav-own-arrows","hud-6wa","hud-6wa-05","hud-6wa-std","guidance-active",
-                                     "bt-shim.on"};
+                                     "bt-shim.on","hud-hide-arrows","hud-hide-dist","hud-hide-bar","hud-hide-lanes"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -128,7 +129,9 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
                     {3210,3211,kFlagBtShim,true},
                     {3301,3302,kFlagWebServer,true},
-                    {3846,3847,kFlagGuidanceActive,true}};
+                    {3846,3847,kFlagGuidanceActive,true},
+                    {3895,3903,kFlagHideArrows,false},{3896,3904,kFlagHideDist,false},
+                    {3897,3905,kFlagHideBar,false},{3898,3906,kFlagHideLanes,false}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
 // while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
@@ -140,7 +143,7 @@ const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2003,kFlag
                         {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true},
                         {3209,kFlagWifiOff,true},{3209,kFlagWifiAa,false},
                         {3400,kFlagNavOff,true},{3403,kFlagNavOff,true},
-                        {3840,kFlagNavOff,true},{3845,kFlagNavOff,true}};
+                        {3840,kFlagNavOff,true},{3845,kFlagNavOff,true},{3886,kFlagNavOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // rows of one cluster only (owner 2026-12-21: no 6WB rows on a 6WA and no 6WA rows on a 6WB), hidden by what nbt_cluster
 // found (kClusterFile: "6wa" or "6wb" once it knows; none before or without it, and then every row is shown): the 6WA's

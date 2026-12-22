@@ -176,6 +176,8 @@ GERMAN = {
     249: 'HUD-Modus: 6WB Digital + HUD *',
     250: 'HUD-Modus: 6WA Standard-HUD (F15 CN) *',
     251: 'HUD-Hardware-Modus',
+    252: 'HUD-Elemente',
+    253: 'Im Kombi / HUD anzeigen (live)',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -334,6 +336,8 @@ ENGLISH = {
     249: 'HUD mode: 6WB Digital + HUD *',
     250: 'HUD mode: 6WA Standard HUD (F15 CN) *',
     251: 'HUD hardware mode',
+    252: 'HUD elements',
+    253: 'Show in cluster / HUD (live)',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122

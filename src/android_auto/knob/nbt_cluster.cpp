@@ -256,6 +256,10 @@ void readDemo() {
 }
 const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
 const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
+const char* const kHideArrowsFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-hide-arrows";
+const char* const kHideDistFlag   = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-hide-dist";
+const char* const kHideBarFlag    = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-hide-bar";
+const char* const kHideLanesFlag  = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-hide-lanes";
 const char* const kSpeedFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // A 6WA whose HUD shows the cluster's own 05/06 (BainHAMMER's F34, mmsa-tech's F25 X3, discussions 67 / 69): with iDrive's
@@ -2214,7 +2218,7 @@ int main(int argc, char** argv) {
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
     int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0, drawnHudLayout = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
-    bool drawnAlert = false, hudAlert = false, drawnModern3d = false, drawnBigLanes3d = false;
+    bool drawnAlert = false, hudAlert = false, drawnModern3d = false, drawnBigLanes3d = false, drawnHideArrows = false;
     unsigned drawnTune = 0;
     std::string shownStreet = "\x01", shownHudStreet, shown6waStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
     int lastBar = -1; unsigned lastBmw = 0;
@@ -2363,7 +2367,6 @@ int main(int argc, char** argv) {
                 }
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
                 if (layout.street) { visible(layout.street, true); hudSubs(true); }
-                if (layout.bar && !layout.street) visible(layout.bar, true);
                 if (FILE* f = fopen(k6waHud05Flag, "r")) {
                     double s = 0, cx = 0, cy = 0;
                     if (fscanf(f, "%lf,%lf,%lf", &s, &cx, &cy) == 3 && s > 0) { g_hudScale = s; g_hudCx = cx; g_hudCy = cy; }
@@ -2442,11 +2445,16 @@ int main(int argc, char** argv) {
                 d.number = n.distText; d.unit = unitText(n.unit);
                 for (size_t i = 0; i < d.number.size(); ++i) if (d.number[i] == ',') d.number[i] = '.';
             }
+            const bool hideArrows = access(kHideArrowsFlag, F_OK) == 0;
+            const bool hideDist   = access(kHideDistFlag,   F_OK) == 0;
+            const bool hideBar    = access(kHideBarFlag,    F_OK) == 0;
+            const bool hideLanes  = access(kHideLanesFlag,  F_OK) == 0;
+            if (hideDist) { d.number.clear(); d.unit.clear(); }
             if (g_6wa) {
                 const int hudLayout = hud3d::readHudLayout(); // 0=Regular, 1=Modern 3D, 2=Street 3D
                 const bool modern3d = hudLayout > 0;
                 // BMW's lane row goes in its own pair where that is known (layout.lane), as BMW's navigation draws it
-                const std::string laneText = access(kLanesFlag, F_OK) == 0 || modern3d || g_wide6wa || (layout.lane && g_gv[0].ok && !g_hud05) ? n.lanes : std::string();
+                const std::string laneText = hideLanes ? std::string() : (access(kLanesFlag, F_OK) == 0 || modern3d || g_wide6wa || (layout.lane && g_gv[0].ok && !g_hud05) ? n.lanes : std::string());
                 const bool bigLanes3d = modern3d && !laneText.empty() && n.dist >= 0 && n.dist <= 300;
                 const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag
                 const bool alert = n.alert;
@@ -2456,7 +2464,8 @@ int main(int argc, char** argv) {
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || laneText != drawnLanes ||
                                      n.exitNo != drawnExitNo ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind ||
-                                     hudLayout != drawnHudLayout || modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d || g_tune.version != drawnTune;
+                                     hudLayout != drawnHudLayout || modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d ||
+                                     hideArrows != drawnHideArrows || g_tune.version != drawnTune;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {   // a distance or unit that is hidden (there is none) stays so, and is shown with its next text
                     lastRefresh = t;
@@ -2491,6 +2500,21 @@ int main(int argc, char** argv) {
                         clearInst(nextBuf);
                         paletteSquares(nextBuf);
                         if (changed) printf("[cluster] colour test: 0x00..0x1F, 8 a row from the top left\n");
+                    } else if (hideArrows) {
+                        if (layout.dec && g_gv[0].ok) gvPair(layout.dec, curDec, gv::Items());
+                        if (layout.lane && g_gv[0].ok) gvPair(layout.lane, curLane, gvLaneItems(g_gv[0], lanes));
+                        g_inst = nextBuf; g_item = 0;
+                        clearInst(nextBuf);
+                        if (!lanes.empty() && !layout.lane) {
+                            colour(nextBuf, gv::fillIndex(0xFFFFFFFFu)); lineWidth(nextBuf, 0);
+                            if (g_wide6wa && g_gv[0].ok && !g_hud05) { gvDraw(nextBuf, gvLaneItems(g_gv[0], lanes), 0, true); g_inst = nextBuf; }
+                            else { const bool tune = g_tuneXf; g_tuneXf = false; laneRow(lanes, row); g_tuneXf = tune; }
+                        }
+                        if (here && (limit || alert)) {
+                            colour(nextBuf, gv::fillIndex(0xFFFFFFFFu)); lineWidth(nextBuf, 0);
+                            badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : g_wide6wa ? kOn6waWide : kOn6wa, !lanes.empty(),
+                                   limit, alert);
+                        }
                     } else if (modern3d && big >= 0) {
                         if (layout.dec && drawnHudLayout == 0) { visible(layout.dec, false); visible(layout.dec + 1, false); }
                         if (layout.lane && drawnHudLayout == 0) { visible(layout.lane, false); visible(layout.lane + 1, false); }
@@ -2605,7 +2629,7 @@ int main(int argc, char** argv) {
                         clearInst(nextHud);
                         colour(nextHud, kColour);   // the hand test that lit the HUD set colour 02 first
                         g_xf = true;
-                        drawManeuver(st, big, n.hasAngle, n.angle, n.exits, exitNumber);
+                        if (!hideArrows) drawManeuver(st, big, n.hasAngle, n.angle, n.exits, exitNumber);
                         if (!lanes.empty()) laneRow(lanes, row);
                         g_xf = false;
                         badges(kOnMirror, !lanes.empty(), inHud ? limit : 0, inHud && alert);
@@ -2618,7 +2642,7 @@ int main(int argc, char** argv) {
                     drawnTune = g_tune.version;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
                     drawnExitNo = n.exitNo;
-                    drawnWhere = where; drawnKind = kind; drawnHudLayout = hudLayout; drawnModern3d = modern3d; drawnBigLanes3d = bigLanes3d;
+                    drawnWhere = where; drawnKind = kind; drawnHudLayout = hudLayout; drawnModern3d = modern3d; drawnBigLanes3d = bigLanes3d; drawnHideArrows = hideArrows;
                 }
                 std::string dist = d.number;
                 if (dist.size() > 4) dist = dist.substr(0, 4);
@@ -2650,7 +2674,9 @@ int main(int argc, char** argv) {
                     if (street != shownStreet) { streetText(k6waHudStreet, street); shownStreet = street; }
                 }
                 if (g_wide6wa) {   // BMW's bar 0x16 as on the 6WB: from its MAIN point (gvBar), hidden before it and at a destination
-                    if (ph >= 3 && btype != 3) {
+                    if (hideBar) {
+                        if (barShown) { visible(k6waWideBar, false); barShown = false; lastBar = -1; }
+                    } else if (ph >= 3 && btype != 3) {
                         const int v = gvBar(n.dist);
                         if (v != lastBar) { bar(v, k6waWideBar); lastBar = v; }
                         if (!barShown) { visible(k6waWideBar, true); barShown = true; }
@@ -2660,28 +2686,39 @@ int main(int argc, char** argv) {
                     const std::string street = ctext::street(topText, k6waStreetCols);
                     if (street != shown6waStreet) { streetText(k6waStreet, street); shown6waStreet = street; }
                 }
-                if (layout.bar && g_gv[0].ok) {   // with BMW's shapes BMW's bar (gvBar), full before MAIN, as the bar's
-                    const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;   // 0x13 stays visible for the texts (kHudSubs)
-                    if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
-                } else if (layout.bar) {   // colour HUD: the 6WB's 300 m countdown (carrow::barValue); full further out, as
-                    int v = carrow::barValue(n.dist);   // the bar's 0x13 stays visible for the texts (kHudSubs)
-                    if (v < 0) v = 255;
-                    if (lastBar < 0 || abs(v - lastBar) >= 4 || (v == 0 && lastBar != 0)) { bar(v, layout.bar); lastBar = v; }
+                if (layout.bar) {
+                    if (hideBar) {
+                        if (colourHud) { if (lastBar != 0) { bar(0, layout.bar); lastBar = 0; } }
+                        else if (barShown) { visible(layout.bar, false); barShown = false; lastBar = -1; }
+                    } else {
+                        if (!colourHud && !barShown) { visible(layout.bar, true); barShown = true; }
+                        if (g_gv[0].ok) {
+                            const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;
+                            if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
+                        } else {
+                            int v = carrow::barValue(n.dist);
+                            if (v < 0) v = 255;
+                            if (lastBar < 0 || abs(v - lastBar) >= 4 || (v == 0 && lastBar != 0)) { bar(v, layout.bar); lastBar = v; }
+                        }
+                    }
                 }
             } else {
                 // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too. The
                 // HUD's plane also when its speed sign or alert changes (decoder.speedlimit's word both / hud): drawn
                 // after the arrow, as the plane is only cleared as a whole
-                const bool arrow = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || kind != drawnKind;
+                const bool arrow = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || kind != drawnKind || hideArrows != drawnHideArrows;
                 const int hl = where & kSpeedHud ? n.speedLimit : 0; const bool ha = (where & kSpeedHud) && n.alert;
                 if (arrow || (g_hudDev && !g_hudBitmaps && (hl != hudLimit || ha != hudAlert))) {
                     if (arrow) {
-                        printf("%9.3f [cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", nowMs() / 1000.0, big, n.dist,
-                               n.type2, n.road2.c_str());
+                        printf("%9.3f [cluster] big arrow: type %d (%lld m), next: type %d '%s'%s\n", nowMs() / 1000.0, big, n.dist,
+                               n.type2, n.road2.c_str(), hideArrows ? " (hidden)" : "");
                         OneTerminal cluster(false);
-                        if (g_gv[0].ok && kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3);
+                        if (hideArrows) {
+                            if (g_gv[0].ok) { visible(kSymbol, false); visible(kGvArrow, false); clearInst(kGvArrow); }
+                            clearInst(kDraw);
+                        } else if (g_gv[0].ok && kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3);
                         else if (g_gv[0].ok && !ownShape) {   // under BMW's arrow (show), drawn again after a near view
-                            if (drawn == -1 || drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gv::compass(g_gv[0])); }
+                            if (drawn == -1 || drawnKind != gv::kFar || drawnHideArrows) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gv::compass(g_gv[0])); }
                             gvSymbol(g_gv[0], big, n.hasAngle, n.angle);
                         } else {
                             if (g_gv[0].ok) { visible(kSymbol, false); visible(kGvArrow, false); }
@@ -2696,7 +2733,11 @@ int main(int argc, char** argv) {
                     // and fitted into its plane by hudFlush()
                     if (g_hudDev) {
                         OneTerminal hud(true);
-                        if (g_gv[1].ok && kind != gv::kFar) gvNear(g_gvNear[1][kind], btype, bout, d3);
+                        if (hideArrows) {
+                            if (g_gv[1].ok) { visible(kSymbol, false); visible(kGvArrow, false); clearInst(kGvArrow); }
+                            clearInst(kDraw);
+                            visible(kDraw, false);
+                        } else if (g_gv[1].ok && kind != gv::kFar) gvNear(g_gvNear[1][kind], btype, bout, d3);
                         else {
                             if (g_gv[1].ok && drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); }
                             visible(kDraw, false);
@@ -2717,7 +2758,7 @@ int main(int argc, char** argv) {
                         if ((hl || ha) && !g_hudBitmaps) hudSign(hl, ha);
                         hudLimit = hl; hudAlert = ha;
                     }
-                    drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnKind = kind;
+                    drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnKind = kind; drawnHideArrows = hideArrows;
                 }
                 // with BMW's shapes, the HUD's guiding step as BMW's controller sends it (behaviour doc 4: 0x850822a,
                 // 0x85020dc): 1 before PREPARE, 2 in PREPARE, 3 from MAIN, at each new manoeuvre or change of step
@@ -2730,10 +2771,11 @@ int main(int argc, char** argv) {
                     std::vector<uint8_t> b; put16(b, kArea); put16(b, kArea); b.push_back((uint8_t)step); send(0xC07, b);
                     hudStep = step;
                 }
-                if (n.lanes != drawnLanes) {
-                    const std::vector<Lane> lanes = parseLanes(n.lanes);
+                const std::string wantLanes = hideLanes ? std::string() : n.lanes;
+                if (wantLanes != drawnLanes) {
+                    const std::vector<Lane> lanes = parseLanes(wantLanes);
                     if (!lanes.empty()) {
-                        printf("[cluster] lanes %s\n", n.lanes.c_str());
+                        printf("[cluster] lanes %s\n", wantLanes.c_str());
                         { OneTerminal cluster(false); if (g_gv[0].ok) gvLanes(g_gv[0], lanes); else drawLanes(lanes, 283, 40, false); }
                         if (g_hudDev) {
                             OneTerminal hud(true);
@@ -2741,7 +2783,7 @@ int main(int argc, char** argv) {
                         }
                     }
                     else clearInst(kLanes);
-                    drawnLanes = n.lanes;
+                    drawnLanes = wantLanes;
                 }
                 // top line: street and distance of the current step (user 2026-11-08: the following step later)
                 const std::string road = streetOf(n.road);
@@ -2777,7 +2819,9 @@ int main(int argc, char** argv) {
                 // row is one); not for a destination (its view, RDA, has no bar); else a countdown over the last 300 m
                 // (carrow::barValue), no bar further out
                 const int v = carrow::barValue(n.dist);
-                if (g_gv[0].ok || g_gv[1].ok) {
+                if (hideBar) {
+                    if (barShown) { visible(kBar, false); barShown = false; lastBar = -1; }
+                } else if (g_gv[0].ok || g_gv[1].ok) {
                     if (ph >= 3 && btype != 3) {
                         if (gvBar(n.dist) != lastBar) { lastBar = gvBar(n.dist); bar(lastBar); }
                         if (!barShown) { visible(kBar, true); barShown = true; }
