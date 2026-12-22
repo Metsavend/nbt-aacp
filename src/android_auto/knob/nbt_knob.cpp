@@ -2,7 +2,7 @@
 // since 2026-11-07).
 //
 // Observe-only: it registers one DSI client on the MOST server and receives COPIES of the controller's status messages
-// (FBlock 0xE5). Nothing is ever sent to the controller or any other function block; the HMI keeps receiving every event.
+// (FBlock 0xE5). Nothing is sent to the controller but "pad on" (padIfNeeded); the HMI keeps receiving every event.
 // The MOST/DSI client and the decoder are the NBT-AAD reference code (src/android_auto/knob/ref, PolyForm Noncommercial,
 // notices kept), adapted for this NBT: libsys_dsi_colibry.so.3, MOSTSubSystemIntel.DSYSMOSTServer 4.4.
 //
@@ -128,6 +128,7 @@
 #include "bt_start.hpp"
 #include "ctrl_sources.hpp"
 #include "bt_user.hpp"
+#include "touchpad.hpp"
 #include "../nbt_devices.h"
 #define printf stamped
 
@@ -205,6 +206,51 @@ void onC20(const nbt::most::View& m, void*) {
     pthread_mutex_unlock(&g_backMx);
 }
 
+// --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
+// "Controller touchpad" is ticked (Forward buttons: the package's touchpad, looked at each time the page is shown) ---
+volatile bool g_padOn = false, g_padUsed = false;
+void onPad(const nbt::most::View& m) {   // callback thread
+    static nbt::Touchpad pad;
+    if (!g_padOn) return;
+    g_padUsed = true;
+    const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
+    char line[48];
+    int n = 0;
+    if (o.turn) n = snprintf(line, sizeof(line), "R %u %d\n", (unsigned)nbt::AAK_ROTARY_CONTROLLER, o.turn);
+    if (o.key) n += snprintf(line + n, sizeof(line) - n, "K %d 1\nK %d 0\n", o.key, o.key);
+    if (!n) return;
+    printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
+    forward(line, (size_t)n);
+}
+bool flagHas(const char* path);
+// main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
+// touch screen of its own goes), then every 20 s without a finger on it
+void padIfNeeded(nbt::most::Client& most) {
+    static bool shown = false;
+    static long long next = 0;
+    static int sent = 0;
+    static uint8_t counter = 0;
+    const bool now = !flagHas("/fs/ram3/nbt-aa-hidden") && sessionRunning();
+    if (now != shown) {
+        shown = now;
+        g_padOn = now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0;
+        next = sent = 0;
+    }
+    if (!g_padOn || !g_selfDev) return;
+    if (g_padUsed && sent > 1) next = nowMs() + 20000;
+    g_padUsed = false;
+    if (nowMs() < next) return;
+    nbt::most::Msg m;
+    m.txType = 0; m.varTag = 1; m.varVal = 0; m.hdrTag = 0xFFFFu;
+    m.dst = 0x3002; m.src = g_selfDev; m.fblock = 0xE5; m.inst = 0x01; m.fkt = 0xC41; m.opType = 0x0;
+    uint8_t d[8];
+    nbt::Touchpad::onMessage(d, counter);
+    m.data.assign(d, d + 8);
+    const bool ok = most.send(m);
+    if (++sent <= 2) printf("[Pad] on (E5/01 C41 to 3002): %s\n", ok ? "sent" : "FAILED");
+    next = nowMs() + (sent == 1 ? 1500 : 20000);
+}
+
 // every E5 message, first (see g_e5): remembered for the key events CcsInput makes of it; the controller learned from
 // its first knob turn; C20 from instance 01 to onC20 as before
 void onE5(const nbt::most::View& m, void* user) {
@@ -219,6 +265,7 @@ void onE5(const nbt::most::View& m, void* user) {
             printf("[Knob] controller: knob turns from %04X (%s): its keys count\n", m.src, proto == 1 ? "C10, keys in C20" : "C46, keys in C47 / C4F");
     }
     if (m.inst == 0x01 && m.fkt == 0xC20 && m.op == 0xC) onC20(m, user);
+    if (m.inst == 0x01 && m.fkt == 0xC44 && m.op == 0xC) onPad(m);
 }
 
 uint8_t nextCounter(uint8_t c) { c = (uint8_t)(c + 1); return c == 0xFF ? 0 : c; }   // 0xFF = "ignore" (firmware)
@@ -4468,7 +4515,7 @@ int main(int argc, char** argv) {
         if (!trace) resumeBackIfNeeded(most);
         if (!trace) oemIfNeeded(most);
         if (!trace) tuiKeysIfNeeded(most);
-        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); tripIfNeeded(most); kl::step(most); }
+        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
         if (!trace && g_btAudio) btListAskIfNeeded(most);

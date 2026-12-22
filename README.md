@@ -227,7 +227,7 @@ The menu has one page per topic. Options marked **\*** only take effect after th
 |---|---|---|
 | Hold BACK button to open CarPlay / Android Auto | Holding <kbd>BACK</kbd> on any iDrive screen opens it. Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
 | Hold steering wheel voice button for Siri / Gemini | Off: it stays BMW voice control. | On |
-| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
+| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. Controller touchpad, for a controller with a touch surface on top: swipe up or down to turn, a long swipe left or right to tilt, double tap to push. | None |
 | BMW app should | What the car icon in CarPlay / Android Auto does: Send BACK, Send MENU, Shortcut 8 or Do nothing. | Send BACK |
 
 **Navigation**

@@ -745,7 +745,7 @@ static void testMenu() {
     // "Forward buttons": a list, a row's push switches its tick
     check("forward buttons", j.find("\"4170\":{\"action\":4172,\"rows\":[[0,\"MEDIA button\",\"Opens current music app\"],") != string::npos &&
                              menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
-                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
+                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(4172, 5, false, 'a') == menu::kUnknown);
     // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
     update::put(pkg + "/decoder.novolume", "", 0644);
     check("volume changes: the old checkbox unticked is Disabled", chosen(menu::json('a'), 4087, 2) &&

@@ -493,7 +493,7 @@
           <list id="4160" model="4161" action="4162"/>
         </components>
       </hmiState>
-      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home; nbt_knob) -->
+      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home, touchpad; nbt_knob) -->
       <hmiState id="50" parentId="68" textModel="6060" text="Forward buttons">
         <components>
           <list id="4170" model="4171" action="4172"/>

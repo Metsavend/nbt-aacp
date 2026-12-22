@@ -51,6 +51,13 @@ switched on.
   seen in a log).
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
+**The controller's touchpad** (Interaction > Forward buttons > "Controller touchpad", off by default)
+
+- With an iDrive Touch controller, its pad works CarPlay and Android Auto: swipe up or down to turn, a long swipe left or
+  right to tilt, double tap to push. A single tap does nothing, so a resting finger selects nothing. The pad is switched
+  on only while the picture is on screen, so without the tick nothing changes. How the pad talks was found out by
+  aurimelisltu, mmsa-tech and bralex3399, and aurimelisltu's own program works this way in an F31: host.
+
 **Navigation in the cluster and the Head-Up Display**
 
 - Waze after a new route: the cluster and HUD follow within half a second. The iPhone sends up to 30 pictures a second
