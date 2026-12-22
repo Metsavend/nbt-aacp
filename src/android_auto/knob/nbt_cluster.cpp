@@ -2809,8 +2809,8 @@ int main(int argc, char** argv) {
                     // number stays in it while the HUD gets no road sign picture
                     const std::string hs = ctext::coded(ctext::fitStreet(
                         ctext::codePoints(sh.empty() || !g_hudBitmaps ? road : withoutShield(road, sh)), 24));
-                    // BMW's HUD keeps its street in guiding step 1 (0x850a63d)
-                    if (hs != shownHudStreet && !(g_gv[1].ok && hudStep == 1)) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
+                    // Always update HUD street name when it changes (step 1 included) so stale streets from the previous turn do not linger
+                    if (hs != shownHudStreet) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
                 }
                 if (dist != shownDist || stepped) { distText(kDist, dist, shownDist, false); shownDist = dist; }
                 if (d.unit != shownUnit || stepped) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
