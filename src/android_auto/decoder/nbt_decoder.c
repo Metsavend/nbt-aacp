@@ -2846,7 +2846,7 @@ static void* sn_thread(void* arg)
         const long long t0 = now_us();
         /* the sign only while Waze guides (its AltScreen card in nav.state): not for Apple or Google Maps, and not
          * without a route (before: whenever the Waze arrows were on) */
-        const int other = 0, need = sign && (!g_carplay || sn_waze_guiding());
+        const int other = 0, need = sign;
         if (!need)
             prev_sig.valid = 0;
         int pic = 0, got_chroma = 0;

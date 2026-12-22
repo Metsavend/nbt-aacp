@@ -774,7 +774,9 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     const double arrowCx = hasBadges ? 62.0 : 84.0;
     const double uScale = (hasBadges && (streetView || style == 4)) ? 0.78 : 1.0;
 
-    if (showBigLanes && !lanes.empty()) {
+    if (big == -1) {
+        /* Speed-limit / alert only (cruising without active route) */
+    } else if (showBigLanes && !lanes.empty()) {
         const double lLeft = 28.0;
         const double lRight = hasBadges ? (manyLanes ? 95.0 : 94.0) : 138.0;
         drawLanes3d(lanes, lLeft, lRight, 110.0, 16.0, th);

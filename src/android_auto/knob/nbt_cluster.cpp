@@ -2109,8 +2109,24 @@ int main(int argc, char** argv) {
         const bool fresh = haveNav && time(0) - n.mtime < 15;   // the phone updates the position about every second while it guides
         const bool bmw = t < g_bmwUntil;
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
-        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || liveDemo || aaRunning()) &&
-                          access(kNavOff, F_OK) != 0;
+        const bool navWant = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || liveDemo || aaRunning()) &&
+                             access(kNavOff, F_OK) != 0;
+        bool speedOnly = false;
+        if (!navWant && !bmw && (demo || liveDemo || aaRunning()) && access(kNavOff, F_OK) != 0 && speedWhere() != 0) {
+            Nav sn;
+            readSpeed(sn);
+            if (sn.speedLimit > 0 || sn.alert) {
+                n = Nav();
+                n.status = 1;
+                n.type = -1;
+                n.type2 = -1;
+                n.dist = -1;
+                n.speedLimit = sn.speedLimit;
+                n.alert = sn.alert;
+                speedOnly = true;
+            }
+        }
+        const bool want = navWant || speedOnly;
         if (g_hudProbe) {   // asked at the start, 3 s and 10 s later; an answer: the mirror on, everything drawn again
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {

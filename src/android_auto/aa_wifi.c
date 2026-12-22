@@ -10,13 +10,17 @@
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -41,6 +45,9 @@ int aa_tcp_connect(const unsigned char ip[4], unsigned short port);
 void aa_tcp_setup_session(int fd);
 int aa_tcp_transfer(void* context, int input, unsigned char* data, unsigned* size);
 void aa_tcp_close(int fd);
+int aa_tcp_recv_tmo(int fd, void* buf, int len, int ms);
+int aa_tcp_send_all(int fd, const void* buf, int len);
+void aa_tcp_set_nodelay(int fd);
 
 static volatile sig_atomic_t g_stop;
 static struct netif g_netif;
@@ -307,6 +314,186 @@ static void tcpip_ready(void* arg)
     *(volatile int*)arg = 1;
 }
 
+/* ---- Web UI relay (192.168.105.1:<port> -> 127.0.0.1:<port>) for Wireless Android Auto ---- */
+#define AA_WEB_RT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
+#define AA_WEB_MAX 10
+struct aa_web_relay {
+    int phone, car;
+    volatile int over;
+    int threads;
+};
+static pthread_mutex_t g_web_m = PTHREAD_MUTEX_INITIALIZER;
+static int g_web_relays;
+
+static void aa_web_leave(struct aa_web_relay* r)
+{
+    int last;
+    r->over = 1;
+    shutdown(r->car, SHUT_RDWR);
+    pthread_mutex_lock(&g_web_m);
+    last = --r->threads == 0;
+    if (last)
+        --g_web_relays;
+    pthread_mutex_unlock(&g_web_m);
+    if (last) {
+        aa_tcp_close(r->phone);
+        close(r->car);
+        free(r);
+    }
+}
+
+static void* aa_web_to_car(void* arg)
+{
+    struct aa_web_relay* r = (struct aa_web_relay*)arg;
+    char b[4096];
+    while (!r->over && !g_stop) {
+        const int n = aa_tcp_recv_tmo(r->phone, b, (int)sizeof(b), 1000);
+        int at = 0;
+        if (n == -2)
+            continue;
+        if (n <= 0)
+            break;
+        while (at < n) {
+            const int k = (int)send(r->car, b + at, (size_t)(n - at), 0);
+            if (k <= 0 && !(k < 0 && errno == EINTR))
+                break;
+            at += k > 0 ? k : 0;
+        }
+        if (at < n)
+            break;
+    }
+    aa_web_leave(r);
+    return 0;
+}
+
+static void* aa_web_to_phone(void* arg)
+{
+    struct aa_web_relay* r = (struct aa_web_relay*)arg;
+    char b[8192];
+    while (!r->over && !g_stop) {
+        const int n = (int)recv(r->car, b, sizeof(b), 0);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+            continue;
+        if (n <= 0 || aa_tcp_send_all(r->phone, b, n) != 0)
+            break;
+    }
+    aa_web_leave(r);
+    return 0;
+}
+
+static unsigned short aa_web_port(void)
+{
+    FILE* f = fopen(AA_WEB_RT "remote.conf", "r");
+    char line[256];
+    unsigned v = 8000, x;
+    if (!f)
+        return (unsigned short)v;
+    while (fgets(line, sizeof(line), f)) {
+        char* p = line;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        if (!strncmp(p, "port", 4) && (p[4] == '=' || p[4] == ' ' || p[4] == '\t')) {
+            char* eq = strchr(p + 4, '=');
+            if (eq && sscanf(eq + 1, "%u", &x) == 1 && x >= 1 && x <= 65535)
+                v = x;
+        }
+    }
+    fclose(f);
+    return (unsigned short)v;
+}
+
+static void* aa_web_thread(void* arg)
+{
+    unsigned short p = 0;
+    int lfd = -1;
+    (void)arg;
+    while (!g_stop && g_run) {
+        if (!g_up_now || access(AA_WEB_RT "web-server", F_OK) != 0) {
+            if (lfd >= 0) {
+                aa_tcp_close(lfd);
+                lfd = -1;
+            }
+            usleep(500000);
+            continue;
+        }
+        if (lfd < 0) {
+            p = aa_web_port();
+            lfd = aa_tcp_listen(p);
+            if (lfd < 0) {
+                usleep(1000000);
+                continue;
+            }
+            printf("AA_WIFI_WEB_RELAY listening port=%u -> 127.0.0.1:%u\n", (unsigned)p, (unsigned)p);
+        }
+        {
+            unsigned char peer_ip[4];
+            unsigned short peer_port = 0;
+            int cfd = aa_tcp_accept(lfd, peer_ip, &peer_port);
+            int sfd;
+            struct sockaddr_in a;
+            struct timeval tv;
+            int one = 1;
+            struct aa_web_relay* r;
+            pthread_t t1, t2;
+            if (cfd < 0)
+                continue;
+            pthread_mutex_lock(&g_web_m);
+            if (g_web_relays >= AA_WEB_MAX) {
+                pthread_mutex_unlock(&g_web_m);
+                aa_tcp_close(cfd);
+                continue;
+            }
+            ++g_web_relays;
+            pthread_mutex_unlock(&g_web_m);
+            sfd = socket(AF_INET, SOCK_STREAM, 0);
+            memset(&a, 0, sizeof(a));
+            a.sin_family = AF_INET;
+            a.sin_port = htons(p);
+            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (sfd < 0 || connect(sfd, (struct sockaddr*)&a, sizeof(a)) < 0) {
+                if (sfd >= 0)
+                    close(sfd);
+                aa_tcp_close(cfd);
+                pthread_mutex_lock(&g_web_m);
+                --g_web_relays;
+                pthread_mutex_unlock(&g_web_m);
+                continue;
+            }
+            setsockopt(sfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+            tv.tv_sec = 1;
+            tv.tv_usec = 0;
+            setsockopt(sfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            aa_tcp_set_nodelay(cfd);
+            r = (struct aa_web_relay*)calloc(1, sizeof(*r));
+            if (!r) {
+                close(sfd);
+                aa_tcp_close(cfd);
+                pthread_mutex_lock(&g_web_m);
+                --g_web_relays;
+                pthread_mutex_unlock(&g_web_m);
+                continue;
+            }
+            r->phone = cfd;
+            r->car = sfd;
+            r->threads = 2;
+            if (pthread_create(&t1, 0, aa_web_to_car, r) != 0) {
+                r->threads = 1;
+                aa_web_leave(r);
+                continue;
+            }
+            pthread_detach(t1);
+            if (pthread_create(&t2, 0, aa_web_to_phone, r) != 0) {
+                aa_web_leave(r);
+                continue;
+            }
+            pthread_detach(t2);
+        }
+    }
+    if (lfd >= 0)
+        aa_tcp_close(lfd);
+    return 0;
+}
+
 int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
 {
     static volatile int lwip_ok;
@@ -329,6 +516,11 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     if (pthread_create(&lt, 0, link_thread, 0) != 0)
         return 2;
     pthread_detach(lt);
+    {
+        pthread_t wt;
+        if (pthread_create(&wt, 0, aa_web_thread, 0) == 0)
+            pthread_detach(wt);
+    }
 
     puts("AA_WIFI_WAITING_FOR_AP");
     while (!g_stop && !g_up_now)

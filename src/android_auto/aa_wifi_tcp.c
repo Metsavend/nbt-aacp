@@ -121,3 +121,37 @@ void aa_tcp_close(int fd)
     if (fd >= 0)
         lwip_close(fd);
 }
+
+int aa_tcp_recv_tmo(int fd, void* buf, int len, int ms)
+{
+    struct timeval tv;
+    int r;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    lwip_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    r = lwip_recv(fd, buf, (size_t)len, 0);
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ETIMEDOUT || errno == EINTR))
+        return -2;
+    return r;
+}
+
+int aa_tcp_send_all(int fd, const void* buf, int len)
+{
+    const unsigned char* p = (const unsigned char*)buf;
+    int off = 0;
+    while (off < len) {
+        int r = lwip_send(fd, p + off, (size_t)(len - off), 0);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            return -1;
+        off += r;
+    }
+    return 0;
+}
+
+void aa_tcp_set_nodelay(int fd)
+{
+    int one = 1;
+    lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+}
