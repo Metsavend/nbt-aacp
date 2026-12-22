@@ -174,14 +174,15 @@
       <raAction id="3823"/>
       <raAction id="3824"/>
       <raAction id="3825"/>
-      <!-- "HUD hardware mode" (Navigation -> page 72): mutually exclusive Auto / 6WA F10-F15 / 6WA F30 Mirror / 6WA F30 Scale / 6WB HUD -->
+      <!-- "HUD hardware mode" (Navigation -> page 72): mutually exclusive Auto / 6WA F10-F15 / 6WA F30 Mirror / 6WA F30 Scale / 6WB HUD / 6WA Std F15 CN -->
       <hmiAction id="3841" target="72"/>
       <raAction id="3846"/>
-      <raAction id="3855"/>
-      <raAction id="3856"/>
-      <raAction id="3857"/>
-      <raAction id="3858"/>
-      <raAction id="3859"/>
+      <raAction id="3870"/>
+      <raAction id="3871"/>
+      <raAction id="3872"/>
+      <raAction id="3873"/>
+      <raAction id="3874"/>
+      <raAction id="3875"/>
       <!-- Update from USB (Advanced -> pages 69, 70) -->
       <hmiAction id="3901" target="69"/>
       <hmiAction id="3931" target="70"/>
@@ -386,14 +387,15 @@
       <raBoolModel id="3830"/>
       <raBoolModel id="3831"/>
       <textIdModel id="3842" textId="245" preinst="false"/>
-      <textIdModel id="3843" textId="250" preinst="false"/>
-      <textIdModel id="3848" textId="250" preinst="false"/>
+      <textIdModel id="3843" textId="251" preinst="false"/>
+      <textIdModel id="3848" textId="251" preinst="false"/>
       <raBoolModel id="3847"/>
-      <raBoolModel id="3860"/>
-      <raBoolModel id="3861"/>
-      <raBoolModel id="3862"/>
-      <raBoolModel id="3863"/>
-      <raBoolModel id="3864"/>
+      <raBoolModel id="3880"/>
+      <raBoolModel id="3881"/>
+      <raBoolModel id="3882"/>
+      <raBoolModel id="3883"/>
+      <raBoolModel id="3884"/>
+      <raBoolModel id="3885"/>
       <!-- Update from USB (pages 69, 70) -->
       <textIdModel id="3902" textId="230" preinst="false"/>
       <raDataModel id="3920"/>
@@ -691,11 +693,12 @@
       <hmiState id="72" parentId="58" textModel="3843" text="HUD hardware mode">
         <components>
           <label id="3844" model="3848" text="HUD hardware mode (* applies after reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="3850" action="3855" model="3860" text="Auto (cluster only, no HUD override)"/>
-          <radiobutton id="3851" action="3856" model="3861" text="6WA Colour HUD (F10/F11/F15 colour)"/>
-          <radiobutton id="3852" action="3857" model="3862" text="6WA HUD Mirror (F30/F31/F10 mirror)"/>
-          <radiobutton id="3853" action="3858" model="3863" text="6WA HUD Scale (F30/F34/F25 anti-clip)"/>
-          <radiobutton id="3854" action="3859" model="3864" text="6WB Digital + HUD (digital cluster)"/>
+          <radiobutton id="3850" action="3870" model="3880" text="Auto (cluster only, no HUD override)"/>
+          <radiobutton id="3851" action="3871" model="3881" text="6WA Colour HUD (F10/F11/F15 colour)"/>
+          <radiobutton id="3852" action="3872" model="3882" text="6WA HUD Mirror (F30/F31/F10 mirror)"/>
+          <radiobutton id="3853" action="3873" model="3883" text="6WA HUD Scale (F30/F34/F25 anti-clip)"/>
+          <radiobutton id="3854" action="3874" model="3884" text="6WB Digital + HUD (digital cluster)"/>
+          <radiobutton id="3855" action="3875" model="3885" text="6WA Standard HUD (F15 CN 0x05+0x13)"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->

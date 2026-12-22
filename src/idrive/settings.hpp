@@ -70,7 +70,7 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
             kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOn, kFlagWifiAa,
-            kFlagWebServer, kFlagOwnArrows, kFlagHud6wa, kFlagHud6wa05, kFlagGuidanceActive, kFlags };
+            kFlagWebServer, kFlagOwnArrows, kFlagHud6wa, kFlagHud6wa05, kFlagHud6waStd, kFlagGuidanceActive, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -79,7 +79,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
                                      "hud-lanes","nav-street-name","carplay.500ma",
                                      "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.on","wifi-aa",
-                                     "web-server","nav-own-arrows","hud-6wa","hud-6wa-05","guidance-active"};
+                                     "web-server","nav-own-arrows","hud-6wa","hud-6wa-05","hud-6wa-std","guidance-active"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -174,7 +174,7 @@ const char* const kSpeedValues[]={"off","both","cluster","hud"};                
 const char* const kHudTopValues[]={"street","eta-dist","eta-time","time-dist","time-dist-fuel","off"}; // nbt_cluster: HUD top line
 const char* const kHudLayoutValues[]={"regular","modern","street","hollow","bold"}; // nbt_cluster: HUD arrow style
 const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
-const char* const kHudHwValues[]={"auto","f15","6wa","6wa05","6wb"};                // nbt_cluster: mutually exclusive HUD hw mode
+const char* const kHudHwValues[]={"auto","f15","6wa","6wa05","6wb","6wastd"};         // nbt_cluster: mutually exclusive HUD hw mode
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",4,0,2034,2038,976,217,kSchemeValues},
@@ -184,9 +184,9 @@ const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,91
                          {"hud-top-mode","HUD top line",6,0,3820,3826,3405,233,kHudTopValues},
                          {"decoder.volpill","Volume display",3,0,3505,3508,3502,212,kVolumeValues},
                          {"hud-modern-3d","HUD arrow style",5,0,3810,3815,3402,239,kHudLayoutValues},
-                         {"hud-hw-mode","HUD hardware mode",5,0,3855,3860,3842,245,kHudHwValues}};
+                         {"hud-hw-mode","HUD hardware mode",6,0,3870,3880,3842,245,kHudHwValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+4+2+2+4+6+3+5+5;
+const int kChoiceSlots=3+3+4+2+2+4+6+3+5+6;
 // "Volume display" (2026-12-19, in place of the checkbox "Show volume changes in CarPlay / Android Auto", action 724):
 // BMW (the stock popup, no file), Compact (decoder.volpill: PR 148's top pill) or Off (decoder.novolume), page 64.
 // Two files, not one with the value: nbt_decoder reads each (every second), and an install that had the checkbox
@@ -250,7 +250,7 @@ static inline Choice dpiChoice() {
 static inline int choiceGet(const Choice& c) {
     char path[128];pkgPath(c.file,path,sizeof(path));
     if(&c==&kChoices[kVolumeChoice])return flagSet(kFlagNoVolume)?2:access(path,F_OK)==0?1:0;
-    if(&c==&kChoices[kHudHwChoice])return flagSet(kFlagF15Hud)?1:flagSet(kFlagHud6wa)?2:flagSet(kFlagHud6wa05)?3:flagSet(kFlagHud6wb)?4:0;
+    if(&c==&kChoices[kHudHwChoice])return flagSet(kFlagF15Hud)?1:flagSet(kFlagHud6wa)?2:flagSet(kFlagHud6wa05)?3:flagSet(kFlagHud6wb)?4:flagSet(kFlagHud6waStd)?5:0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
     read(fd,b,sizeof(b)-1);close(fd);
@@ -268,6 +268,7 @@ static inline void choiceSet(const Choice& c,int i) {
         flagWrite(kFlagHud6wa,i==2);
         flagWrite(kFlagHud6wa05,i==3);
         flagWrite(kFlagHud6wb,i==4);
+        flagWrite(kFlagHud6waStd,i==5);
         return;
     }
     if(i==c.def){unlink(path);return;}

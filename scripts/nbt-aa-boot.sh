@@ -256,9 +256,10 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
     read HG < $P/hud-6wa
   fi
   # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Navigation, file cluster-f15-hud);
-  # on a 6WB nbt_cluster leaves it unused
+  # or 6WA Standard HUD (2014 China-spec F15: 0x02/0x03/0x04 texts, 0x05/0x06 arrows, 0x13 bar; file hud-6wa-std)
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
+  test -z "$F15" -a -e $P/hud-6wa-std && F15=--6wa-std-hud
   if test -n "$HG"; then
     (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 --hud "$HG" </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   else

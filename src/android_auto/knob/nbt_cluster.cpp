@@ -70,6 +70,10 @@ struct ClusterLayout {
     unsigned dec, lane;   // BMW's own shapes: the first of the guiding arrow's and the lane row's pairs (0: not known)
 };
 const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0, 0, 0 };
+// 2014 China-spec F15 (6WA + windscreen HUD, Metsavend/nbt-aacp#2):
+// texts 0x02 (street via k6waStreet), 0x03 (distance), 0x04 (unit);
+// arrow double-buffer 0x05 / 0x06; distance bar 0x13 (with g_wide6wa forced off).
+const ClusterLayout k6waStdHud = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0x13, 0, 0 };
 // A 6WA whose BMW navigation uses other areas (F11 / F15 with the colour windscreen HUD; also an F10 2012's cluster,
 // BMW's own trace, bartekbilin, discussion 40, 2026-12-15): the arrow in 0x04/0x05 (filled polygons only), street
 // 0x0C, distance 0x10, unit 0x0D, bar 0x13 (SFGtoha's F15, captured with an iDrive route active, PR 10). Distance, unit
@@ -742,6 +746,7 @@ void hide6wa(const ClusterLayout& layout) {
     }
     visible(layout.dist, false); visible(layout.unit, false);
     if (!layout.street) { text(k6waStreet, ""); visible(k6waStreet, false); }   // a plain 6WA's street line
+    if (layout.bar && !layout.street) visible(layout.bar, false);
     if (g_wide6wa) { visible(k6waWideA, false); visible(k6waWideB, false); visible(k6waWideBar, false); }
     clear6wa(layout);
 }
@@ -1971,6 +1976,7 @@ int main(int argc, char** argv) {
     bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false; unsigned mapInst = 0x21;
     int forceCluster = 0;   // 0 auto, 1 = 6WA, 2 = 6WB
     bool f15 = false;       // the colour HUD layout, if the cluster is a 6WA
+    bool stdHud = false;    // 6WA Standard HUD (0x02/0x03/0x04 texts, 0x05/0x06 arrows, 0x13 bar; F15 CN)
     int bmpVariant = -1; unsigned bmpInst = 0x18; std::string bmpRoad = "A66";
     int fill[4] = { -1, 0, 0, 0 };   // --fill X,Y,W,H: a 6WA's drawing area tried out (below)
     unsigned fillInst = 0;           // --inst HEX: into that area instead of the arrow's pair
@@ -1992,6 +1998,7 @@ int main(int argc, char** argv) {
             g_hud = true;
         }
         else if (!strcmp(argv[i], "--f15-hud")) f15 = true;
+        else if (!strcmp(argv[i], "--6wa-std-hud")) stdHud = true;
         else if (!strcmp(argv[i], "--frames")) frames = true;   // test frames in the drawing areas 0x1D, 0x21, 0x23
         else if (!strcmp(argv[i], "--bench")) doBench = true;
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
@@ -2032,10 +2039,12 @@ int main(int argc, char** argv) {
     if (FILE* f = fopen("/fs/ram3/nbt-aa-cluster", "w")) { fputs(g_6wa ? "6wa\n" : "6wb\n", f); fclose(f); }
     g_fastTx = true;
     const bool colourHud = f15 && g_6wa;
-    const ClusterLayout& layout = colourHud ? kF15Hud : k6wa;
+    const bool useStdHud = !colourHud && stdHud && g_6wa;
+    const ClusterLayout& layout = colourHud ? kF15Hud : useStdHud ? k6waStdHud : k6wa;
     const carrow::Style style6 = colourHud ? carrow::styleColourHud() : carrow::style6wa();
-    if (colourHud) g_hud = false;                   // the 0x07/0x08 mirror is the other HUD's
+    if (colourHud || useStdHud) g_hud = false;      // the 0x07/0x08 mirror is the other HUD's
     if (f15) printf("[cluster] colour HUD layout %s\n", colourHud ? "on" : "not used: no 6WA");
+    if (stdHud) printf("[cluster] 6WA standard HUD layout (0x05/0x06 + bar 0x13) %s\n", useStdHud ? "on" : "not used");
     if (g_6wa) printf("[cluster] 6WA HUD mirror %s (scale %.2f, centre %.0f,%.0f)\n", g_hud ? "on" : "off", g_hudScale, g_hudCx, g_hudCy);
     hudConfig();
     // the HUD mirror (superfun2k26, hud.on) copies the 6WB's instance numbers and geometry (HUD 82/02); a 6WA draws its
@@ -2354,6 +2363,7 @@ int main(int argc, char** argv) {
                 }
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
                 if (layout.street) { visible(layout.street, true); hudSubs(true); }
+                if (layout.bar && !layout.street) visible(layout.bar, true);
                 if (FILE* f = fopen(k6waHud05Flag, "r")) {
                     double s = 0, cx = 0, cy = 0;
                     if (fscanf(f, "%lf,%lf,%lf", &s, &cx, &cy) == 3 && s > 0) { g_hudScale = s; g_hudCx = cx; g_hudCy = cy; }
@@ -2361,7 +2371,7 @@ int main(int argc, char** argv) {
                     g_hud05 = true;
                 } else g_hud05 = false;
                 // a plain 6WA with BMW's shapes: their whole field 0x09 / 0x0A (above), the small pair left empty
-                g_wide6wa = !colourHud && !g_hud05 && g_gv[0].ok;
+                g_wide6wa = !colourHud && !useStdHud && !g_hud05 && g_gv[0].ok;
                 // the small pair hidden too: it lies over the big one, and once swapped in it stayed on, its right edge
                 // (about x 190 of 0x09) shading our sign there (car 2026-12-18, also with the cluster's bar never used)
                 if (g_wide6wa) { clearInst(k6waWideA); clearInst(k6waWideB); visible(layout.drawA, false); visible(layout.drawB, false); }
@@ -2626,7 +2636,7 @@ int main(int argc, char** argv) {
                 std::string topText;
                 if (topMode == 3) {
                     topText.clear();
-                } else if (topMode == 1 || topMode == 2 || topMode == 4) {
+                } else if (topMode == 1 || topMode == 2 || topMode == 4 || topMode == 5) {
                     topText = hud3d::formatTopLine(topMode, n.etaText, n.etaSec, n.destDist, unitText(n.destUnit));
                     if (topText.empty()) topText = streetOf(n.road);
                 } else {
