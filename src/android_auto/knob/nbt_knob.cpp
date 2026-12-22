@@ -209,11 +209,10 @@ void onC20(const nbt::most::View& m, void*) {
 // --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
 // "Controller touchpad" is ticked (Forward buttons: the package's touchpad, looked at each time the page is shown) ---
 volatile bool g_padOn = false, g_padUsed = false;
-void onPad(const nbt::most::View& m) {   // callback thread
-    static nbt::Touchpad pad;
-    if (!g_padOn) return;
-    g_padUsed = true;
-    const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
+static nbt::Touchpad g_pad;
+static pthread_mutex_t g_padMu = PTHREAD_MUTEX_INITIALIZER;
+
+static void emitPadOut(const nbt::Touchpad::Out& o) {
     char line[48];
     int n = 0;
     if (o.turn) n = snprintf(line, sizeof(line), "R %u %d\n", (unsigned)nbt::AAK_ROTARY_CONTROLLER, o.turn);
@@ -221,6 +220,23 @@ void onPad(const nbt::most::View& m) {   // callback thread
     if (!n) return;
     printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
     forward(line, (size_t)n);
+}
+
+void onPad(const nbt::most::View& m) {   // callback thread
+    if (!g_padOn) return;
+    g_padUsed = true;
+    pthread_mutex_lock(&g_padMu);
+    const nbt::Touchpad::Out o = g_pad.feed(m.data, m.data ? m.len : 0, nowMs());
+    pthread_mutex_unlock(&g_padMu);
+    emitPadOut(o);
+}
+
+void padTickIfNeeded() {   // main thread, every loop (~50 ms): flush held-back double-tap lifts
+    if (!g_padOn) return;
+    pthread_mutex_lock(&g_padMu);
+    const nbt::Touchpad::Out o = g_pad.tick(nowMs());
+    pthread_mutex_unlock(&g_padMu);
+    emitPadOut(o);
 }
 bool flagHas(const char* path);
 // main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
@@ -4515,7 +4531,7 @@ int main(int argc, char** argv) {
         if (!trace) resumeBackIfNeeded(most);
         if (!trace) oemIfNeeded(most);
         if (!trace) tuiKeysIfNeeded(most);
-        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); tripIfNeeded(most); kl::step(most); }
+        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); padTickIfNeeded(); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
         if (!trace && g_btAudio) btListAskIfNeeded(most);
