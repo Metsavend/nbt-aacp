@@ -120,12 +120,11 @@
       <raAction id="4202"/>
       <raAction id="4209"/>
       <combinedAction id="4204"><actions><raAction id="4205"/><hmiAction id="4206" target="80"/></actions></combinedAction>
+      <raAction id="4222"/>
+      <raAction id="4229"/>
+      <combinedAction id="4224"><actions><raAction id="4225"/><hmiAction id="4226" target="82"/></actions></combinedAction>
       <hmiAction id="4501" target="81"/>
-      <raAction id="4511"/>
-      <raAction id="4514"/>
-      <raAction id="4517"/>
-      <raAction id="4520"/>
-      <raAction id="4523"/>
+      <raAction id="4512"/>
       <raAction id="4526"/>
       <raAction id="3001"/>
       <hmiAction id="3101" target="61"/>
@@ -282,14 +281,13 @@
       <raListModel id="4188" modelType="Choice"/>
       <raListModel id="4201" modelType="Language"/>
       <raListModel id="4208" modelType="Choice"/>
+      <raListModel id="4221" modelType="Language"/>
+      <raListModel id="4228" modelType="Choice"/>
+      <raListModel id="4511" modelType="Choice"/>
       <textIdModel id="6070" textId="300" preinst="false"/>
       <textIdModel id="6071" textId="301" preinst="false"/>
       <textIdModel id="6072" textId="302" preinst="false"/>
-      <raBoolModel id="4512"/>
-      <raBoolModel id="4515"/>
-      <raBoolModel id="4518"/>
-      <raBoolModel id="4521"/>
-      <raBoolModel id="4524"/>
+      <textIdModel id="6073" textId="303" preinst="false"/>
       <raBoolModel id="4527"/>
       <raBoolModel id="3002"/>
       <textIdModel id="6069" textId="299" preinst="false"/>
@@ -315,6 +313,7 @@
       <actionEvent id="4163" action="4164"/>
       <actionEvent id="4183" action="4184"/>
       <actionEvent id="4203" action="4204"/>
+      <actionEvent id="4223" action="4224"/>
       <!-- "Manage Bluetooth devices": ten of them, used in turn (a focus event is refused from its 11th use on) -->
       <focusEvent id="4440" targetModel="4435"/>
       <focusEvent id="4441" targetModel="4435"/>
@@ -514,8 +513,8 @@
           <checkbox id="4403" action="4404" model="4405" text="Show speed limit"/>
           <list id="4180" model="4181" action="4182"/>
           <list id="4200" model="4201" action="4202"/>
+          <list id="4220" model="4221" action="4222"/>
           <button id="4500" action="4501" model="6072" text="HUD elements"/>
-          <checkbox id="4522" action="4523" model="4524" text="6WA Standard HUD (F15 CN) *"/>
           <checkbox id="4409" action="1115" model="1116" text="Mute audio when announcing navigation"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
@@ -535,10 +534,13 @@
       </hmiState>
       <hmiState id="81" parentId="58" textModel="6072" text="HUD elements">
         <components>
-          <checkbox id="4510" action="4511" model="4512" text="Show maneuver arrows"/>
-          <checkbox id="4513" action="4514" model="4515" text="Show distance text"/>
-          <checkbox id="4516" action="4517" model="4518" text="Show distance bar"/>
-          <checkbox id="4519" action="4520" model="4521" text="Show lane guidance"/>
+          <list id="4510" model="4511" action="4512"/>
+        </components>
+      </hmiState>
+      <hmiState id="82" parentId="58" textModel="6073" text="HUD hardware mode">
+        <components>
+          <list id="4227" model="4228" action="4229"/>
+          <label id="5015" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
         </components>
       </hmiState>
       <!-- System -->

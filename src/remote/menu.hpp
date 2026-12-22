@@ -67,6 +67,10 @@ inline Str json(char running) {
     for (int i = 0; i < kForwardCount; ++i)
         forwards += Str(i ? "," : "") + "[" + (forwardTicked(i) ? "1" : "0") + "," + web::Json::quote(kForwards[i].title) + "," + web::Json::quote(kForwards[i].about) + "]";
     lists += item(lists, kForwardList, "{\"action\":" + web::num((long long)kForwardListAction) + ",\"rows\":[" + forwards + "]}");
+    Str hudElems;
+    for (int i = 0; i < kHudElemCount; ++i)
+        hudElems += Str(i ? "," : "") + "[" + (hudElemTicked(i) ? "1" : "0") + "," + web::Json::quote(kHudElements[i].title) + "," + web::Json::quote(kHudElements[i].about) + "]";
+    lists += item(lists, kHudElemList, "{\"action\":" + web::num((long long)kHudElemListAction) + ",\"rows\":[" + hudElems + "]}");
     const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
     for (int i = 0; i < 3; ++i) lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + deviceRows(deviceList[i][0]) + "]}");
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
@@ -114,6 +118,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
         return kDone;
     }
     if (action == kForwardListAction) return forwardPush(value) ? kDone : kUnknown;
+    if (action == kHudElemListAction) return hudElemPush(value) ? kDone : kUnknown;
     if (action == kUsbListAction) return devices::usbRowPush(value, false) ? kDone : kUnknown;
     if (action == kForgetListAction) return devices::usbRowPush(value, true) ? kDone : kUnknown;
     if (action == kBtListAction) return devices::btRowPush(value) ? kDone : kUnknown;

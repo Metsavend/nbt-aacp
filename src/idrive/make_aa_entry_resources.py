@@ -131,6 +131,7 @@ GERMAN = {
     300: 'HUD-Pfeilstil',
     301: 'HUD-Kopfzeile',
     302: 'HUD-Elemente',
+    303: 'HUD-Hardwaremodus',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -247,6 +248,7 @@ ENGLISH = {
     300: 'HUD arrow style',
     301: 'HUD top line',
     302: 'HUD elements',
+    303: 'HUD hardware mode',
 }
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)
