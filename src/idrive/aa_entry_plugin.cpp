@@ -787,7 +787,7 @@ bool onCallInfo(void*,const bmw::BasicString<unsigned short>&){
 // into L/h, and with driving.speedActual into L/100 km.
 const char* const kTripNames[]={"driving.averageConsumption","driving.averageSpeed","sensors.fuel",
     "sensors.temperatureExterior","engine.temperature","engine.consumption","driving.speedActual",
-    "sensors.battery"};
+    "sensors.battery","vehicle.time"};
 const int kTrips=sizeof(kTripNames)/sizeof(kTripNames[0]);
 char g_trip[kTrips][160];
 bool g_tripLogged[kTrips];
@@ -819,7 +819,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     return true;
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
-    &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
+    &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>,&onTrip<8>};
 // The car's GPS (Navigation's "Offer CarPlay / Android Auto data from vehicle's GPS", car-gps-on; Rainer Tok's, discussion
 // 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
 // boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,

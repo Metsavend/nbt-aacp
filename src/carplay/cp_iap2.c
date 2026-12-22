@@ -1172,6 +1172,43 @@ static void lane_guidance(const unsigned char* p, unsigned n)
         nav_write();
 }
 
+static int car_tz_offset_min(int* out_min)
+{
+    FILE* f = fopen("/fs/ram3/nbt-aa-trip", "r");
+    char line[256];
+    int h = -1, m = -1;
+    if (!f)
+        return 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "vehicle.time ", 13)) {
+            const char* ph = strstr(line, "\"hour\":");
+            const char* pm = strstr(line, "\"minute\":");
+            if (ph)
+                h = atoi(ph + 7);
+            if (pm)
+                m = atoi(pm + 9);
+            break;
+        }
+    }
+    fclose(f);
+    if (h < 0 || h > 23 || m < 0 || m > 59)
+        return 0;
+    {
+        const time_t now = time(0);
+        struct tm gm;
+        int diff;
+        if (now <= 1577836800 || gmtime_r(&now, &gm) == 0)
+            return 0;
+        diff = (h * 60 + m) - (gm.tm_hour * 60 + gm.tm_min);
+        if (diff < -720)
+            diff += 1440;
+        else if (diff > 840)
+            diff -= 1440;
+        *out_min = ((diff >= 0 ? diff + 7 : diff - 7) / 15) * 15;
+        return 1;
+    }
+}
+
 static void route_guidance(const unsigned char* p, unsigned n)
 {
     static const unsigned char units[5] = {3, 5, 1, 7, 6};   /* -> nav.state: km, mi, m, yd, ft */
@@ -1204,18 +1241,24 @@ static void route_guidance(const unsigned char* p, unsigned n)
         g_rg.tz_min = (short)get16(v);
         g_rg.has_tz = 1;
     }
-    if (g_rg.eta_epoch > 1577836800) {
-        struct tm tm;
-        time_t t = (time_t)(g_rg.has_tz ? g_rg.eta_epoch + (long long)g_rg.tz_min * 60 : g_rg.eta_epoch);
-        if (g_rg.has_tz ? gmtime_r(&t, &tm) != 0 : localtime_r(&t, &tm) != 0)
-            snprintf(g_rg.eta_text, sizeof(g_rg.eta_text), "%02d:%02d", tm.tm_hour, tm.tm_min);
-    } else if (g_rg.has_eta_sec && g_rg.eta_sec >= 0) {
-        const time_t now = time(0);
-        if (now > 1577836800) {
+    {
+        int tz_min = g_rg.tz_min;
+        int has_tz = g_rg.has_tz;
+        if (!has_tz && car_tz_offset_min(&tz_min))
+            has_tz = 1;
+        if (g_rg.eta_epoch > 1577836800) {
             struct tm tm;
-            time_t t = now + (time_t)g_rg.eta_sec;
-            if (localtime_r(&t, &tm) != 0)
+            time_t t = (time_t)(has_tz ? g_rg.eta_epoch + (long long)tz_min * 60 : g_rg.eta_epoch);
+            if (has_tz ? gmtime_r(&t, &tm) != 0 : localtime_r(&t, &tm) != 0)
                 snprintf(g_rg.eta_text, sizeof(g_rg.eta_text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        } else if (g_rg.has_eta_sec && g_rg.eta_sec >= 0) {
+            const time_t now = time(0);
+            if (now > 1577836800) {
+                struct tm tm;
+                time_t t = (time_t)(has_tz ? now + (long long)g_rg.eta_sec + (long long)tz_min * 60 : now + (long long)g_rg.eta_sec);
+                if (has_tz ? gmtime_r(&t, &tm) != 0 : localtime_r(&t, &tm) != 0)
+                    snprintf(g_rg.eta_text, sizeof(g_rg.eta_text), "%02d:%02d", tm.tm_hour, tm.tm_min);
+            }
         }
     }
     np_text(p, n, 8, g_rg.dest_dist, sizeof(g_rg.dest_dist));

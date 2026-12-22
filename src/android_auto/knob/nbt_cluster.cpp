@@ -71,8 +71,8 @@ struct ClusterLayout {
 const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0, 0, 0 };
 // 2014 China-spec F15 (6WA + windscreen HUD, Metsavend/nbt-aacp#2):
 // texts 0x02 (street via k6waStreet), 0x03 (distance), 0x04 (unit);
-// arrow double-buffer 0x05 / 0x06; distance bar 0x13 (with g_wide6wa forced off).
-const ClusterLayout k6waStdHud = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0x13, 0, 0 };
+// arrow double-buffer 0x05 / 0x06; distance bar 0x16 (with g_wide6wa forced off).
+const ClusterLayout k6waStdHud = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0x16, 0, 0 };
 // A 6WA whose BMW navigation uses other areas (F11 / F15 with the colour windscreen HUD; also an F10 2012's cluster,
 // BMW's own trace, bartekbilin, discussion 40, 2026-12-15): the arrow in 0x04/0x05 (filled polygons only), street
 // 0x0C, distance 0x10, unit 0x0D, bar 0x13 (SFGtoha's F15, captured with an iDrive route active, PR 10). Distance, unit
