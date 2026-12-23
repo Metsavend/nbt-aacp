@@ -24,6 +24,12 @@ works too, with a small adapter or bridge board.
 
 A fork of [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto).
 
+## Enabling Your Phone (Wired & Wireless)
+
+> **Important:** After installing or updating, open CarPlay/AA (hold **BACK**), press **OPTION → Settings → Connections**, and **tick your phone's name** under **Wired (uses USB)** and/or **Wireless (uses Bluetooth and Wi-Fi)** — wireless CarPlay & Android Auto will not auto-connect until your phone is ticked in this list! (For Wireless, pair your phone with BMW Bluetooth first; no `BTAS_IAP` coding is needed.)
+
+<img src="docs/images/connections-setup.jpg" width="700" alt="How to enable CarPlay and Android Auto per phone in iDrive Settings > Connections">
+
 ## Features
 
 | | |
