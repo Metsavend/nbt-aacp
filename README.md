@@ -16,6 +16,10 @@ works too, with a small adapter or bridge board.
 
 <img src="docs/images/carplay-on-nbt.jpg" width="700" alt="CarPlay on the BMW NBT screen">
 
+### 5-Style 3D Windscreen HUD (Live Switchable)
+
+<img src="docs/images/hud-3d-styles.gif" width="700" alt="Animated 5-Style 3D Windscreen HUD — Classic BMW, Modern 3D, Street 3D, Sport Hollow, Minimal Bold">
+
 [![Install](https://img.shields.io/badge/Install-2ea44f?style=for-the-badge&logo=githubactions&logoColor=white)](#install)
 [![Usage](https://img.shields.io/badge/Usage-0969da?style=for-the-badge&logo=readme&logoColor=white)](#usage)
 [![Compatibility](https://img.shields.io/badge/Compatibility-0969da?style=for-the-badge&logo=bmw&logoColor=white)](#compatibility)
