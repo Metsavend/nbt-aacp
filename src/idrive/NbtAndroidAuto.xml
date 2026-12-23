@@ -107,6 +107,7 @@
       <raAction id="1115"/>
       <raAction id="712"/>
       <raAction id="906"/>
+      <raAction id="909"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
       <raAction id="4169"/>
@@ -137,8 +138,14 @@
       <hmiAction id="3931" target="84"/>
       <raAction id="3936"/>
       <raAction id="3938"/>
+      <!-- Uninstall (System): page 45 asks, Yes leads to page 34 as Reboot's does; the plugin queues the boot-service
+           uninstall request when page 34 gets the focus, No: BACK -->
+      <hmiAction id="4471" target="45"/>
+      <hmiAction id="4473" target="34"/>
+      <raAction id="4474"/>
       <hmiAction id="1089" target="56"/>
       <raAction id="3301"/>
+      <raAction id="3304"/>
       <raAction id="725"/>
       <raAction id="721"/>
       <raAction id="722"/>
@@ -274,6 +281,7 @@
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
       <raBoolModel id="907"/>
+      <raBoolModel id="910"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
@@ -289,25 +297,28 @@
       <raListModel id="4221" modelType="Language"/>
       <raListModel id="4228" modelType="Choice"/>
       <raListModel id="4511" modelType="Choice"/>
-      <textIdModel id="6070" textId="300" preinst="false"/>
-      <textIdModel id="6071" textId="301" preinst="false"/>
-      <textIdModel id="6072" textId="302" preinst="false"/>
-      <textIdModel id="6073" textId="303" preinst="false"/>
+      <textIdModel id="6080" textId="310" preinst="false"/>
+      <textIdModel id="6081" textId="311" preinst="false"/>
+      <textIdModel id="6082" textId="312" preinst="false"/>
+      <textIdModel id="6083" textId="313" preinst="false"/>
       <raBoolModel id="4527"/>
       <raBoolModel id="3002"/>
       <textIdModel id="6069" textId="299" preinst="false"/>
+      <textIdModel id="6070" textId="300" preinst="false"/>
+      <textIdModel id="6071" textId="301" preinst="false"/>
       <raBoolModel id="3302"/>
+      <raBoolModel id="3305"/>
       <raBoolModel id="789"/>
       <raBoolModel id="796"/>
       <raBoolModel id="797"/>
       <raBoolModel id="788"/>
       <raBoolModel id="782"/>
       <!-- Update from USB (pages 83, 84) -->
-      <textIdModel id="3902" textId="304" preinst="false"/>
+      <textIdModel id="3902" textId="314" preinst="false"/>
       <raDataModel id="3920"/>
       <raDataModel id="3921"/>
-      <textIdModel id="3932" textId="305" preinst="false"/>
-      <textIdModel id="3934" textId="306" preinst="false"/>
+      <textIdModel id="3932" textId="315" preinst="false"/>
+      <textIdModel id="3934" textId="316" preinst="false"/>
     </models>
     <events>
       <actionEvent id="785" action="727"/>
@@ -499,6 +510,8 @@
         <components>
           <checkbox id="822" action="712" model="793" text="Hold BACK button to open CarPlay / Android Auto"/>
           <checkbox id="905" action="906" model="907" text="Hold steering wheel voice button for Siri / Gemini"/>
+          <!-- touchpad: nbt_knob, looked at each time the picture is shown -->
+          <checkbox id="908" action="909" model="910" text="Use controller touchpad in CarPlay / Android Auto"/>
           <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>
@@ -525,7 +538,7 @@
           <list id="4180" model="4181" action="4182"/>
           <list id="4200" model="4201" action="4202"/>
           <list id="4220" model="4221" action="4222"/>
-          <button id="4500" action="4501" model="6072" text="HUD elements"/>
+          <button id="4500" action="4501" model="6082" text="HUD elements"/>
           <checkbox id="4409" action="1115" model="1116" text="Mute audio when announcing navigation"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
@@ -533,22 +546,22 @@
           <button id="3100" action="3101" model="3102" text="Dead reckoning"/>
         </components>
       </hmiState>
-      <hmiState id="79" parentId="58" textModel="6070" text="HUD arrow style">
+      <hmiState id="79" parentId="58" textModel="6080" text="HUD arrow style">
         <components>
           <list id="4187" model="4188" action="4189"/>
         </components>
       </hmiState>
-      <hmiState id="80" parentId="58" textModel="6071" text="HUD top line">
+      <hmiState id="80" parentId="58" textModel="6081" text="HUD top line">
         <components>
           <list id="4207" model="4208" action="4209"/>
         </components>
       </hmiState>
-      <hmiState id="81" parentId="58" textModel="6072" text="HUD elements">
+      <hmiState id="81" parentId="58" textModel="6082" text="HUD elements">
         <components>
           <list id="4510" model="4511" action="4512"/>
         </components>
       </hmiState>
-      <hmiState id="82" parentId="58" textModel="6073" text="HUD hardware mode">
+      <hmiState id="82" parentId="58" textModel="6083" text="HUD hardware mode">
         <components>
           <list id="4227" model="4228" action="4229"/>
           <label id="5015" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
@@ -562,6 +575,7 @@
           <button id="826" action="716" model="753" text="Reset"/>
           <button id="86" action="80" model="82" text="Reboot"/>
           <button id="1025" action="1026" model="1027" text="About"/>
+          <button id="4470" action="4471" model="6070" text="Uninstall"/>
         </components>
       </hmiState>
       <!-- Update from USB (pages 83, 84): status/progress lines + Install button -->
@@ -585,7 +599,9 @@
           <label id="900" model="901" text="Options marked * apply after System &gt; Reboot"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <button id="1088" action="1089" model="1090" text="Logging"/>
           <!-- web-server: iDrive in the browser (nbt_remote), at once and at every boot -->
-          <checkbox id="3300" action="3301" model="3302" text="Enable web interface"/>
+          <checkbox id="3300" action="3301" model="3302" text="Enable web interface on port 8000"/>
+          <!-- ssh-server: Dropbear and its sftp-server on the same port, through nbt_remote (docs/REMOTE.md) -->
+          <checkbox id="3303" action="3304" model="3305" text="Enable SSH and SFTP on port 8000"/>
           <!-- decoder.debuginteraction: the picture stays hidden, to watch what iDrive does on our pages -->
           <checkbox id="835" action="725" model="789" text="Hide image"/>
           <checkbox id="831" action="721" model="796" text="Decode picture in software *"/>
@@ -659,6 +675,15 @@
           <label id="3133" model="3134" text="Reset dead reckoning learning?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <button id="3135" action="3136" model="755" text="Yes"/>
           <button id="3137" action="3138" model="756" text="No"/>
+        </components>
+      </hmiState>
+      <!-- Uninstall (System > Uninstall): yes leads to page 34 as Reboot's does; the plugin queues the uninstall
+           request for the boot service before nbt_reset; No back to page 42 -->
+      <hmiState id="45" parentId="42" textModel="6070" text="Uninstall">
+        <components>
+          <label id="4472" model="6071" text="Uninstall CarPlay / Android Auto support?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="4475" action="4473" model="755" text="Yes"/>
+          <button id="4476" action="4474" model="756" text="No"/>
         </components>
       </hmiState>
       <hmiState id="33" parentId="42" textModel="82" text="Reboot">

@@ -44,7 +44,7 @@
 #define DONE "/fs/ram3/nbt-aa-slot-info"
 #define STEP_US 50000
 #define FIND_STEPS 1200   /* 60 s */
-#define DONE_STEPS 3600   /* 180 s */
+#define DONE_STEPS 200    /* 10 s: without a plugin (coding off) the controller does nothing until then */
 
 static void say(const char *what, int value)
 {

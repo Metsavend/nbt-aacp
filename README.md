@@ -227,7 +227,8 @@ The menu has one page per topic. Options marked **\*** only take effect after th
 |---|---|---|
 | Hold BACK button to open CarPlay / Android Auto | Holding <kbd>BACK</kbd> on any iDrive screen opens it. Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
 | Hold steering wheel voice button for Siri / Gemini | Off: it stays BMW voice control. | On |
-| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. Controller touchpad, for a controller with a touch surface on top: swipe up or down to turn, a long swipe left or right to tilt, double tap to push. | None |
+| Use controller touchpad in CarPlay / Android Auto | For a controller with a touch surface on top: swipe up or down to turn, a long swipe left or right to tilt, double tap to push. | Off |
+| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
 | BMW app should | What the car icon in CarPlay / Android Auto does: Send BACK, Send MENU, Shortcut 8 or Do nothing. | Send BACK |
 
 **Navigation**
@@ -412,7 +413,7 @@ put it on the car and reboot the head unit).
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for private and other noncommercial use,
 **no commercial use**. CarPlay (`nbt_carplay`), the decoder (`nbt_decoder`) and the other files listed in
 [NOTICE.md](NOTICE.md#gplv3-parts) are licensed under the [GNU GPL version 3](LICENSE-GPL-3.0.txt). Third-party
-notices (Mbed TLS, FFmpeg, lwIP, Monocypher): [NOTICE.md](NOTICE.md).
+notices (Mbed TLS, FFmpeg, lwIP, Monocypher, Dropbear, OpenSSH): [NOTICE.md](NOTICE.md).
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 

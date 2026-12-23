@@ -7,9 +7,9 @@ Off by default.
 Use it with the car parked, not in reverse: the first picture after the page is opened stops iDrive's screen for a moment (0.13 s),
 all others do not (see [The picture](#the-picture)).
 
-## In iDrive: Enable web interface
+## In iDrive: Enable web interface on port 8000
 
-Settings > System > Developer Options > **Enable web interface** starts it at once and at every boot (30 s after the plugin), unticked ends it. Then
+Settings > System > Developer Options > **Enable web interface on port 8000** starts it at once and at every boot (30 s after the plugin), unticked ends it. Then
 open `http://169.254.199.99:8000/` (the ENET cable) and log in as `admin`, password `admin`; change that on the Password page.
 The box is the package file `web-server`; `web-server.sh` of the slot makes what runs fit it (`scripts/nbt-web-server.sh`). The
 log is `/fs/ram3/nbt-web-server.log`, 256 KB at most.
@@ -25,6 +25,35 @@ log is `/fs/ram3/nbt-web-server.log`, 256 KB at most.
 `nbt_knob` takes the page for another controller: over CarPlay / Android Auto its keys and the car's own count alike
 (`ctrl_sources.hpp`; until 2026-12-16 only those of the first one that had turned, so with the page first the car's controller
 had no MENU, BACK, push and tilts there until the next boot).
+
+## SSH and SFTP on the same port
+
+Developer Options > **Enable SSH and SFTP on port 8000** (the package file `ssh-server`, off by default; owner 2026-12-23)
+serves SSH on the web interface's port: `ssh -p 8000 admin@169.254.199.99`, `scp -P 8000`, `sftp -P 8000`, WinSCP. The
+user and the password are the web interface's (the Password page changes both at once), and whoever has them is root, with
+the web page's terminal's `PATH` and `LD_LIBRARY_PATH`. Keys are not accepted yet. Each box works without the other: with
+only this one ticked the port answers SSH and closes a browser's connection.
+
+- **How the port is shared:** `nbt_remote` looks at a new connection's first bytes (`src/remote/ssh.hpp`). `SSH-` is an SSH
+  client, anything else a browser (`0x16`: https). A connection that says nothing for 2 s is an SSH client waiting for the
+  server's line, which the protocol allows; a browser always speaks first.
+- **Who serves it:** [Dropbear](https://matt.ucc.asn.au/dropbear/dropbear.html), started for that one connection
+  (`dropbear -i`, the connection as its stdin and stdout), and for files OpenSSH's `sftp-server`, which Dropbear starts. No
+  SSH program runs while nobody is connected, and an SSH client does not start the web program (nothing of the car is
+  opened for it). `web-server.sh` copies both next to `nbt_remote` in `/fs/ram3/nbt-web-server`; unticking the box ends
+  the open sessions and removes them.
+- **The login:** `nbt_remote` gives Dropbear the user and the password in its environment; Dropbear's `getpwnam()` and
+  `crypt()` are ours (`src/ssh/nbt_ssh_auth.c`): the web interface's user is root's entry, and only the right password
+  matches. They are taken out of the environment before a session starts. No file of Dropbear or OpenSSH is changed.
+- **The host key:** one Ed25519 key, made at the first connection, `ssh-host-key` in the package's folder, so it stays over
+  updates (an uninstall removes it).
+- **The build:** both are fetched at a fixed commit into `local/` and compiled with the rest (`scripts/ssh_deps.py`,
+  `scripts/build_qnx.py`): Dropbear 2026.95 as a server alone (password login, no forwarding of X11 or agents, no zlib)
+  with its own libtomcrypt, and `sftp-server` of OpenSSH 10.6p2 without OpenSSL. Their `config.h` for QNX 6.5 is in
+  `src/ssh`, written by hand in place of their `configure`.
+- **Tried** on the emulator (2026-12-23): `ssh`, `scp` and `sftp` of OpenSSH 10.6 and Paramiko, a shell in a
+  pseudo-terminal, 1 MiB up and down unchanged, a wrong password and `root` refused, the page still served, the box
+  unticked. The emulator gets `/dev/urandom`, `/etc/passwd` and `devc-pty` for it, which the car has. Not tried in the car.
 
 ## Over the car's Wi-Fi
 

@@ -240,9 +240,9 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   echo 'cluster guidance started'
 fi
 
-# iDrive in the browser (Advanced > "Enable web server", web-server in the package, off by default; docs/REMOTE.md): without
-# the file nothing of it runs
-if test -e $P/web-server -a -f $S/web-server.sh; then
+# iDrive in the browser, SSH and SFTP (Developer Options' two boxes for port 8000: web-server and ssh-server in the package,
+# off by default; docs/REMOTE.md): without the files nothing of it runs
+if test -e $P/web-server -o -e $P/ssh-server && test -f $S/web-server.sh; then
   sh $S/web-server.sh boot </dev/null >/dev/null 2>&1 &
   echo 'web server: on'
 fi

@@ -47,6 +47,20 @@ FFmpeg's VDPAU interface is built in (for the car's hardware decoder, `--hw`); i
 `vdpau/vdpau.h`, kept in `src/android_auto/decoder/ffmpeg/vdpau/` under its MIT licence (Copyright (c) 2008-2015
 NVIDIA Corporation, notice in the file). libvdpau itself is not used.
 
+## Dropbear and OpenSSH's sftp-server
+
+"Enable SSH and SFTP on port 8000" ([docs/REMOTE.md](docs/REMOTE.md)) is served by two programs of others, built
+unchanged from their sources: `dropbear`, the SSH server of Dropbear 2026.95
+(<https://matt.ucc.asn.au/dropbear/dropbear.html>, tag `DROPBEAR_2026.95`) with the libtomcrypt and libtommath it
+carries, and `sftp-server` of OpenSSH 10.6p2 (<https://www.openssh.com>, openssh-portable tag `V_10_6_P2`). Neither
+is included in this repository; the build scripts fetch those tags (`scripts/ssh_deps.py`). What is ours in them is in
+`src/ssh` (their `config.h` for QNX 6.5, Dropbear's options, the login).
+
+Dropbear: Copyright (c) 2002-2020 Matt Johnston, portions copyright (c) 2004 Mihnea Stoenescu, under the MIT licence;
+parts of it come from other authors under their own permissive licences. OpenSSH: BSD and similar licences of its
+authors. Their notices in full are Dropbear's `LICENSE` and OpenSSH's `LICENCE`, which the installer package carries
+next to the programs as `dropbear.LICENSE` and `sftp-server.LICENCE`.
+
 ## lwIP and Monocypher
 
 `nbt_carplay` (wired CarPlay) is statically linked against lwIP 2.2.1 (<https://savannah.nongnu.org/projects/lwip>,

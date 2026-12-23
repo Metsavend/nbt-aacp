@@ -38,6 +38,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <sys/pathmgr.h>
+#include "../srm/aa_service.h"
 
 #define RT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
 #define LINK "/fs/ram3/nbt-aa-slot"
@@ -46,6 +47,7 @@
 #define MARK "unproven"
 #define PROVEN "proven"
 #define STICK "disable_aacp.txt"
+#define SRM "/fs/ram3/nbt-aa-srm"
 
 /* as aa_entry_plugin.cpp's PluginAppInfo (20 bytes): the symbol iDrive looks up */
 struct PluginAppInfo {
@@ -67,7 +69,11 @@ static void slotPath(char *out, char slot, const char *name)
     put(p, name);
 }
 static int exists(const char *path) { return access(path, F_OK) == 0; }
-static void touch(const char *path) { int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (fd >= 0) close(fd); }
+static void touch(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { (void)fsync(fd); close(fd); sync(); }
+}
 static int readSmall(const char *path, char *buf, int size)
 {
     int fd = open(path, O_RDONLY), n;
@@ -101,13 +107,29 @@ static char selected(void)
     }
     return 'a';
 }
-static int valid(char slot)
+static int hasMain(char slot)
 {
     char p[128];
     slotPath(p, slot, MAIN);
-    if (!exists(p)) return 0;
+    return exists(p);
+}
+static int valid(char slot)
+{
+    char p[128];
+    if (!hasMain(slot)) return 0;
     slotPath(p, slot, MARK);
     return !exists(p);
+}
+/* non-zero when the SRM guard (aa_guard.c) chose a slot this boot */
+static char srmSelected(void)
+{
+    char buf[32];
+    int i, n = readSmall(SRM, buf, sizeof(buf));
+    for (i = 0; i < n; ++i) {
+        if (buf[i] == 'b' || buf[i] == 'B') return 'b';
+        if (buf[i] == 'a' || buf[i] == 'A') return 'a';
+    }
+    return 0;
 }
 
 static void info(char running, char sel)
@@ -122,11 +144,21 @@ static void info(char running, char sel)
 
 static void *create(void *dispatcher, const char *name, const void *parameters, const void *configuration)
 {
-    char path[128], sel, run;
+    char path[128], sel, run, srm;
     void *library;
+    int svc;
+    svc = aa_service_process();
+    if (svc == AA_SVC_UNINSTALLED || svc == AA_SVC_ERROR) { info(0, 0); return 0; }
     if (exists("/fs/usb0/" STICK) || exists("/fs/usb1/" STICK) || exists(RT "disabled")) { info(0, 0); return 0; }
-    sel = selected();
-    run = valid(sel) ? sel : valid(other(sel)) ? other(sel) : 0;
+    srm = srmSelected();
+    if (srm) {
+        /* SRM guard already checked the slot and marked it unproven before loading the hook */
+        sel = selected();
+        run = hasMain(srm) ? srm : 0;
+    } else {
+        sel = selected();
+        run = valid(sel) ? sel : valid(other(sel)) ? other(sel) : 0;
+    }
     info(run, sel);
     if (!run) return 0;
     slotPath(path, run, "");

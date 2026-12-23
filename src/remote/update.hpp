@@ -9,10 +9,10 @@
 // <target>\n" for each file, an empty line, then the packed files one after the other. A target is {slot}/<name> or a path in
 // one of our two folders.
 //
-// Nothing is written before all of it has been unpacked and checked. The version that runs is not touched: the files go into
-// the other slot (unless the running one is asked for), with the mark "unproven" first, which keeps the loader off it until it is complete, then the slot file
-// names it, and the next start of the head unit takes it (and goes back to the old one when it does not get through:
-// src/idrive/aa_loader.c). A file that is the same already is not written again.
+// Nothing is written before all of it has been unpacked and checked. The version that runs is not touched: the files are
+// staged under NbtAndroidAutoUpdate/ with the bootstrap loader/manifest (normal) or guard/srm.cfg (SRM) put in place and
+// the request file written last. On the next start of the head unit, the boot service (src/srm/aa_service.h) swaps the
+// target slot, leaving the other slot as fallback; a slot that crashes before 2 minutes is not started again.
 #ifndef NBT_REMOTE_UPDATE_HPP
 #define NBT_REMOTE_UPDATE_HPP
 
@@ -35,6 +35,8 @@ namespace update {
 typedef std::string Str;
 #define NBT_RT "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define NBT_PLUGIN "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto"
+#define NBT_SRM "/var/opt/sys"
+#define NBT_UPDATE "/var/opt/hmi/data/rw/NbtAndroidAutoUpdate"
 enum { kMaxPacked = 48 * 1024 * 1024, kMaxFile = 32 * 1024 * 1024, kMaxFiles = 200, kMaxHead = 64 * 1024, kSpare = 4 * 1024 * 1024 };
 
 struct File { Str target, sum, data; int mode; size_t size; };
@@ -56,6 +58,7 @@ inline bool goodTarget(const Str& t) {
     if (t.compare(0, 7, "{slot}/") == 0) return t.find('/', 7) == Str::npos && goodName(t.substr(7));
     if (t.compare(0, sizeof(NBT_RT), NBT_RT "/") == 0) return goodName(t.substr(sizeof(NBT_RT))) && t.compare(sizeof(NBT_RT), 5, "slot-") != 0 && t != NBT_RT "/slot";
     if (t.compare(0, sizeof(NBT_PLUGIN), NBT_PLUGIN "/") == 0) return t.find('/', sizeof(NBT_PLUGIN)) == Str::npos && goodName(t.substr(sizeof(NBT_PLUGIN)));
+    if (t == NBT_SRM "/libnbt_aa_guard.so" || t == NBT_SRM "/srm.cfg") return true;
     return false;
 }
 inline bool readAll(const Str& path, Str* out) {
@@ -172,77 +175,145 @@ inline Str fileLine(const char* what, const Str& path, size_t size) {
     snprintf(b, sizeof(b), "  %-5s %-34s %9lu bytes", what, path.substr(path.rfind('/') + 1).substr(0, 60).c_str(), (unsigned long)size);
     return b;
 }
-// "" or why not; wanted: 'a', 'b' or 0 (the one that does not run); slot: where it went
-inline Str install(const Package& p, const Str& root, const Str& info, char wanted, Log* log, char* slot) {
-    const char running = runningSlot(info);
-    *slot = wanted ? wanted : otherSlot(root, running);
-    const Str rt = root + NBT_RT, dir = rt + "/slot-" + *slot, plugin = root + NBT_PLUGIN;
-    std::vector<size_t> todo;
-    size_t need = 0;
+inline void removeTree(const Str& path) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0) return;
+    if (!S_ISDIR(st.st_mode)) { unlink(path.c_str()); return; }
+    const std::vector<Str> n = names(path);
+    for (size_t i = 0; i < n.size(); ++i) removeTree(path + "/" + n[i]);
+    rmdir(path.c_str());
+}
+
+inline bool startsTarget(const Str& target, const char* prefix, size_t prefixLen, Str* rest) {
+    if (target.compare(0, prefixLen, prefix) != 0) return false;
+    *rest = target.substr(prefixLen);
+    return true;
+}
+
+// The bootstrap files have to be in place before the next boot can run the boot service (src/srm/aa_service.h).
+// Normal mode: swap in the new loader and manifest. SRM mode: write the new guard and srm.cfg directly.
+inline Str writeBootstrap(const Package& p, const Str& root, bool srm, Log* log) {
+    Str err;
+    if (srm) {
+        const File* guard = 0;
+        const File* cfg = 0;
+        if (!folder(root + NBT_SRM)) return "Cannot make the folder " + root + NBT_SRM + ": " + strerror(errno);
+        for (size_t i = 0; i < p.files.size(); ++i) {
+            if (p.files[i].target == NBT_SRM "/libnbt_aa_guard.so") guard = &p.files[i];
+            else if (p.files[i].target == NBT_SRM "/srm.cfg") cfg = &p.files[i];
+        }
+        if (!guard || !cfg) return "The installer has no SRM guard/srm.cfg.";
+        /* Always write the guard before srm.cfg so srm.cfg never points at a missing preload library. */
+        if (!(err = put(root + guard->target, guard->data, guard->mode)).empty()) return err;
+        if (!(err = put(root + cfg->target, cfg->data, cfg->mode)).empty()) return err;
+        unlink((root + NBT_SRM "/libnbt_aa_hook.so").c_str());
+        log->line("  SRM guard and srm.cfg written");
+        return "";
+    }
+    const Str rt = root + NBT_RT, plugin = root + NBT_PLUGIN;
+    const Str pluginParent = plugin.substr(0, plugin.rfind('/'));
+    const Str fresh = rt + "/stage-plugin.new", before = rt + "/stage-plugin.old";
+    removeTree(fresh);
+    removeTree(before);
+    if (!folder(pluginParent)) return "Cannot make the folder " + pluginParent + ": " + strerror(errno);
+    if (!folder(fresh)) return "Cannot make the folder " + fresh + ": " + strerror(errno);
+    bool any = false;
+    for (size_t i = 0; i < p.files.size(); ++i) {
+        const File& f = p.files[i];
+        Str rest;
+        if (!startsTarget(f.target, NBT_PLUGIN "/", sizeof(NBT_PLUGIN), &rest)) continue;
+        if (!(err = put(fresh + "/" + rest, f.data, f.mode)).empty()) { removeTree(fresh); return err; }
+        any = true;
+    }
+    if (!any) { removeTree(fresh); return "The installer has no loader/manifest."; }
+    removeTree(before);
+    if (rename(plugin.c_str(), before.c_str()) == 0) {
+        if (rename(fresh.c_str(), plugin.c_str()) != 0) {
+            const Str why = strerror(errno);
+            rename(before.c_str(), plugin.c_str());
+            removeTree(fresh);
+            return "Cannot replace " + plugin + ": " + why;
+        }
+        removeTree(before);
+    } else {
+        if (rename(fresh.c_str(), plugin.c_str()) != 0) {
+            const Str why = strerror(errno);
+            removeTree(fresh);
+            return "Cannot replace " + plugin + ": " + why;
+        }
+    }
+    log->line("  the loader and the manifest swapped in");
+    return "";
+}
+
+// Stage the package under NbtAndroidAutoUpdate and write the request last. The boot service (guard or loader)
+// applies it on the next start; wanted 0 means the slot not in use (resolved there).
+inline Str install(const Package& p, const Str& root, const Str& info, char wanted, bool srm, Log* log, char* slot) {
+    (void)info;
+    *slot = wanted;
     char b[300];
     snprintf(b, sizeof(b), "Package %s, %lu files", p.version.c_str(), (unsigned long)p.files.size());
     log->line(b);
-    snprintf(b, sizeof(b), "Installing into slot %c (running now: %s)", *slot - 'a' + 'A', running ? running == 'a' ? "A" : "B" : "none");
+    if (wanted) snprintf(b, sizeof(b), "Staging for slot %c", wanted - 'a' + 'A');
+    else snprintf(b, sizeof(b), "Staging for the slot not in use (resolved before install)");
     log->line(b);
-    if (!folder(rt) || !folder(dir) || !folder(plugin)) return "Cannot make the folder " + dir + ": " + strerror(errno);
-    std::vector<Str> path(p.files.size());
-    bool loader = false;
+    const Str base = root + NBT_UPDATE;
+    const Str rwDir = root + "/var/opt/hmi/data/rw";
+    size_t need = 0;
     for (size_t i = 0; i < p.files.size(); ++i) {
         const File& f = p.files[i];
-        const bool inSlot = f.target.compare(0, 7, "{slot}/") == 0, inPlugin = f.target.compare(0, sizeof(NBT_PLUGIN) - 1, NBT_PLUGIN) == 0;
-        path[i] = inSlot ? dir + f.target.substr(6) : root + f.target;
-        Str now;
-        if (readAll(path[i], &now) && now == f.data) { if (!inPlugin) chmod(path[i].c_str(), (mode_t)f.mode); log->line(fileLine("same", path[i], f.size)); continue; }
+        const bool inSrm = f.target.compare(0, sizeof(NBT_SRM), NBT_SRM "/") == 0;
+        if (inSrm && !srm) continue;
         need += f.size;
-        if (inPlugin) loader = true; else todo.push_back(i);
     }
     struct statvfs vfs;
-    if (statvfs(rt.c_str(), &vfs) == 0 && (double)vfs.f_bavail * vfs.f_frsize < (double)need + kSpare) {
-        snprintf(b, sizeof(b), "Not enough space: %lu KB needed, %lu KB free.", (unsigned long)((need + kSpare) >> 10), (unsigned long)((double)vfs.f_bavail * vfs.f_frsize / 1024));
+    if ((statvfs(rwDir.c_str(), &vfs) == 0 || statvfs((root + NBT_RT).c_str(), &vfs) == 0) &&
+        (double)vfs.f_bavail * vfs.f_frsize < (double)need + kSpare) {
+        snprintf(b, sizeof(b), "Not enough space: %lu KB needed, %lu KB free.", (unsigned long)((need + kSpare) >> 10),
+                 (unsigned long)((double)vfs.f_bavail * vfs.f_frsize / 1024));
         return b;
     }
-    snprintf(b, sizeof(b), "  %lu of %lu files to write, %lu KB", (unsigned long)todo.size() + loader, (unsigned long)p.files.size(), (unsigned long)(need >> 10));
-    log->line(b);
-    Str err = put(dir + "/unproven", "", 0644);      // first: not started until complete
-    if (!err.empty()) return err;
-    unlink((dir + "/proven").c_str());
-    for (size_t k = 0; k < todo.size(); ++k) {
-        const File& f = p.files[todo[k]];
-        const Str& to = path[todo[k]];
+    removeTree(base);
+    if (!folder(base + "/slot")) return "Cannot make the folder " + base + ": " + strerror(errno);
+    Str err;
+    size_t staged = 0;
+    for (size_t i = 0; i < p.files.size(); ++i) {
+        const File& f = p.files[i];
+        Str rest, rel;
+        const bool inSlot = f.target.compare(0, 7, "{slot}/") == 0;
+        const bool inSrm = f.target.compare(0, sizeof(NBT_SRM), NBT_SRM "/") == 0;
+        if (inSrm && !srm) continue;
+        if (inSlot) rel = "slot/" + f.target.substr(7);
+        else if (f.target.compare(0, sizeof(NBT_RT), NBT_RT "/") == 0) rel = "rt/" + f.target.substr(sizeof(NBT_RT));
+        else if (f.target.compare(0, sizeof(NBT_PLUGIN), NBT_PLUGIN "/") == 0) rel = "plugin/" + f.target.substr(sizeof(NBT_PLUGIN));
+        else if (inSrm) rel = "sys/" + f.target.substr(sizeof(NBT_SRM));
+        else return "The installer names a file this program does not install: " + f.target;
+        const Str to = base + "/" + rel;
         if (!folder(to.substr(0, to.rfind('/')))) return "Cannot make a folder for " + to;
-        log->line(fileLine("write", to, f.size));
+        log->line(fileLine("stage", to, f.size));
         if (!(err = put(to, f.data, f.mode)).empty()) return err;
+        ++staged;
     }
-    const std::vector<Str> old = names(dir);         // of an older version: boot.sh would start a program it finds
-    for (size_t i = 0; i < old.size(); ++i) {
-        bool keep = old[i] == "unproven" || old[i] == "version";
-        for (size_t k = 0; k < p.files.size(); ++k) keep = keep || path[k] == dir + "/" + old[i];
-        if (keep) continue;
-        log->line("  remove " + old[i] + " (not in this package)");
-        if (unlink((dir + "/" + old[i]).c_str()) != 0) removeFolder(dir + "/" + old[i]);
-    }
-    if (!(err = put(dir + "/version", p.version + "\n", 0644)).empty()) return err;
-    const std::vector<Str> there = names(plugin);
-    size_t own = 0;
-    for (size_t i = 0; i < p.files.size(); ++i) own += p.files[i].target.compare(0, sizeof(NBT_PLUGIN) - 1, NBT_PLUGIN) == 0;
-    if (own && (loader || there.size() != own)) {    // the loader and its manifest: both new or both old, never one of each
-        const Str fresh = rt + "/plugin.new", before = rt + "/plugin.old";
-        removeFolder(fresh);
-        removeFolder(before);
-        if (!folder(fresh)) return "Cannot make the folder " + fresh;
-        for (size_t i = 0; i < p.files.size(); ++i)
-            if (p.files[i].target.compare(0, sizeof(NBT_PLUGIN) - 1, NBT_PLUGIN) == 0 && !(err = put(fresh + p.files[i].target.substr(sizeof(NBT_PLUGIN) - 1), p.files[i].data, p.files[i].mode)).empty()) return err;
-        if (rename(plugin.c_str(), before.c_str()) != 0) return "Cannot replace " + plugin + ": " + strerror(errno);
-        if (rename(fresh.c_str(), plugin.c_str()) != 0) { const Str why = strerror(errno); rename(before.c_str(), plugin.c_str()); return "Cannot replace " + plugin + ": " + why; }
-        removeFolder(before);
-        log->line("  the loader and the manifest swapped in");
-    }
-    if (unlink((dir + "/unproven").c_str()) != 0) return "Cannot remove the mark in " + dir;
-    if (!(err = put(rt + "/slot", Str(1, *slot) + "\n", 0644)).empty()) return err;
+    if (!(err = put(base + "/slot/version", p.version + "\n", 0644)).empty()) return err;
+    if (!(err = writeBootstrap(p, root, srm, log)).empty()) return err;
+    Str request = "install ";
+    request += wanted ? Str(1, wanted) : Str("auto");
+    request += "\n";
+    if (!(err = put(base + "/request", request, 0644)).empty()) return err;
     sync();
-    snprintf(b, sizeof(b), "Slot %c is complete and is used from the next start on.", *slot - 'a' + 'A');
+    snprintf(b, sizeof(b), "Staged %lu files; the boot service installs them on the next start.", (unsigned long)staged);
     log->line(b);
     return "";
+}
+
+// Queue an uninstall for the boot service (src/srm/aa_service.h); it removes the plugin, SRM files and this
+// request on the next start, before the plugin is loaded.
+inline Str queueUninstall(const Str& root) {
+    const Str base = root + NBT_UPDATE;
+    if (!folder(base)) return "Cannot make the folder " + base + ": " + strerror(errno);
+    const Str err = put(base + "/request", "uninstall\n", 0644);
+    if (err.empty()) sync();
+    return err;
 }
 
 }   // namespace update

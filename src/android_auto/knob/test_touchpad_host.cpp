@@ -59,6 +59,8 @@ int main() {
 
     { Pad p; p.tap(2000, 2000); p.t += 600; check("one tap: nothing", p.only(0)); }
     { Pad p; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); check("double tap: one push", p.pushes == 1 && !p.turn); }
+    { Pad p; p.stroke(2000, 2000, 2010, 2010, 1); p.stroke(2050, 1980, 2050, 1990, 1); check("a quick one, the finger off for 80 ms: one push", p.pushes == 1 && !p.turn); }
+    { Pad p; p.tap(2000, 2000); p.t -= 40; p.stroke(2000, 2000, 2010, 2010, 2); p.t += 600; check("a touch bouncing as it starts: nothing", p.only(0)); }
     { Pad p; p.repeat = 2; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); p.stroke(2000, 3600, 2000, 400, 6);
       check("every message twice: still one push, 7 steps", p.pushes == 1 && p.turn == 7); }
     { Pad p; p.tap(2000, 2000); p.t -= 40; p.tap(2000, 2000); p.t += 600; check("a touch split for 40 ms: one tap, nothing", p.only(0)); }

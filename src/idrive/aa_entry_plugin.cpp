@@ -29,6 +29,7 @@
 #include "dr_page.hpp"
 #include "oe_probe.hpp"
 #include "oe_audio_probe.hpp"
+#include "lum_probe.hpp"
 #include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include "settings.hpp"
@@ -199,7 +200,8 @@ unsigned holdText(unsigned text) {
 //       play; greyed out without a session), Audio gain (a gauge, kGain), Show volume changes (64),
 //       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
 //       (prompts-mute; also on Navigation)
-//     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Forward controller buttons (50, kForwards:
+//     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Use controller touchpad (touchpad:
+//       nbt_knob), Forward controller buttons (50, kForwards:
 //       MEDIA, TEL, NAV, the controller's long press: nbt_knob; see redirectJump), BMW app should (76,
 //       bmw-app)
 //     Navigation (58): Show directions in cluster / HUD (no cluster-nav-off), Show speed limit (decoder.speedlimit),
@@ -217,6 +219,8 @@ unsigned holdText(unsigned text) {
 // ("running=a", aa_loader.c). boot.sh, nbt_reset and the other programs of this version are in that slot's folder; the
 // settings stay in kPkgDir, shared by both slots. Not loaded from a slot (no such line): kPkgDir, as before.
 const char* const kSlotInfo="/fs/ram3/nbt-aa-slot-info";
+// kSlotSrm (settings.hpp): when it is there the slot checks were already done in the SRM part, so the loader's
+// slot-info is not needed.
 // Start-up after CarPlay / Android Auto was on screen at switch-off (local, user 2026-12-17, F31 NBT_B13185A): iDrive
 // reopens its last screen at start; ours does not exist yet then, so iDrive fell back to our application's menu
 // (Settings, Brightness focused). With the radio on screen at switch-off: no problem. This package file says our page
@@ -228,13 +232,25 @@ const unsigned kStartMenuDelayMs=10000;   // after create (car: create at ~12 s 
 const char* const kSlotProven="proven";
 char g_slot=0;
 char g_slotDir[128];
+bool g_viaSrm=false;
 void slotFind() {
     g_slot=0;
+    g_viaSrm=false;
     char b[64]={0};
-    const int fd=open(kSlotInfo,O_RDONLY);
-    if(fd>=0){if(read(fd,b,sizeof(b)-1)<0)b[0]=0;close(fd);}
-    const char* r=strstr(b,"running=");
-    if(r&&(r[8]=='a'||r[8]=='b'))g_slot=r[8];
+    int fd=open(kSlotSrm,O_RDONLY);
+    if(fd>=0){
+        if(read(fd,b,sizeof(b)-1)<0)b[0]=0;
+        close(fd);
+        const char* s=strstr(b,"slot=");
+        if(s&&(s[5]=='a'||s[5]=='b')){g_slot=s[5];g_viaSrm=true;}
+    }
+    if(!g_slot){
+        b[0]=0;
+        fd=open(kSlotInfo,O_RDONLY);
+        if(fd>=0){if(read(fd,b,sizeof(b)-1)<0)b[0]=0;close(fd);}
+        const char* r=strstr(b,"running=");
+        if(r&&(r[8]=='a'||r[8]=='b'))g_slot=r[8];
+    }
     if(g_slot)snprintf(g_slotDir,sizeof(g_slotDir),"%sslot-%c/",kPkgDir,g_slot);
     else snprintf(g_slotDir,sizeof(g_slotDir),"%s",kPkgDir);
 }
@@ -272,6 +288,7 @@ void webServerSync() { if(!runSlotProgram("web-server.sh","","/dev/null","/dev/n
 // slot not in use (its text model, greyed out when that slot is empty), page 53's question and its No
 const unsigned kAboutState=52, kSlotAskState=53;
 const unsigned kSlotNo=1055;
+const unsigned kUninstallState=45, kUninstallNo=4474;
 // --- "Logging" (Developer Options, page 56, user 2026-12-07) --------------------------------------------------------------------
 // [ ] Enable persistent logging * (session-logs in the package, off by default; boot.sh reads it at the next start of
 // the service: the session programs' logs go to the package's logs folder instead of RAM, native_service keeps that
@@ -295,6 +312,7 @@ const char* const kDrLive="/fs/ram3/nbt-aa-location-status";   // nbt_carplay, e
 enum { kTxtUseSlotA=150, kTxtUseSlotB=151, kTxtAskSlotA=152, kTxtAskSlotB=153 };   // make_aa_entry_resources.py
 char g_aboutSlot=0;     // the slot About's button offers: set at About's focus
 char g_pendingSlot=0;   // "Reboot and use slot B / A": set by page 53's focus, cleared by page 33's (plain Reboot)
+bool g_pendingUninstall=false;   // "Uninstall": set by page 45's focus, consumed by page 34's reboot focus
 // text ids in NbtAndroidAuto_ALL_Texts.zip (make_aa_entry_resources.py)
 enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplug=6, kTxtUnsupported=7,
        kTxtServiceDown=8, kTxtSeveral=9, kTxt169=11, kTxtWide=12, kTxt169On=16, kTxtWideOn=17,
@@ -466,8 +484,8 @@ const unsigned kHoldCount=1;
 //   else (MENU, MEDIA, ... left the page)                           -> hide
 class Checker : public bmw::Runnable {
 public:
-    Entry* e; bool pending;
-    Checker():e(0),pending(false) {}
+    Entry* e; bool pending,popup;   // popup: the picture stays over iDrive's drive-mode popup
+    Checker():e(0),pending(false),popup(false) {}
     void run();
 };
 // Safety net: 2.5 s after a re-hold attempt a hold state must have the focus; otherwise the picture is hidden, so turns
@@ -595,7 +613,8 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
 bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
-bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
+long long g_modeMs=-100000;   // its last change (drivePopup)
+bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){g_modeMs=now_ms();cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
 // Parking assistant over Android Auto (car 2026-11-19, decoder mode):
 // - on: the Checker sometimes saw the hold page still visible under it and took the focus back, so the picture covered
 //   the parking assistant. Now the picture is hidden at once and nothing is held while it is on.
@@ -635,6 +654,9 @@ long long g_lastPowerChangeMs=-100000;   // the last change of either, never res
 // it as its last screen. Now: "in front" = focused or lost within the last 3 s, and while the key is off (g_keyOff)
 // the window sends no show request.
 long long g_switchOffMenuMs=-100000;
+long long g_keyOffMs=-100000;
+long long g_lumLeftMs=-100000;   // last time any plugin page (hold or settings menu) lost focus
+static bool g_lumActive=false;   // true once CHmiHomeApplication primary + sub-interface LUM save hooks are installed
 bool g_keyOff=false;   // driving.keyPosition: running 0 and accessory 0
 // Car 2026-12-17 (2nd test): engine off (running 0, accessory 1) made iDrive leave our page by itself at once, and the
 // window sent a show request 55 ms later, putting CarPlay back. The window is for the display coming ON (starting),
@@ -655,7 +677,7 @@ bool onKeyPosition(void*,const bmw::BasicString<unsigned short>& v){
     const bool off=strstr(last,"\"running\":0")&&strstr(last,"\"accessory\":0");
     g_keyOff=off;
     g_keyRunning=strstr(last,"\"running\":1")!=0;
-    if(off&&!wasOff)switchOffMenu();
+    if(off&&!wasOff){g_keyOffMs=now_ms();switchOffMenu();}
     wasOff=off;
     return true;}
 bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
@@ -1243,13 +1265,12 @@ public:
         shownDrReset=reset;
     }
     // the hold state's view at its focus: full screen, with or without a session (user 2026-12-04: the page without a
-    // session looked different in normal view; one look for every status). The hidden flag cleared either way, so
-    // nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's normal view and the
-    // key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
+    // session looked different in normal view; one look for every status). The hidden flag is cleared either way
+    // (holdFocus), so nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's
+    // normal view and the key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
         app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
-        if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
     static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
@@ -1331,6 +1352,7 @@ public:
     static bool menuFocusBit(Entry* e,const bmw::Parcel& p,unsigned bit,const char* what) {
         bool focused=false;p.readBool(focused);
         if(focused)e->menuMask|=bit; else e->menuMask&=~bit;
+        if(!focused&&!e->menuMask&&!e->holdFocused())g_lumLeftMs=now_ms();
         e->lastFocusMs=now_ms();
         e->target.start();
         plog(what,focused);
@@ -1425,11 +1447,11 @@ public:
         plog("  ticked now",boxTicked(slot->i)?1:0);
         e->showModels(false);
         if(b.flag==kFlagSessionLogs&&e->app)e->loggingModels();   // the Logging page's grey lines follow the tick
-        if(b.flag==kFlagWebServer)webServerSync();
+        if(b.flag==kFlagWebServer||b.flag==kFlagSshServer)webServerSync();
         return true;
     }
-    // a row of a selection page's list: that option (see kChoices), then back to the row's page (not from a page
-    // with more on it)
+    // a row of a selection page's list: that option (see kChoices). The page stays: BACK is the driver's (owner
+    // 2026-12-23; before, back to the row's page by itself)
     static bool choiceListAction(void* self,const bmw::Parcel& p) {
         RowSlot* slot=static_cast<RowSlot*>(self);
         Entry* e=slot->e;
@@ -1441,7 +1463,6 @@ public:
         if(!listRow(p,ch.name,&row)||row<0||row>=ch.n)return true;
         choiceSet(ch,row);
         e->showModels(false);
-        if(!ch.stays)e->backAdvanced.go(300);
         return true;
     }
     // a row with a value pushed: its selection page, by its action event (a combined action, as kEvOpenApp's: iDrive
@@ -1627,7 +1648,7 @@ public:
     static bool resetYes(void* self,const bmw::Parcel&) {
         Entry* e=static_cast<Entry*>(self);
         devices::untickAll();
-        const bool web=flagSet(kFlagWebServer), dpi=resetAll();
+        const bool web=flagSet(kFlagWebServer)||flagSet(kFlagSshServer), dpi=resetAll();
         if(web)webServerSync();
         plog("settings reset to their defaults",0);
         if(dpi)e->reconnectForDpi(kDpiMin+dpiChoice().def*kDpiStep);
@@ -1654,6 +1675,14 @@ public:
         plog("reboot and use a slot: no",g_pendingSlot);
         g_pendingSlot=0;
         e->backAbout.go(300);
+        return true;
+    }
+    // "Uninstall" (page 45): No = back to System (program 42)
+    static bool uninstallNo(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        plog("uninstall: no",0);
+        g_pendingUninstall=false;
+        e->backAdvanced.go(300);
         return true;
     }
     long long showUntilMs;   // a show request was handled: until then, a lost focus is taken back once (Checker)
@@ -1686,14 +1715,13 @@ public:
             // the parking assistant still "on" although iDrive shows our page (car 2026-12-13: R, N, P and no off
             // came; the picture and the keys stayed blocked until the engine went off; 2026-12-18: BACK in R): over
             if(pdcOverOnOurFocus(g_pdcActive,now_ms()-g_pdcOnMs))pdcTakenOff();
-            if(access(kLastOnAa,F_OK)!=0)touch(kLastOnAa);   // on screen: MENU at the next start if still so then
+            if(!g_lumActive&&access(kLastOnAa,F_OK)!=0)touch(kLastOnAa);   // fallback when LUM hook is not active
             // switched off (car 2026-12-17): ~10 s after the MENU iDrive put our page back in front by itself (twice,
-            // 183.5 s and 194.4 s; no request of ours), so it stayed its last screen. While the key is off, for 2
-            // minutes after the switch-off: MENU again each time (at most every 1.5 s).
+            // 183.5 s and 194.4 s; no request of ours), so it stayed its last screen. Fallback when LUM hook is inactive.
             {
                 static long long lastMs=0;
                 const long long t=now_ms();
-                if(g_keyOff&&t-g_switchOffMenuMs<120000&&t-lastMs>=1500){
+                if(!g_lumActive&&g_keyOff&&t-g_switchOffMenuMs<120000&&t-lastMs>=1500){
                     lastMs=t;
                     const int kfd=open("/fs/ram3/nbt-aa-hmi-key",O_WRONLY|O_CREAT|O_TRUNC,0644);
                     if(kfd>=0){if(write(kfd,"01\n",3)!=3){}close(kfd);}
@@ -1701,6 +1729,8 @@ public:
                     return true;
                 }
             }
+            // the picture first: the rest of this took up to 0.23 s, the empty page on the screen (car 2026-12-22)
+            if(!g_pdcActive)unlink(kHidden);
             unlink(kLeave);touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
@@ -1710,7 +1740,10 @@ public:
             e->keyWatch.start();
         }
         else {
-            if(!e->holdFocused())g_lastScreenClear.lost(now_ms());   // kLastOnAa off in 3 s, unless switching off
+            if(!e->holdFocused()){
+                if(!e->menuMask)g_lumLeftMs=now_ms();
+                g_lastScreenClear.lost(now_ms());   // kLastOnAa off in 3 s, unless switching off
+            }
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
@@ -2085,7 +2118,8 @@ void KeyWatch::run() {
 }
 
 void Checker::run() {
-    pending=false;
+    const bool wasPopup=popup;
+    pending=popup=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
     if(unlink(kLeave)==0){plog("check: leave key");g_driverLeftMs=now_ms();touch(kHidden);e->showUntilMs=0;e->showRetryAtMs=0;return;}
@@ -2094,6 +2128,12 @@ void Checker::run() {
         if(wait>0){e->check((unsigned)wait+50);plog("check: focus taken after a show request, hold in ms",(int)wait);return;}
         e->showUntilMs=0;
         e->showHold("check: focus taken after a show request (NAV: iDrive navigation) -> hold");
+        return;
+    }
+    if(e->running&&!g_pdcActive&&drivePopup(e->holdVisible(),e->lastFocusMs,g_modeMs,now_ms())){
+        if(!wasPopup)plog("check: iDrive's drive-mode popup, the picture stays");
+        popup=true;
+        e->check(100);
         return;
     }
     plog("check: page left");
@@ -2109,7 +2149,7 @@ void RedirectCheck::run() {
 }
 void Verifier::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||e->holdFocused())return;
+    if(!e||e->stopping||!e->app||e->holdFocused()||e->checker.popup)return;
     plog("verify: no hold state focused -> hide");
     touch(kHidden);
 }
@@ -2140,7 +2180,7 @@ void BackTo::run() {
 // nbt_reset's output: /fs/ram3/nbt-reboot.log.
 const unsigned kSysAskState=33, kSysGoState=34, kSysModel=85;
 enum { kTxtSysRestarting=24, kTxtSysTooEarly=25, kTxtSysRunning=26, kTxtSysOpenAgain=27, kTxtSysNoGateway=28,
-       kTxtSysRefused=29, kTxtSysNoAnswer=30 };
+       kTxtSysRefused=29, kTxtSysNoAnswer=30, kTxtSysUninstallFailed=302 };
 const char* const kSysRc="/fs/ram3/nbt-reboot.rc";
 const char* const kSysLog="/fs/ram3/nbt-reboot.log";
 const long kSysBootGuard=30, kSysAskWindow=120, kSysRepeatGuard=30;
@@ -2179,6 +2219,24 @@ void keysStart() {
     plog("pairing keys missing: nbt_keygen started",runSlotProgram("nbt_keygen","","/fs/ram3/nbt-keygen.log","/dev/null")?1:0);
 }
 bool sysRunReset() { return runSlotProgram("nbt_reset","",kSysLog,kSysRc); }
+// Queue an uninstall for the boot service (src/srm/aa_service.h); written before nbt_reset, so the next start
+// removes the plugin, SRM support and this request before the plugin is loaded.
+bool queueUninstallRequest() {
+    const char* const dir="/var/opt/hmi/data/rw/NbtAndroidAutoUpdate";
+    const char* const path="/var/opt/hmi/data/rw/NbtAndroidAutoUpdate/request";
+    char tmp[160];
+    (void)mkdir("/var/opt/hmi/data/rw",0755);
+    (void)mkdir(dir,0755);
+    snprintf(tmp,sizeof(tmp),"%s.tmp",path);
+    const int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd<0)return false;
+    const bool written=write(fd,"uninstall\n",10)==10;
+    const bool synced=written&&fsync(fd)==0;
+    close(fd);
+    if(synced&&rename(tmp,path)==0)return true;
+    unlink(tmp);
+    return false;
+}
 
 // HMI thread: waits for nbt_reset's exit code and shows the result on page 34
 class SysPoll : public bmw::Runnable {
@@ -2305,12 +2363,17 @@ bool usbNo(void* self,const bmw::Parcel&) {
 int g_sysHandlerObject=0;   // a null delegate object makes the HMI skip the handler (car 2026-11-12)
 bool sysAskFocus(void*,const bmw::Parcel& p) {
     bool focused=false;p.readBool(focused);
-    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;plog("system restart page focus",1);}
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;g_pendingUninstall=false;plog("system restart page focus",1);}
     return true;
 }
 bool slotAskFocus(void*,const bmw::Parcel& p) {
     bool focused=false;p.readBool(focused);
-    if(focused){g_sysAsk=mono_s();g_pendingSlot=g_aboutSlot;plog("reboot and use a slot: page focus, slot",g_aboutSlot);}
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=g_aboutSlot;g_pendingUninstall=false;plog("reboot and use a slot: page focus, slot",g_aboutSlot);}
+    return true;
+}
+bool uninstallAskFocus(void*,const bmw::Parcel& p) {
+    bool focused=false;p.readBool(focused);
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;g_pendingUninstall=true;plog("uninstall page focus",1);}
     return true;
 }
 bool sysGoFocus(void*,const bmw::Parcel& p) {
@@ -2321,6 +2384,16 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
     if(t-g_sysAsk>kSysAskWindow){plog("system restart ignored: page 33 not opened just before",0);sysShow(kTxtSysOpenAgain);return true;}
     if(t-g_sysLastRun<kSysRepeatGuard){plog("system restart ignored: already started",0);sysShow(kTxtSysRunning);return true;}
     g_sysLastRun=t;
+    if(g_pendingUninstall){
+        g_pendingUninstall=false;
+        if(!queueUninstallRequest()){
+            plog("uninstall: could not queue the request",0);
+            sysShow(kTxtSysUninstallFailed);
+            g_sysLastRun=-100000;
+            return true;
+        }
+        plog("uninstall queued for the next start",0);
+    }
     if(g_pendingSlot){   // "Reboot and use slot B / A": from this reboot on (2026-12-06)
         slotChoose(g_pendingSlot);
         plog("reboot: slot chosen, its mark cleared",g_pendingSlot);
@@ -2336,6 +2409,9 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
 
 Entry entry;
 bool created=false;
+static pthread_mutex_t g_createMu=PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_creating=0;
+static volatile int g_srmAttaching=0;
 
 // --- Online Entertainment (OE) service takeover -----------------------------------------------------------------------
 // Takes over BMW's Online Entertainment row in Multimedia (command id 4; audio sources f3 / OE_1 and f6 / OE_2) so it
@@ -3412,33 +3488,38 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
     plog(msg,0);
 }
 
-// --- iDrive's last screen (LUM, "last user mode"; local, user 2026-12-17, F31 NBT_B13185A; diag/lum-findings.md) -------
-// iDrive saves its last screen in CHmiHomeApplication's backup to the car key's registry (the function with the trace
-// "[LUM] Key=%u, AP=%d , AT=%d", vtable slot 33 on B13185A): AT = this->vt[7]()->vt[10]() (the application),
-// AP = this->vt[37]() (its position). An application it cannot store becomes home: AP 0, AT 16 ("[LUM] application %d
-// not storable, storing home instead"). With CarPlay / Android Auto in front at switch-off (car: iDrive itself put our
-// page back in front ~10 s after the radio went off, and saved it), the next start reopened our page before the plugin
-// had it and fell back to Settings > Brightness. The hook: every save is logged with AP / AT; with our page in front
-// (focused, or left within the last 15 s) the original runs with slots 7 and 37 answering home (AT 16, AP 0), so
-// iDrive stores home itself and starts on its main menu. Found and hooked from the running HmiMain3D (strings,
-// typeinfo 19CHmiHomeApplication, the heap object by its two vtable pointers), nothing hard-coded per build.
-static unsigned long g_lumVtNew[2+64];     // our copy (slot 33: lumHookSave)
-static unsigned long g_lumVtForce[2+64];   // during a forced save: slots 7 and 37 answer home
-static unsigned long g_lumOrigSave=0,g_lumObj=0;
-static int g_lumSaveSlot=-1,g_lumAppSlot=-1,g_lumPosSlot=-1;
-static bool g_lumHooked=false;
-static int lumFakeAt(void*){ return 16; }
+// --- iDrive's last screen (LUM, "last user mode"; lum_probe.hpp) -------------------------------------------------------
+// Uncoded CarSharing (appType 16) is rewritten by CHmiIntegrator::integrateHmiDescription to Settings (AT 9). When any
+// of our pages is on screen at switch-off, CHmiHomeApplication::backupSettingsToKey (LUM_SAVE, "[LUM] Key=%u, AP=%d , AT=%d")
+// therefore persists Settings (AT 9) to key profile 0x1a4, and the next boot restores Settings > Control display before
+// our plugin loads.
+//
+// Rather than overriding getAppPos() (whose vtable slot and arity changed between 003_005 and 003_012/003_013) or
+// hardcoding Home's EAppType (16 on 003_005, 14 on 003_012/003_013), we decode LUM_SAVE's own built-in
+// "[LUM] application %d not storable, storing home instead" branch (lumprobe::decodeSaveFn):
+//   - When our plugin should not be persisted, we temporarily swap ONLY vt[g_lumAppSlot] (getActiveApp) to return a
+//     stub CHmiApplication whose vt[g_lumAppTypeSlot] (getAppType) returns g_lumNonStorableAt (12 on 003_005, 10 on
+//     003_012/003_013). HmiMain3D then takes its own not-storable branch and writes AP=0, AT=<build's native Home>.
+//   - Both the primary vtable and the key-profile listener sub-interface (+0x54, slot 1 thunk) are hooked and restored
+//     cleanly in oeRestoreVtables() on destroy().
+static unsigned long g_lumVtNew[2+64];     // our copy (save slot -> lumHookSave)
+static unsigned long g_lumVtForce[2+64];   // during a forced save: ONLY app slot answers our non-storable stub
+static unsigned long g_lumOrigSave=0,g_lumObj=0,g_lumVtOrig=0;
+static int g_lumSaveSlot=-1,g_lumAppSlot=-1,g_lumAppTypeSlot=-1,g_lumNonStorableAt=-1,g_lumHomeAt=-1;
+static bool g_lumDone=false;               // stop retrying LumStart (hooked or permanently gave up)
+static int lumFakeNonStorableAt(void*){ return g_lumNonStorableAt; }
 static int lumFakeZero(void*){ return 0; }
-// 64 slots, all but 10 answering 0 (review 2026-12-19: 16 were enough on B13185A, whose save calls slot 10 alone; a
-// save of another build calling a later slot would have jumped past the table)
+// 64 slots, all answering 0 except g_lumAppTypeSlot (slot 10: getAppType -> g_lumNonStorableAt).
+// Covers getAppType (slot 10) and isSubMenu (slot 30, called before the trace line on 003_012/003_013).
 static unsigned long g_lumFakeAppVt[64];
 static unsigned long g_lumFakeApp[4];
 static void* lumFakeAppGet(void*){ return g_lumFakeApp; }
 static void lumHookSave(void* self,int a,unsigned key);
 // The save is also reached through another interface of the object (car 2026-12-18: the primary slot was never
-// called in hours of driving and several switch-offs; B13185A: the interface at +0x54, slot 1, a thunk
-// "add [esp+4],-0x54; jmp save"): those vtables are copied and their slot pointed at lumHookSub*, which undo the offset.
+// called in hours of driving and several switch-offs; +0x54, slot 1, a thunk "add [esp+4],-0x54; jmp save"):
+// those vtables are copied and their slot pointed at lumHookSub*, which undo the offset.
 static unsigned long g_lumSubVtNew[2][2+16];
+static unsigned long g_lumSubVtOrig[2]={0,0};
 static long g_lumSubOff[2]={0,0};
 static int g_lumSubCount=0;
 static void lumHookSub0(void* sub,int a,unsigned key){ lumHookSave((char*)sub-g_lumSubOff[0],a,key); }
@@ -3458,22 +3539,34 @@ static long lumThunkTo(const OeMap* m,int n,unsigned long f,unsigned long fn){
     return (tgt==fn&&adj<0)?adj:0;
 }
 static void lumHookSave(void* self,int a,unsigned key){
-    int at=-1,ap=-1;
+    int at=-1;
     {
         void* app=((void*(*)(void*))g_lumVtNew[2+g_lumAppSlot])(self);
-        if(app)at=((int(*)(void*))(*(unsigned int**)app)[10])(app)&0xffff;
-        ap=((int(*)(void*))g_lumVtNew[2+g_lumPosSlot])(self)&0xffff;
+        if(app)at=((int(*)(void*))(*(unsigned int**)app)[g_lumAppTypeSlot])(app)&0xffff;
     }
     const long long t=now_ms();
-    const bool ours=entry.holdFocused()||(g_aaLeftMs>0&&t-g_aaLeftMs<15000);
-    char msg[160];
-    snprintf(msg,sizeof msg,"lum save: key %u, AP %d, AT %d, our page %s -> %s",key,ap,at,
-             entry.holdFocused()?"in front":(g_aaLeftMs>0&&t-g_aaLeftMs<15000)?"left just before":"not in front",
-             ours?"home stored instead":"stored as iDrive has it");
+    lumprobe::SaveContext ctx;
+    ctx.holdFocused=entry.holdFocused();
+    ctx.menuFocused=entry.menuMask!=0;
+    ctx.nowMs=t;
+    ctx.leftMs=g_lumLeftMs;
+    ctx.keyOff=g_keyOff;
+    ctx.keyOffMs=g_keyOffMs;
+    ctx.activeAt=at;
+    ctx.settingsAt=9;
+    const bool ours=lumprobe::shouldForceHome(ctx);
+    const char* why=ctx.holdFocused?"in front":ctx.menuFocused?"menu in front":ours?"left just before":"not in front";
+    char msg[180];
+    snprintf(msg,sizeof msg,"lum save: key %u, AT %d, our page %s -> %s",key,at,why,
+             ours?"home stored instead (not-storable path)":"stored as iDrive has it");
     plog(msg,0);
-    // lum-home (package): the last save stored home for us, so the next start opens the main menu by itself and the
-    // start-up MENU (StartMenu, kLastOnAa) is not needed (user 2026-12-18: remove it); another save clears it
-    if(!ours){unlink("/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum-home");((void(*)(void*,int,unsigned))g_lumOrigSave)(self,a,key);return;}
+    // LUM_SAVE is running under our hook, so any stale fallback kLastOnAa marker is no longer needed.
+    unlink(kLastOnAa);
+    if(!ours){
+        unlink("/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum-home");
+        ((void(*)(void*,int,unsigned))g_lumOrigSave)(self,a,key);
+        return;
+    }
     touch("/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum-home");
     volatile unsigned int* vp=(volatile unsigned int*)self;
     *vp=(unsigned int)(unsigned long)&g_lumVtForce[2];
@@ -3482,21 +3575,21 @@ static void lumHookSave(void* self,int a,unsigned key){
 }
 // under g_oeMu and the SIGSEGV guard
 static void lumHookLocked(const OeMap* maps,int nmaps){
-    if(g_lumHooked)return;
-    char msg[200];
+    if(g_lumDone)return;
+    char msg[240];
     const unsigned long sKey=oeFindStr(maps,nmaps,"[LUM] Key=%u, AP=%d , AT=%d");
     const unsigned long sHome=oeFindStr(maps,nmaps,"[LUM] application %d not storable, storing home instead");
-    if(!sKey||!sHome){snprintf(msg,sizeof msg,"lum: strings %lx %lx, not this software",sKey,sHome);plog(msg,0);g_lumHooked=true;return;}
-    const unsigned long site=oeFindPushSite(maps,nmaps,sKey);
+    if(!sKey||!sHome){snprintf(msg,sizeof msg,"lum: strings %lx %lx, not this software",sKey,sHome);plog(msg,0);g_lumDone=true;return;}
+    const unsigned long siteKey=oeFindPushSite(maps,nmaps,sKey);
     unsigned long fn=0;
-    if(site)for(unsigned long p=site;p+128>site&&p>3;--p){ if(oeIsFunc(p)){fn=p;break;} }
-    bool homeIn=false;
+    if(siteKey)for(unsigned long p=siteKey;p+128>siteKey&&p>3;--p){ if(oeIsFunc(p)){fn=p;break;} }
+    unsigned long siteHome=0;
     if(fn&&oeInMaps(maps,nmaps,fn+400,1))
-        for(unsigned long p=fn;p<fn+400;++p) if(*(unsigned char*)p==0x68&&*(unsigned int*)(p+1)==(unsigned int)sHome){homeIn=true;break;}
+        for(unsigned long p=siteKey;p<fn+360;++p) if(*(unsigned char*)p==0x68&&*(unsigned int*)(p+1)==(unsigned int)sHome){siteHome=p;break;}
     // typeinfo: its name "19CHmiHomeApplication" (car 2026-12-17: right after other data, not after a NUL; not the tail
     // of a longer name such as P19...: the byte before is no letter / digit / '_'), and a read-only word pointing at that
     // name, the typeinfo starting 4 bytes before the word
-    unsigned long ti=0,vt=0,sName=0;
+    unsigned long ti=0,vt=0;
     {
         static const char kName[]="19CHmiHomeApplication";
         for(int i=0;i<nmaps&&!ti;++i){
@@ -3512,7 +3605,7 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
                 for(int j=0;j<nmaps&&!ti;++j){
                     if(maps[j].w||maps[j].start>=0x10000000ULL)continue;
                     for(unsigned long q=(unsigned long)maps[j].start+4;q+4<=(unsigned long)maps[j].end;q+=4)
-                        if(*(unsigned int*)q==(unsigned int)(unsigned long)hit){ti=q-4;sName=(unsigned long)hit;break;}
+                        if(*(unsigned int*)q==(unsigned int)(unsigned long)hit){ti=q-4;break;}
                 }
             }
         }
@@ -3526,14 +3619,25 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
                 if(*(unsigned int*)(p+8+4*s)==(unsigned int)fn){vt=p+8;g_lumSaveSlot=s;break;}
         }
     }
-    if(!fn||!homeIn||!vt){snprintf(msg,sizeof msg,"lum: save fn 0x%lx (home path %d), typeinfo 0x%lx, vtable 0x%lx: not found",fn,homeIn?1:0,ti,vt);plog(msg,0);g_lumHooked=true;return;}
-    // slots 7 (application) and 37 (position): read from the save's code (call [eax+0x1c] / [eax+0x94] on this)
-    g_lumAppSlot=-1;g_lumPosSlot=-1;
-    for(unsigned long p=fn;p<fn+64;++p){
-        const unsigned char* c=(const unsigned char*)p;
-        if(g_lumAppSlot<0&&c[0]==0xff&&c[1]==0x50)g_lumAppSlot=c[2]/4;                        // call [eax+imm8]
-        if(g_lumPosSlot<0&&c[0]==0xff&&c[1]==0x90)g_lumPosSlot=(int)(*(const unsigned int*)(c+2)/4);  // call [eax+imm32]
+    if(!fn||!siteHome||!vt){snprintf(msg,sizeof msg,"lum: save fn 0x%lx (home push 0x%lx), typeinfo 0x%lx, vtable 0x%lx: not found",fn,siteHome,ti,vt);plog(msg,0);g_lumDone=true;return;}
+    lumprobe::SaveInfo info;
+    bool decoded=lumprobe::decodeSaveFn((const unsigned char*)fn,400,(size_t)(siteKey-fn),(size_t)(siteHome-fn),&info);
+    if(decoded&&info.tableVa!=0){
+        const size_t tlen=(size_t)info.tableMaxOff+1;
+        if(!oeInRodata(maps,nmaps,info.tableVa)||!oeInRodata(maps,nmaps,info.tableVa+(unsigned long)tlen-1)||
+           !lumprobe::resolveNonStorableFromTable(&info,(const unsigned char*)(unsigned long)info.tableVa,tlen))
+            decoded=false;
     }
+    if(!decoded){
+        snprintf(msg,sizeof msg,"lum: could not decode save fn 0x%lx (key +%lu, home +%lu)",fn,(unsigned long)(siteKey-fn),(unsigned long)(siteHome-fn));
+        plog(msg,0);
+        g_lumDone=true;
+        return;
+    }
+    g_lumAppSlot=info.appSlot;
+    g_lumAppTypeSlot=info.appTypeSlot;
+    g_lumNonStorableAt=info.nonStorableAt;
+    g_lumHomeAt=info.homeAt;
     // the live object: primary vtable pointer, then a secondary one whose header says -4 / the same typeinfo
     unsigned long obj=0;int hits=0;
     for(int m=0;m<nmaps;++m){
@@ -3547,22 +3651,23 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
         }
     }
     const int n=oeCopyVtable(maps,nmaps,vt,g_lumVtNew,64);
-    if(hits!=1||n<=g_lumSaveSlot||g_lumAppSlot<0||g_lumPosSlot<0||n<=g_lumPosSlot||n<=g_lumAppSlot){
-        snprintf(msg,sizeof msg,"lum: object hits %d, slots %d (save %d, app %d, pos %d): not hooked yet",hits,n,g_lumSaveSlot,g_lumAppSlot,g_lumPosSlot);
+    if(hits!=1||n<=g_lumSaveSlot||g_lumAppSlot<0||n<=g_lumAppSlot||g_lumAppTypeSlot<0||g_lumAppTypeSlot>=64){
+        snprintf(msg,sizeof msg,"lum: object hits %d, slots %d (save %d, app %d, typeSlot %d): not hooked yet",
+                 hits,n,g_lumSaveSlot,g_lumAppSlot,g_lumAppTypeSlot);
         plog(msg,0);
-        if(hits>1||n<=g_lumSaveSlot)g_lumHooked=true;   // ambiguous: leave iDrive alone
+        if(hits>1||n<=g_lumSaveSlot||g_lumAppSlot<0||n<=g_lumAppSlot)g_lumDone=true;   // ambiguous: leave iDrive alone
         return;
     }
     memcpy(g_lumVtForce,g_lumVtNew,sizeof g_lumVtNew);
     for(int i=0;i<64;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
-    g_lumFakeAppVt[10]=(unsigned long)&lumFakeAt;
+    g_lumFakeAppVt[g_lumAppTypeSlot]=(unsigned long)&lumFakeNonStorableAt;
     g_lumFakeApp[0]=(unsigned long)g_lumFakeAppVt;
     g_lumVtForce[2+g_lumAppSlot]=(unsigned long)&lumFakeAppGet;
-    g_lumVtForce[2+g_lumPosSlot]=(unsigned long)&lumFakeZero;
     g_lumOrigSave=g_lumVtNew[2+g_lumSaveSlot];
     g_lumVtNew[2+g_lumSaveSlot]=(unsigned long)&lumHookSave;
     g_lumVtForce[2+g_lumSaveSlot]=g_lumOrigSave;
     g_lumObj=obj;
+    g_lumVtOrig=vt;
     *(volatile unsigned int*)obj=(unsigned int)(unsigned long)&g_lumVtNew[2];
     // the other interfaces of the class (offset-to-top < 0, the same typeinfo) whose slot is a thunk to the save
     g_lumSubCount=0;
@@ -3581,6 +3686,7 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
                 const int cnt=oeCopyVtable(maps,nmaps,sv,g_lumSubVtNew[k],16);
                 if(cnt<=s)break;
                 g_lumSubOff[k]=-top;
+                g_lumSubVtOrig[k]=sv;
                 g_lumSubVtNew[k][2+s]=k==0?(unsigned long)&lumHookSub0:(unsigned long)&lumHookSub1;
                 *(volatile unsigned int*)subObj=(unsigned int)(unsigned long)&g_lumSubVtNew[k][2];
                 ++g_lumSubCount;
@@ -3590,20 +3696,22 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
             }
         }
     }
-    g_lumHooked=true;
-    snprintf(msg,sizeof msg,"lum: hooked CHmiHomeApplication 0x%lx (vtable 0x%lx, %d slots; save %d = 0x%lx, app %d, pos %d)",
-             obj,vt,n,g_lumSaveSlot,g_lumOrigSave,g_lumAppSlot,g_lumPosSlot);
+    g_lumDone=true;
+    g_lumActive=(g_lumSubCount>0);
+    if(g_lumActive)unlink(kLastOnAa);   // LUM hook covers switch-off cleanly; clear any early-boot fallback marker
+    snprintf(msg,sizeof msg,"lum: hooked CHmiHomeApplication 0x%lx (vtable 0x%lx, %d slots; save %d = 0x%lx, app %d, typeSlot %d, nonStorable %d, home %d, subs %d)",
+             obj,vt,n,g_lumSaveSlot,g_lumOrigSave,g_lumAppSlot,g_lumAppTypeSlot,g_lumNonStorableAt,g_lumHomeAt,g_lumSubCount);
     plog(msg,0);
 }
 static void lumTryHook(){
     pthread_mutex_lock(&g_oeMu);
-    if(g_lumHooked){pthread_mutex_unlock(&g_oeMu);return;}
+    if(g_lumDone){pthread_mutex_unlock(&g_oeMu);return;}
     static OeMap maps[1024];
     const int nmaps=oeMaps(maps,1024);
     if(nmaps){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
         if(sigsetjmp(g_oeJump,1)==0) lumHookLocked(maps,nmaps);
-        else { plog("lum: memory fault while looking, left alone",0); g_lumHooked=true; }
+        else { plog("lum: memory fault while looking, left alone",0); g_lumDone=true; }
         sigaction(SIGSEGV,&old,0);
     }
     pthread_mutex_unlock(&g_oeMu);
@@ -3811,7 +3919,7 @@ static void oeTakeoverAttempt(){
 
 static void oeRestoreVtables(){
     pthread_mutex_lock(&g_oeMu);
-    if(g_oeHooked||g_oeAppMgrHooked){
+    if(g_oeHooked||g_oeAppMgrHooked||g_lumObj){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
         if(sigsetjmp(g_oeJump,1)==0){
             if(g_oeSvcObj&&g_oeSvcVtOrig&&*(volatile unsigned int*)g_oeSvcObj==(unsigned int)(unsigned long)&g_oeSvcVtNew[2])
@@ -3832,13 +3940,25 @@ static void oeRestoreVtables(){
                 *(volatile unsigned int*)(g_oeSelObj+(unsigned long)g_oeSelConnOff)=(unsigned int)g_oeSelConnVtOrig;
             if(g_oeAppMgrObj&&g_oeAppMgrVtOrig&&*(volatile unsigned int*)g_oeAppMgrObj==(unsigned int)(unsigned long)&g_oeAppMgrVtNew[2])
                 *(volatile unsigned int*)g_oeAppMgrObj=(unsigned int)g_oeAppMgrVtOrig;
-            plog("oe takeover: original vtables restored on destroy()",0);
+            if(g_lumObj&&g_lumVtOrig&&*(volatile unsigned int*)g_lumObj==(unsigned int)(unsigned long)&g_lumVtNew[2])
+                *(volatile unsigned int*)g_lumObj=(unsigned int)g_lumVtOrig;
+            for(int k=0;k<g_lumSubCount;++k){
+                const unsigned long subObj=g_lumObj+(unsigned long)g_lumSubOff[k];
+                if(g_lumObj&&g_lumSubVtOrig[k]&&*(volatile unsigned int*)subObj==(unsigned int)(unsigned long)&g_lumSubVtNew[k][2])
+                    *(volatile unsigned int*)subObj=(unsigned int)g_lumSubVtOrig[k];
+            }
+            plog("oe takeover / lum: original vtables restored on destroy()",0);
         } else {
-            plog("oe takeover: fault while restoring vtables on destroy()",0);
+            plog("oe takeover / lum: fault while restoring vtables on destroy()",0);
         }
         sigaction(SIGSEGV,&old,NULL);
         g_oeHooked=false;
         g_oeAppMgrHooked=false;
+        g_lumObj=0;
+        g_lumVtOrig=0;
+        g_lumSubCount=0;
+        g_lumActive=false;
+        g_lumDone=false;
     }
     pthread_mutex_unlock(&g_oeMu);
 }
@@ -3896,7 +4016,7 @@ public:
     void run() {
         if(entry.stopping||!app)return;
         lumTryHook();
-        if(!g_lumHooked&&++tries<24)app->post(this,5000);
+        if(!g_lumDone&&++tries<24)app->post(this,5000);
     }
 };
 static LumStart g_lumStart;
@@ -3922,6 +4042,7 @@ void LastScreenClear::run() {
 void switchOffMenu() {
     const long long now=now_ms();
     g_switchOffMenuMs=now;   // no show request from the display / key window now
+    if(g_lumActive){plog("switch-off (key position: engine and radio off): LUM hook active, no fake MENU needed",0);return;}
     const long long leftAgo=now-g_aaLeftMs;
     if(entry.stopping||(!entry.holdFocused()&&leftAgo>3000)){plog("switch-off (key position: engine and radio off), our page not in front, nothing to do",0);return;}
     if(!entry.holdFocused())plog("switch-off: our page lost the focus just before (ms), counted as in front",(int)leftAgo);
@@ -3993,8 +4114,15 @@ void rulesLink() {
     rulespatch::bufFree(out);
 }
 
-bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c) {
-    if(created)return 0;
+static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c,bool fromSrm) {
+    pthread_mutex_lock(&g_createMu);
+    if(created||g_creating||(!fromSrm&&g_srmAttaching)){
+        pthread_mutex_unlock(&g_createMu);
+        return 0;
+    }
+    g_creating=1;
+    if(fromSrm)g_srmAttaching=0;
+    pthread_mutex_unlock(&g_createMu);
     rulesLink();   // first: before iDrive reads its rules
     g_stopping=0;
     g_startTime=time(0);
@@ -4079,6 +4207,8 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kAboutState,kFocus,onAbout);
     bmw::ActionDelegate onSlotNo={&entry,&Entry::slotNo};
     app->addHandler(kSlotNo,onSlotNo);
+    bmw::ActionDelegate onUninstallNo={&entry,&Entry::uninstallNo};
+    app->addHandler(kUninstallNo,onUninstallNo);
     bmw::ActionDelegate onLogging={&entry,&Entry::loggingFocus};
     app->addHandler(kLogState,kFocus,onLogging);
     bmw::ActionDelegate onDr={&entry,&Entry::drFocus},onDrYes={&entry,&Entry::drYes},onDrNo={&entry,&Entry::drNo};
@@ -4104,6 +4234,8 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kUsbState,kFocus,onUsbFocus);
     app->addHandler(kUsbYes,onUsbYes);
     app->addHandler(kUsbNo,onUsbNo);
+    bmw::ActionDelegate onUninstallAsk={&g_sysHandlerObject,&uninstallAskFocus};
+    app->addHandler(kUninstallState,kFocus,onUninstallAsk);
     created=true;
     touch(kHidden);   // nothing is shown before the page is opened
     unlink(kShowRequest);                       // a request left from before this HMI start
@@ -4128,12 +4260,15 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
         pthread_attr_t at; pthread_t th;
         pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
         if(!serviceStarted)pthread_create(&th,&at,autostartThread,0);
-        plog("loaded from slot",g_slot);
+        plog(g_viaSrm?"loaded from slot via SRM (slot checks skipped)":"loaded from slot",g_slot);
         if(g_slot&&!g_slotProven)pthread_create(&th,&at,provenThread,0);
         else if(g_slot)plog("slot proven before, no mark",0);
         pthread_attr_destroy(&at);
     }
     return reinterpret_cast<bmw::IPluginApp*>(app);
+}
+bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c) {
+    return createImpl(d,name,p,c,false);
 }
 void destroy(bmw::IPluginApp* p) {
     if(!created)return;
@@ -4153,7 +4288,11 @@ void destroy(bmw::IPluginApp* p) {
     app->stop();
     delete app;
     entry.app=0;
+    pthread_mutex_lock(&g_createMu);
     created=false;
+    g_creating=0;
+    g_srmAttaching=0;
+    pthread_mutex_unlock(&g_createMu);
 }
 }
 struct PluginAppInfo {
@@ -4163,3 +4302,4 @@ struct PluginAppInfo {
 };
 typedef char InfoSize[(sizeof(PluginAppInfo)==20)?1:-1];
 extern "C" { PluginAppInfo pluginAppInfo={1,0,"NbtAndroidAuto","NBT-Project",create,destroy}; }
+#include "srm_direct.hpp"

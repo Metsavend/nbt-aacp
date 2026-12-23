@@ -48,6 +48,18 @@ static const struct act* find(int kind, const char* label)
     return 0;
 }
 
+/* template t's mirror image */
+static const struct act* mirrored(const struct act* t)
+{
+    static uint8_t a[64 * 64];
+    static struct act m;
+    m = *t;
+    m.a = a;
+    for (int i = 0; i < t->w * t->h; ++i)
+        a[i] = t->a[i / t->w * t->w + t->w - 1 - i % t->w];
+    return &m;
+}
+
 /* template t with its top left at x, y, its strongest ink at level */
 static void draw(const struct act* t, int x, int y, int level)
 {
@@ -180,11 +192,62 @@ static void test_drawn(void)
         check(what, !strcmp(r.road, names[i][1]));
     }
 
+    /* icons recorded only one way round (the F10, 2026-12-22: a slight turn left without a symbol); a roundabout's mirror
+     * image, traffic going round the other way, is no way to show */
+    static const struct { const char* label; int kind, type; } turned[] = {
+        {"T6", ACT_ICON, 5}, {"U11", ACT_ICON, 12}, {"T8", ACT_ICON, 7}, {"T0", ACT_ICON, 0}, {"R90", ACT_ICON, AC_UNKNOWN}, {"T6", ACT_NEXT, 5}};
+    for (unsigned i = 0; i < sizeof(turned) / sizeof(turned[0]); ++i) {
+        const int next = turned[i].kind == ACT_NEXT;
+        blank(next);
+        draw(next ? find(ACT_ICON, "T8") : mirrored(find(ACT_ICON, turned[i].label)), 36, next ? 21 : 54, 255);
+        text(ACT_DIST, "200", 106, next ? 59 : 92, 255);
+        text(ACT_DIST, "m", 185, next ? 59 : 92, 255);
+        if (next)
+            draw(mirrored(find(ACT_NEXT, turned[i].label)), 1221, 147, 255);
+        const int one = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "%s mirrored%s: type %d next %d", turned[i].label, next ? " on the bar" : "", r.type, r.type2);
+        check(what, one == 1 && !r.has_angle && (next ? r.type2 : r.type) == turned[i].type);
+    }
+
     blank(0);   /* a roundabout without a number, its street missing */
     draw(find(ACT_ICON, "R180"), 41, 38, 255);
     text(ACT_DIST, "130", 86, 61, 255);
     text(ACT_DIST, "m", 158, 61, 255);
     check("a roundabout straight on", ac_read(g_y, AC_W, &r) == 1 && r.type == 34 && r.angle == 180 && !r.road[0]);
+
+    /* the exit's number in a closed ring (the F10, 2026-12-22: street and distance shown, no roundabout): 0 a "3", 1 a
+     * block that is no digit, 2 the "3" without the ring */
+    for (int k = 0; k < 3; ++k) {
+        blank(0);
+        for (int yy = -31; yy <= 31; ++yy)
+            for (int xx = -31; xx <= 31; ++xx)
+                if (k < 2 && xx * xx + yy * yy <= 31 * 31 && xx * xx + yy * yy >= 25 * 25)
+                    g_y[(76 + yy) * AC_W + 60 + xx] = 170;
+        if (k == 1)
+            for (int yy = 68; yy < 84; ++yy)
+                memset(g_y + yy * AC_W + 54, 255, 12);
+        else
+            draw(find(ACT_RING, "3"), 54, 66, 255);
+        text(ACT_DIST, "200", 112, 92, 255);
+        text(ACT_DIST, "m", 185, 92, 255);
+        const int one = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "a closed ring, case %d: read %d type %d exit %d", k, one, r.type, r.exit_no);
+        check(what, one == 1 && !r.has_angle && (r.type == 34) == (k < 2) && r.exit_no == (k ? 0 : 3));
+    }
+    {   /* a g with a faint row over and under it, 22 high (the F10: "Tiškevičiaus ." now and then) */
+        const struct act* g = find(ACT_STREET, "g");
+        blank(0);
+        draw(find(ACT_ICON, "T8"), 36, 43, 255);
+        text(ACT_DIST, "200", 106, 92, 255);
+        text(ACT_DIST, "m", 185, 92, 255);
+        draw(find(ACT_STREET, "D"), 27, 149 - find(ACT_STREET, "D")->h + 1, 202);
+        draw(g, 60, 135, 202);
+        memset(g_y + 134 * AC_W + 64, 37 + 45, 5);
+        memset(g_y + (135 + g->h) * AC_W + 64, 37 + 45, 5);
+        ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "a g 22 high: '%s'", r.road);
+        check(what, !strcmp(r.road, "D g") || !strcmp(r.road, "Dg"));
+    }
 
     blank(0);   /* an icon none of ours (a cross): the card still read, its type AC_UNKNOWN (owner 2026-12-19: Waze's
                  * destination flag sent nothing to the cluster) */

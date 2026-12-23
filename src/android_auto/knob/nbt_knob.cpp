@@ -207,12 +207,13 @@ void onC20(const nbt::most::View& m, void*) {
 }
 
 // --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
-// "Controller touchpad" is ticked (Forward buttons: the package's touchpad, looked at each time the page is shown) ---
+// "Use controller touchpad" is ticked (Interaction: the package's touchpad, looked at each time the page is shown) ---
 volatile bool g_padOn = false, g_padUsed = false;
-static nbt::Touchpad g_pad;
-static pthread_mutex_t g_padMu = PTHREAD_MUTEX_INITIALIZER;
-
-static void emitPadOut(const nbt::Touchpad::Out& o) {
+void onPad(const nbt::most::View& m) {   // callback thread
+    static nbt::Touchpad pad;
+    if (!g_padOn) return;
+    g_padUsed = true;
+    const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
     char line[48];
     int n = 0;
     if (o.turn) n = snprintf(line, sizeof(line), "R %u %d\n", (unsigned)nbt::AAK_ROTARY_CONTROLLER, o.turn);
@@ -220,23 +221,6 @@ static void emitPadOut(const nbt::Touchpad::Out& o) {
     if (!n) return;
     printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
     forward(line, (size_t)n);
-}
-
-void onPad(const nbt::most::View& m) {   // callback thread
-    if (!g_padOn) return;
-    g_padUsed = true;
-    pthread_mutex_lock(&g_padMu);
-    const nbt::Touchpad::Out o = g_pad.feed(m.data, m.data ? m.len : 0, nowMs());
-    pthread_mutex_unlock(&g_padMu);
-    emitPadOut(o);
-}
-
-void padTickIfNeeded() {   // main thread, every loop (~50 ms): flush held-back double-tap lifts
-    if (!g_padOn) return;
-    pthread_mutex_lock(&g_padMu);
-    const nbt::Touchpad::Out o = g_pad.tick(nowMs());
-    pthread_mutex_unlock(&g_padMu);
-    emitPadOut(o);
 }
 bool flagHas(const char* path);
 // main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
@@ -3111,12 +3095,13 @@ void listenIfNeeded(nbt::most::Client& most) {
     wheelKeyLine(key, 0, "LISTEN_PLAY");
 }
 
-// "Resume playback when coming back" (Settings, below "Listen to", ticked unless resume-back-off; user 2026-12-08):
+// "Always resume playback when displaying the image" (ticked when resume-back is there, off by default: owner
+// 2026-12-23; user 2026-12-08: resume-back-off, on by default):
 // when leaving CarPlay / Android Auto (nbt-aa-hidden created), remember whether the phone was playing on our audio
 // source; when coming back (nbt-aa-hidden removed), if it was playing when we left and is no longer playing (for
 // example because the driver listened to FM Radio / HDD while in iDrive), switch the car's audio source back to ours
 // and resume playback. Not while a call is up, and never resumes a manual pause if the audio source never left ours.
-const char* const kResumeBackOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-back-off";
+const char* const kResumeBack = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-back";
 bool g_wasVisible = false;
 bool g_playingWhenLeft = false;
 void resumeBackIfNeeded(nbt::most::Client& most) {
@@ -3137,7 +3122,7 @@ void resumeBackIfNeeded(nbt::most::Client& most) {
     }
     const bool wasPlaying = g_playingWhenLeft;
     g_playingWhenLeft = false;
-    if (!wasPlaying || access(kResumeBackOff, F_OK) == 0) return;
+    if (!wasPlaying || access(kResumeBack, F_OK) != 0) return;
     const int st = mediaState();
     const bool onAux = g_lastSource == (int)g_auxSource;
     if (onAux && st == 2) return;
@@ -4531,7 +4516,7 @@ int main(int argc, char** argv) {
         if (!trace) resumeBackIfNeeded(most);
         if (!trace) oemIfNeeded(most);
         if (!trace) tuiKeysIfNeeded(most);
-        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); padTickIfNeeded(); tripIfNeeded(most); kl::step(most); }
+        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
         if (!trace && g_btAudio) btListAskIfNeeded(most);

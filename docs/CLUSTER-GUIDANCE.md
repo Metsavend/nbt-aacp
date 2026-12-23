@@ -8,7 +8,8 @@ in [CLUSTER-LISTS.md](CLUSTER-LISTS.md).
 
 On a 2014 X5 F15, Yandex supplied the street in the manoeuvre title when the road field was empty. The road
 field still takes priority. At a roundabout, an exit number without an angle is shown inside the ring, without
-an arrow pointing straight ahead. When the phone supplies an angle, it still determines the direction.
+an arrow pointing straight ahead (6WA); a 6WB shows exits 1 to 4 as BMW's symbol to the right, straight on, left and
+back, any other as a small ring. When the phone supplies an angle, it still determines the direction.
 Extra sign destinations visible on the phone were missing from the guidance data in the routes tested.
 
 ## What each display shows
@@ -59,7 +60,7 @@ lanes, a window of 8 round the ones to take when there are more); in a plain 6WA
 BMW's bar starts, and 7 or 8 lanes are made smaller to fit x 0..196 (owner 2026-12-19). A roundabout far away is BMW's far view, its arrow with the
 small roundabout on top, the exit number (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's
 `exitno=`) beside it; near (from 320 m), our own roundabout: the far view's small one drawn large, three grey arcs with
-arrowheads the way the traffic goes round (radius 42 at 86,64), the number in its middle; straight on near, BMW's near
+arrowheads the way the traffic goes round (radius 42 at 86,64), the number in its middle; a roundabout that comes with its way out and no number (Waze's picture of a ring with its arrow) is BMW's near view whole, its arrow through the ring to that exit (owner 2026-12-23); straight on near, BMW's near
 view's straight arrow alone (BMW keeps its far view there) (owner 2026-12-19). The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
 sign goes last, over everything, in a 3.5 px black outline, the alert before it; sharp turns' near views at 95 % (owner
 2026-12-19).
@@ -138,7 +139,7 @@ among them where they stay (`cluster_arrows.hpp`: the flag). A refactoring is ch
 | Display | Arrow | Texts | Other |
 |---|---|---|---|
 | 6WB | BMW's direction arrow in plane 0x1F, the small symbol in 0x1D, near views in 0x1F / 0x21 | Street 0x1A, distance 0x1B, unit 0x1C | Area 0x17, bar 0x35 (fkt 227, 255 = full), lanes 0x23, road sign 0x18 / 0x19; tx 0 after the start-up questions, as the HUD's (on tx 4 an F10's cluster ran behind its HUD) |
-| 6WB HUD (found by its answer, or `hud.on`) | The HUD terminal 82/02 (instance 02) with the cluster's instance numbers: BMW's HUD views (3201, 3401, 3204, 3206) at the HUD's own size, drawn while the plane is hidden, as the HUD shows each polygon as it comes (PCichowczyc, discussion 47) | As the 6WB, the same street (a road's number in front of it, as the HUD gets no road sign); BMW's guiding step (C07 0x17 0x17 1 / 2 / 3) with the frames | Everything on tx 0 (on tx 4 the answers came in batches up to 3.3 s late; PCichowczyc, discussion 47); road sign areas 0x18 / 0x19 hidden at each show and shown only with bitmaps 1, as they hold the iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc); the phone map's speed limit on the plane left of the arrow (`decoder.speedlimit`, below) (superfun2k26's mirror; the owner's F10, 2026-12-14) |
+| 6WB HUD (found by its answer, or `hud.on`) | The HUD terminal 82/02 (instance 02) with the cluster's instance numbers: BMW's HUD views (3201, 3401, 3204, 3206) at the HUD's own size, drawn while the plane is hidden, as the HUD shows each polygon as it comes (PCichowczyc, discussion 47) | As the 6WB, the same street (a road's number in front of it, as the HUD gets no road sign); BMW's guiding step (C07 0x17 0x17 2 / 3) with the frames, never 1 (BMW's before 700 m: the unit then sits under the small arrow) | Everything on tx 0 (on tx 4 the answers came in batches up to 3.3 s late; PCichowczyc, discussion 47); road sign areas 0x18 / 0x19 hidden at each show and shown only with bitmaps 1, as they hold the iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc); the phone map's speed limit on the plane left of the arrow (`decoder.speedlimit`, below) (superfun2k26's mirror; the owner's F10, 2026-12-14) |
 | 6WA (plain layout) | Buffers 0x09 / 0x0A (227 x 161) swapped with fkt 20E: BMW's pictures where BMW puts them (x -1..225, y 0..160), its lane row at y 128..160; lines and circles as filled polygons | Street 0x02 (18 capitals, Latin-1), distance 0x03, unit 0x04 | Bar 0x16 from 320 m; 0x05..0x30 but those switched off at each show; palette: 0x04 white, 0x0A black, 0x0B red, 0x02 very light, 0x03 dark grey, 0x08 grey, 0x0C and up nothing |
 | 6WA with `hud-6wa-05` | Buffers 0x05 / 0x06 swapped with fkt 20E: the plain layout's picture scaled (0.63 about 86,72 onto 60,51) | Street 0x02, distance 0x03, unit 0x04 | Area 0x01; no bar; the sign and alert at the HUD's 18,49 and 102,49 |
 | 6WA, other areas: some F10, F11, F15 (found by area 0x15's size, or `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only: BMW's far view or near view's icon; its guiding arrow in 0x08 / 0x09, its lane row in 0x0A / 0x0B | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13: BMW's, full before 320 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |

@@ -147,6 +147,13 @@ void buildScript(bool brief) {
                          angle, kDist[di]);
                 step(8, label, nav(cw ? 32 : 34, kDist[di], extra));
             }
+    // a roundabout as Waze's picture has it: the way out, no number
+    for (int angle = 90; angle <= 270; angle += 90)
+        for (int di = brief ? 2 : 1; di < (brief ? 3 : 4); ++di) {   // the short run: near only
+            snprintf(extra, sizeof(extra), "angle=%d\nhas_angle=1\n", angle);
+            snprintf(label, sizeof(label), "ring's picture, out at %d, %lld m", angle, kDist[di]);
+            step(8, label, nav(34, kDist[di], extra));
+        }
     // units and a missing distance
     step(8, "km", nav(7, 5400, "", 3));
     step(8, "miles before feet", "status=1\ntype=8\ndist_m=3200\ndist_text=2,0\nunit=5\nroad=Main St\n");
@@ -331,6 +338,9 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
     std::string label;
     long lines = 0, polys = 0, badPolys = 0, texts = 0, shows = 0, hides = 0, strayPolys = 0;
     bool sawEnd = false;
+    // a plain 6WA's near roundabout: BMW's own (its ring's red, fill colour 02) for Waze's picture with the way out,
+    // ours (grey arcs, the number in the middle: no red) for one with its exit's number
+    std::set<std::string> redPicture, redNumbered;
     const unsigned area = !strcmp(s.args[0], "--6wb") ? 0x17 : 0x01;
     while (getline(&line, &cap, f) > 0) {
         if (line[0] == '#') { label = line + 2; sawEnd = sawEnd || !strncmp(line, "# the end", 9); continue; }
@@ -343,6 +353,10 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
             ++polys;
             if (d.size() < 6 || d.size() != 6 + 4 * d[5] || (d[4] != 2 && d[4] != 3) || !d[5]) ++badPolys;
             if (label.find("sign") == std::string::npos && label.find("alert") == std::string::npos) ++strayPolys;
+        }
+        if (fkt == 0x21B && d.size() == 3 && d[2] == 0x02) {
+            if (label.find("ring's picture") == 0) redPicture.insert(label);
+            if (label.find("ring c") == 0 || label.find("type 34,") == 0) redNumbered.insert(label);
         }
         if (fkt == 0x210) ++texts;
         // the guidance area, on the cluster or (a HUD in auto mode leaves the cluster free) its HUD
@@ -357,6 +371,10 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
           shows >= 4 && hides >= 3);
     if (shapes) check(who + ": manoeuvres drawn", polys > 100);
     else check(who + ": without the shape files no manoeuvre is drawn", strayPolys == 0);
+    if (shapes && (!strcmp(s.name, "6wa") || !strcmp(s.name, "6wa-hud05"))) {
+        check(who + ": near, a roundabout's picture with the way out is BMW's, for each of the three ways", redPicture.size() == 3);
+        check(who + ": near, a roundabout with its exit's number stays our ring", redNumbered.empty());
+    }
 }
 
 int main(int argc, char** argv) {

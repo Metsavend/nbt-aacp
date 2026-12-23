@@ -68,6 +68,7 @@ static struct {
     uint16_t lab[AC_W * AC_H];
     int q[AC_W * AC_H];
     uint8_t a[AC_ROW * AC_ROW];   /* a component's ink strength, its box at AC_EDGE, AC_EDGE, nothing around it */
+    int flip;                 /* ac_crop: left for right */
     int row[AC_ROW], sum;     /* the ink in each of its rows, and in all */
     int tsum[AC_NTPL];        /* the ink in each template, once counted */
     char words[48];           /* what a picture without a card says (ac_words), for the log */
@@ -165,7 +166,7 @@ static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
             for (int i = 0; i < nk && !in; ++i)
                 in = l == ks[i] + 1;
             const int v = in ? abs(ac.y[(y0 + yy) * ac.stride + x0 + x] - ac.bg) * 255 / peak : 0;
-            ac.row[yy + AC_EDGE] += AC_A(x, yy) = (uint8_t)(v > 255 ? 255 : v);
+            ac.row[yy + AC_EDGE] += AC_A(ac.flip ? w - 1 - x : x, yy) = (uint8_t)(v > 255 ? 255 : v);
         }
         ac.sum += ac.row[yy + AC_EDGE];
     }
@@ -253,9 +254,15 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
         ac.margin = ac.memo[slot].margin;
         return ac.memo[slot].t;
     }
-    for (int i = 0; i < AC_NTPL; ++i) {   /* the nearest template of each of the TOP nearest labels, nearest first */
+    /* the nearest template of each of the TOP nearest labels, nearest first; for a street's letter that none is near
+     * enough to once more, a pixel more or less in size: a faint edge makes a letter recorded once a row or two bigger
+     * (the F10, 2026-12-22: "Tiškevičiaus g." lost its g now and then) */
+    for (int n = 0; n < 2 * AC_NTPL; ++n) {
+        const int i = n % AC_NTPL, again = n >= AC_NTPL;
         const struct act* t = &ac_tpl[i];
-        const int s = slack + (t->src ? 1 : 0);
+        const int s = slack + again + (t->src ? 1 : 0);
+        if (again && (kind != ACT_STREET || (nt && td[0] <= AC_MATCH)))
+            break;
         int ox, oy, j;
         if (t->kind != kind || abs(t->w - w) > s || abs(t->h - h) > s)
             continue;
@@ -443,6 +450,26 @@ static int ac_label_type(const char* l, struct ac_result* r)
     return 0;
 }
 
+/* the turn that components ks show, an icon of that kind or, being none, the mirror image of one (the recorded drive had
+ * no slight turn to the left: the F10's card without a symbol, 2026-12-22); not of a roundabout's, whose traffic would go
+ * round the other way */
+static int ac_turn(int kind, const int* ks, int nk, struct ac_result* r)
+{
+    int t = -1, diff;
+    for (ac.flip = 0; ac.flip < 2; ++ac.flip) {
+        t = ac_match(kind, ks, nk, 3, &diff);
+        if (t >= 0 && diff <= AC_MATCH + 8 && (!ac.flip || ac_tpl[t].label[0] != 'R'))
+            break;
+    }
+    const int flipped = ac.flip;   /* 2: neither */
+    ac.flip = 0;
+    if (flipped > 1 || !ac_label_type(ac_tpl[t].label, r))
+        return 0;
+    if (flipped && r->type)   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
+        r->type += r->type & 1 ? 1 : -1;
+    return 1;
+}
+
 /* the icon left of the distance: its components; a ring of arcs with a digit inside, or one icon */
 /* Waze's destination card (2026-12-21, the iPhone through ChairPlay with the car's AltScreen declaration): its icon, a
  * round chequered flag with a pin, stands above the distance in the middle of the card (x about 600..680, y 18..97),
@@ -470,6 +497,32 @@ static int ac_destination(const struct ac_line* d, struct ac_result* r)
     return 1;
 }
 
+/* whether other ink stands around component k as a ring: 16 ways out of its middle, up to right; 10 meet some, 2 at
+ * least in each quarter (the ring may be broken into arcs), all about as far */
+static int ac_ringed(int k, int right)
+{
+    static const signed char way[16][2] = {{63, 12}, {53, 36}, {36, 53}, {12, 63}, {-12, 63}, {-36, 53}, {-53, 36}, {-63, 12},
+                                           {-63, -12}, {-53, -36}, {-36, -53}, {-12, -63}, {12, -63}, {36, -53}, {53, -36}, {63, -12}};
+    const struct ac_comp* c = &ac.c[k];
+    const int cx = (c->x0 + c->x1) / 2, cy = (c->y0 + c->y1) / 2 - ac.top;
+    int hit[4] = {0}, all = 0, near = 99, far = 0;
+    for (int i = 0; i < 16; ++i)
+        for (int o = 8; o <= 48; ++o) {
+            const int x = cx + way[i][0] * o / 64, yy = cy + way[i][1] * o / 64;
+            if (x < 0 || x >= right || yy < 0 || yy >= ac.h)
+                break;
+            const int l = ac.lab[yy * AC_W + x];
+            if (!l || l == k + 1)
+                continue;
+            ++hit[i / 4];
+            ++all;
+            if (o < near) near = o;
+            if (o > far) far = o;
+            break;
+        }
+    return all >= 10 && hit[0] > 1 && hit[1] > 1 && hit[2] > 1 && hit[3] > 1 && far * 2 <= near * 3;
+}
+
 static int ac_icon(const struct ac_line* d, struct ac_result* r)
 {
     int ks[32], nk = 0, x0 = AC_W, y0 = AC_H, x1 = -1, y1 = -1;
@@ -486,24 +539,27 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
     }
     if (!nk)
         return ac_destination(d, r);
-    /* a ring: several parts around a digit in the middle of their box (its number; a ring whose digit is not known is
-     * still a roundabout). The thin digits seen were 1 and 3, the others are Inter's: on test cards drawn with the
-     * iPhone's font (54 rings, 1..9, three sizes, two weights) 50 read, 4 without a number, none wrong; 8 nearer
-     * gave a wrong one (5 as 3) */
-    if (nk >= 3) {
+    /* a roundabout: a digit with a ring around it (ac_ringed), closed or of arcs, or, as recorded, in the middle of
+     * three parts and more and read. Its number not read: still a roundabout, exit_no 0. The thin digits seen were 1
+     * and 3, the others are Inter's: on 540 rings drawn with five other fonts none is read wrong 8 clear of the next
+     * digit (at most 6: 8 as 3) */
+    for (int i = 0; i < nk; ++i) {
+        const struct ac_comp* c = &ac.c[ks[i]];
         const int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-        for (int i = 0; i < nk; ++i) {
-            const struct ac_comp* c = &ac.c[ks[i]];
-            int diff;
-            if (c->x0 > mx || c->x1 < mx || c->y0 > my || c->y1 < my || AC_CH(c) < 12 || AC_CH(c) > 24)
-                continue;
-            const int t = ac_match1(ACT_RING, ks[i], 2, &diff);
-            r->type = 34;
-            r->exit_no = t >= 0 && diff <= AC_MATCH + 18 ? atoi(ac_tpl[t].label) : 0;
-            r->angle = 0;       /* the ring shows its number, not where the exit lies: no angle (nbt_cluster draws */
-            r->has_angle = 0;   /* its own ring with the number; owner 2026-12-19, until then 1 right, 2 on, 3 left) */
-            return 1;
-        }
+        int diff;
+        if (AC_CH(c) < 12 || AC_CH(c) > 24 || AC_CW(c) > 20)
+            continue;
+        const int ringed = ac_ringed(ks[i], d->x0 - 4);
+        if (!ringed && (nk < 3 || c->x0 > mx || c->x1 < mx || c->y0 > my || c->y1 < my))
+            continue;
+        const int t = ac_match1(ACT_RING, ks[i], 2, &diff), read = t >= 0 && diff <= AC_MATCH + 18 && ac.margin >= 8;
+        if (!ringed && !read)
+            continue;
+        r->type = 34;
+        r->exit_no = read ? atoi(ac_tpl[t].label) : 0;
+        r->angle = 0;       /* the ring shows its number, not where the exit lies: no angle (nbt_cluster makes */
+        r->has_angle = 0;   /* a way of the number on a 6WB and draws its own ring with it on a 6WA) */
+        return 1;
     }
     /* one icon: its biggest component, with what lies in its box (a grey side road, the ring it passes) */
     int big = ks[0];
@@ -516,9 +572,7 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
         if (c->x0 >= b->x0 - 2 && c->x1 <= b->x1 + 2 && c->y0 >= b->y0 - 2 && c->y1 <= b->y1 + 2)
             parts[np++] = ks[i];
     }
-    int diff;
-    const int t = ac_match(ACT_ICON, parts, np, 3, &diff);
-    if (t >= 0 && diff <= AC_MATCH + 8 && ac_label_type(ac_tpl[t].label, r))
+    if (ac_turn(ACT_ICON, parts, np, r))
         return 1;
     r->type = AC_UNKNOWN;   /* an icon none of ours (Waze's destination flag, 2026-12-19): the card still counts */
     r->angle = r->has_angle = r->exit_no = 0;
@@ -840,17 +894,16 @@ static void ac_bar(struct ac_result* r)
     }
     strcpy(r->lanes, out);
     if (nn) {
-        int big = nx[0], diff;
+        int big = nx[0];
         for (int i = 1; i < nn; ++i)
             if (ac.c[nx[i]].n > ac.c[big].n)
                 big = nx[i];
         if (nn >= 3)
             r->type2 = 34;   /* a ring of arcs */
         else {
-            const int t = ac_match(ACT_NEXT, nx, nn, 3, &diff);
             struct ac_result x;
             memset(&x, 0, sizeof(x));
-            if (t >= 0 && diff <= AC_MATCH + 8 && ac_label_type(ac_tpl[t].label, &x))
+            if (ac_turn(ACT_NEXT, nx, nn, &x))
                 r->type2 = x.type;
         }
     }

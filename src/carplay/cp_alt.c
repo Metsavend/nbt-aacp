@@ -348,10 +348,11 @@ static void read_card(struct reader* rd)
     const long long t0 = us_now();
     ac_read(f->data[0], f->linesize[0], &r);
     rd->read_us += (unsigned long long)(us_now() - t0);
-    if (r.status == 1 && (r.type == AC_UNKNOWN || r.left_out)) {
+    const int icon = r.type == AC_UNKNOWN || (r.type == 34 && !r.has_angle && !r.exit_no);   /* or a ring's number */
+    if (r.status == 1 && (icon || r.left_out)) {
         if (++rd->unknown_run >= 2 && !rd->unknown_saved) {
             rd->unknown_saved = 1;
-            alt_keep(f, r.type == AC_UNKNOWN ? "an icon" : "a letter", r.type == AC_UNKNOWN ? 0 : 8);
+            alt_keep(f, icon ? "an icon" : "a letter", icon ? 0 : 8);
         }
     } else if (r.status == 1) {
         rd->unknown_run = rd->unknown_saved = 0;

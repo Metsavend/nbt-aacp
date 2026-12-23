@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """NBT Android Auto installer.
 
-Writes the Android Auto package (service + iDrive's "CarPlay / Android Auto" page, opened by holding BACK) to a BMW NBT head unit over
-SSH. The user only enters the head unit's IP address and the root password; nothing is stored on the computer.
+Installs the Android Auto package (service + iDrive's "CarPlay / Android Auto" page, opened by holding BACK) on a
+BMW NBT head unit either over SSH or by writing a generated USB SWIP update file (for a slot A/B, optionally with
+SRM support). In SSH mode the user enters the head unit's IP address and root password; nothing is stored on the
+computer. In USB mode the installer builds the SWIP tar from its bundled payload and writes it to a USB drive or
+folder; the SWIP extractor on the head unit writes it to /var.
 
 What it changes on the head unit (and nothing else):
   /var/opt/hmi/data/rw/NbtAndroidAutoRT/        settings, vid.dpi, logs/, snapshots/, the slot file, and the
@@ -10,22 +13,21 @@ What it changes on the head unit (and nothing else):
                                                 plugin, its XML and texts, boot.sh, the programs, the certificates)
   /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto/  the loader libNbtAndroidAuto.so and the manifest: iDrive loads the
                                                 loader, which loads the plugin of a slot (src/idrive/aa_loader.c)
-Slots (user 2026-12-06): an install goes into one slot, by default the one not running, so the running version stays
-as the fallback; --slot a|b (or the window's Slot field) chooses. The slot's "unproven" mark is set first, then the
-files are written, then the mark is removed and the slot file names the slot: the loader never starts a half-written
-slot, and a slot whose start did not run 2 minutes (a crash) is not started again; once it has run 2 minutes, the
-plugin leaves "proven" in it and its starts are no longer checked (user 2026-12-11), until the next install into it
-removes "proven". Every file is written as
-<name>.tmp, read back and compared byte by byte, and only then renamed into place. The loader and the manifest change
-together: written into NbtAndroidAutoRT/plugin.new and swapped in with two renames. Uninstall removes exactly these
-two directories. In memory only (gone at the next reboot): the loader's link /fs/ram3/nbt-aa-slot, boot.sh's link of
-the CarPlay call library for natp (/opt/speech/lib/liba2i_client.so), /fs/ram3, /dev/shmem.
+Installs and uninstalls are staged under /var/opt/hmi/data/rw/NbtAndroidAutoUpdate/ with a request file
+(`install a|b` or `uninstall`), applied on the next start by the shared boot service (src/srm/aa_service.h):
+the SRM guard in SRM mode, or the normal loader libNbtAndroidAuto.so in coded mode. The service swaps the whole
+chosen slot (the other stays as fallback), swaps Plugins/NbtAndroidAuto, and moves shared files into place.
+Uninstall is a request too: the service removes the SRM files, plugin folders and staging before the plugin loads.
+The slot's "unproven"/"proven" 2-minute proof then works as before. Every SSH file is written as <name>.tmp, read
+back and compared, and renamed; USB updates are written atomically with SHA-256 read-back.
 
 GUI:  python3 nbt_aa_installer.py
-CLI:  python3 nbt_aa_installer.py --cli install|uninstall|logs|reboot [--host 169.254.199.99] [--slot a|b] [--dry-run]
-Needs: Python 3.8+ with tkinter (GUI) and paramiko (pip install paramiko). The release builds bundle both.
+CLI:  python3 nbt_aa_installer.py --cli install|uninstall|logs|reboot [--method ssh|usb] [--host 169.254.199.99]
+          [--slot a|b] [--srm] [--drive E:|folder] [--format] [--dry-run]
+Needs: Python 3.8+ with tkinter (GUI) and paramiko (pip install paramiko) for SSH mode. The release builds bundle both.
 """
 import argparse
+import ctypes
 import getpass
 import hashlib
 import io
@@ -35,9 +37,12 @@ import os
 import posixpath
 import queue
 import shlex
+import shutil
 import socket
 import struct
+import subprocess
 import sys
+import tarfile
 import threading
 import time
 import zipfile
@@ -58,6 +63,23 @@ SLOT_LINK = '/fs/ram3/nbt-aa-slot'              # the loader's link to the runni
 NATIVE_DIR = '/fs/ram3/nbt-aa-native'           # native_service's folder in RAM: its programs' logs of this boot
 SLOT_MARK = 'unproven'
 SLOT_PROVEN = 'proven'                          # the plugin, after the slot's first 2 minutes: no mark from then on
+SRM_DIR = '/var/opt/sys'
+SRM_CFG = SRM_DIR + '/srm.cfg'
+SRM_GUARD = SRM_DIR + '/libnbt_aa_guard.so'
+SRM_FILES = (SRM_GUARD, SRM_CFG)                # global; the hook lives in each slot (slot-<x>/libnbt_aa_hook.so)
+SRM_HOOK_LEGACY = SRM_DIR + '/libnbt_aa_hook.so'  # old global location, removed if still present
+SRM_MARK = '/fs/ram3/nbt-aa-srm'                # the guard's marker of this boot, in RAM
+SRM_LOG = '/fs/ram3/nbt-aa-srm-hook.log'        # the hook's fallback log, in RAM
+UPDATE_DIR = '/var/opt/hmi/data/rw/NbtAndroidAutoUpdate'   # staged package + request for the boot service
+USB_BIN = 'UPD12345.BIN'                        # BMW NBT Settings > Software update looks for UPD*.BIN
+USB_BIN_LEGACY = ('NBT_AACP.BIN', 'NBT_AACP_SRM.BIN', 'NBT_AACP_UNINSTALL.BIN')
+SWIP_PREFIX = 'SWIP_000014AF_002_255_077.xml'
+SWIP_IDENT = '423/114'
+SWIP_LINK_TARGET = '/var'
+SWIP_MTIME = 1735689600  # 2025-01-01 00:00:00 UTC, as UPD12345.BIN
+DRIVE_REMOVABLE = 2
+FAT32 = 'FAT32'
+SIZE_MIN = 1024 * 1024
 
 # --------------------------------------------------------------------------------------------------------------------
 # The safety net (user 2026-12-07, after the slot cleanup ran rm -rf on <slot>/. and <slot>/..): every command is
@@ -123,7 +145,13 @@ def live_syntax(command):
 
 def refused(command, root=''):
     """Why command must not be sent, or None."""
-    allowed = [RT_DIR, PLUGIN_DIR, SLOT_LINK, SLOT_INFO] + ([root + RT_DIR, root + PLUGIN_DIR] if root else [])
+    allowed = [RT_DIR, PLUGIN_DIR, UPDATE_DIR, SLOT_LINK, SLOT_INFO] + (
+        [root + RT_DIR, root + PLUGIN_DIR, root + UPDATE_DIR] if root else [])
+    allowed_files = set()
+    for path in SRM_FILES + (SRM_HOOK_LEGACY, SRM_MARK, SRM_LOG):
+        for prefix in (('', root) if root else ('',)):
+            allowed_files.add(prefix + path)
+            allowed_files.add(prefix + path + '.tmp')
     problem = live_syntax(command)
     if problem:
         return problem
@@ -143,6 +171,8 @@ def refused(command, root=''):
         if any(part in ('.', '..') for part in path.split('/')):
             return "'.' or '..' in %s" % path
         path = posixpath.normpath(path)
+        if path in allowed_files:
+            return None
         if not any(path == a or path.startswith(a + '/') for a in allowed):
             return 'outside our folders: %s' % path
         return None
@@ -248,8 +278,8 @@ T = {
                      'halten). Danach: BACK gedrueckt halten oeffnet CarPlay / Android Auto.',
                      'Done. Now restart iDrive (the "Reboot head unit" button, or hold the power button for about '
                      '30 s). Then: hold BACK to open CarPlay / Android Auto.'),
-    'done_uninstall': ('Entfernt. Nach dem naechsten iDrive-Neustart ist alles weg.',
-                       'Removed. Everything is gone after the next iDrive restart.'),
+    'done_uninstall': ('Deinstallation vorgemerkt. Nach dem naechsten iDrive-Neustart ist alles weg.',
+                       'Uninstall queued. Everything is gone after the next iDrive restart.'),
     'busy': ('Bitte warten ...', 'Please wait ...'),
     'rebooting': ('Starte die Head Unit neu (nbt_reset) ...', 'Rebooting the head unit (nbt_reset) ...'),
     'reboot_no_bin': ('nbt_reset ist auf der Head Unit noch nicht installiert, versuche direkten Reset ueber ENET ...',
@@ -270,12 +300,38 @@ T = {
     'slot_none': ('keiner', 'none'),
     'slot_done': ('Slot %s ist komplett und wird ab dem naechsten Start verwendet.',
                   'Slot %s is complete and is used from the next start on.'),
+    'slot_staged_auto': ('Paket vorgemerkt (Slot: der nicht laufende); wird beim naechsten Start installiert.',
+                         'Update staged (slot not in use); applied on the next start.'),
+    'slot_staged': ('Paket fuer Slot %s vorgemerkt; wird beim naechsten Start installiert.',
+                    'Update staged for slot %s; applied on the next start.'),
     'logs_pending': ('Achtung: Version %s ist installiert, laeuft aber noch nicht, diese Logs sind von der alten. Erst '
                      'die Head Unit neu starten (Knopf "Head Unit neu starten"), dann die Logs erneut speichern.',
                      'Note: version %s is installed but not running yet, so these logs are of the old one. Reboot the '
                      'head unit first (the "Reboot head unit" button), then save the logs again.'),
     'old_payload': ('Das Paket ist von vor den Slots (2026-12-06): mit make_payload.py neu bauen.',
                     'The package is from before the slots (2026-12-06): rebuild it with make_payload.py.'),
+    'srm': ('Mit SRM installieren (ohne REMOTE_HMI-Codierung)', 'Install with SRM (without REMOTE_HMI coding)'),
+    'srm_none': ('Keine SRM-Dateien im Paket: Installer/Payload neu bauen.',
+                 'No SRM files in this package: rebuild the installer/payload.'),
+    'srm_done': ('SRM-Dateien installiert (Slot-Hook, /var/opt/sys/libnbt_aa_guard.so, srm.cfg)',
+                 'SRM files installed (slot hook, /var/opt/sys/libnbt_aa_guard.so, srm.cfg)'),
+    'srm_removed': ('SRM-Dateien entfernt (falls vorhanden).',
+                    'SRM files removed (if present).'),
+    'method': ('Methode', 'Method'),
+    'method_ssh': ('SSH (Head Unit)', 'SSH (head unit)'),
+    'method_usb': ('USB-Stick', 'USB stick'),
+    'usb_target': ('USB-Laufwerk oder Ordner', 'USB drive or folder'),
+    'browse': ('Durchsuchen ...', 'Browse ...'),
+    'refresh': ('Aktualisieren', 'Refresh'),
+    'usb_format': ('Laufwerk zuerst als FAT32 formatieren (loescht alles darauf)',
+                   'Format the drive as FAT32 first (erases everything on it)'),
+    'usb_write': ('USB-Update schreiben', 'Write USB update'),
+    'usb_need_target': ('Bitte USB-Laufwerk oder Ordner waehlen.', 'Choose a USB drive or folder.'),
+    'usb_need_slot': ('Bitte Slot A oder B waehlen.', 'Choose slot A or B.'),
+    'confirm_format': ('Laufwerk %s als FAT32 formatieren? ALLE Daten darauf werden geloescht.',
+                       'Format drive %s as FAT32? ALL DATA on it will be erased.'),
+    'usb_done': ('Fertig. Stick ins Auto stecken und iDrive: Einstellungen > Software-Update starten, danach die Head Unit neu starten.',
+                 'Done. Plug the drive into the car USB port and start iDrive: Settings > Software update, then reboot the head unit.'),
 }
 
 
@@ -434,6 +490,287 @@ def load_manifest():
     return manifest
 
 
+# --------------------------------------------------------------------------------------------------------------------
+# USB SWIP updates: build the tar from the same payload and write it to a USB drive or folder
+def _swip_regular(name, mode, data):
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.REGTYPE
+    info.mode = mode
+    info.uid = info.gid = 0
+    info.uname = info.gname = 'root'
+    info.mtime = SWIP_MTIME
+    info.size = len(data)
+    return info
+
+
+def _entry_target(entry):
+    return entry['target']
+
+
+def staged_entries(manifest, slot, srm=False):
+    """[(path under UPDATE_DIR, mode string, bytes)] for the boot service (slot/plugin/rt/sys)."""
+    if slot not in ('a', 'b', 'auto'):
+        raise InstallError('Install needs slot A, B or auto.')
+    entries = []
+    for entry in manifest['files']:
+        target, mode, data = entry['target'], entry['mode'], entry['data']
+        if target.startswith('{slot}/'):
+            rel = 'slot/' + target[len('{slot}/'):]
+        elif target.startswith(PLUGIN_DIR + '/'):
+            rel = 'plugin/' + target[len(PLUGIN_DIR) + 1:]
+        elif target.startswith(RT_DIR + '/'):
+            rel = 'rt/' + target[len(RT_DIR) + 1:]
+        elif target in SRM_FILES:
+            if not srm:
+                continue
+            rel = 'sys/' + target.rsplit('/', 1)[1]
+        else:
+            raise InstallError('payload target not supported by the boot service: ' + target)
+        entries.append((rel, mode, data))
+    entries.append(('slot/version', '644', ('%s\n' % manifest.get('version', '?')).encode('ascii')))
+    return entries
+
+
+def bootstrap_entries(manifest, srm=False):
+    """[(absolute target under /var, mode string, bytes)] written directly so the service can run next boot."""
+    if srm:
+        found = {e['target']: e for e in manifest['files'] if e['target'] in SRM_FILES}
+        if any(target not in found for target in SRM_FILES):
+            raise InstallError(tr('srm_none'))
+        return [(target, found[target]['mode'], found[target]['data']) for target in SRM_FILES]
+    plugin = [e for e in manifest['files'] if e['target'].startswith(PLUGIN_DIR + '/')]
+    if not any(e['target'].endswith('/libNbtAndroidAuto.so') for e in plugin) or \
+       not any(e['target'].endswith('/NbtAndroidAuto.manifest') for e in plugin):
+        raise InstallError('payload is missing the loader or its manifest')
+    return [(e['target'], e['mode'], e['data']) for e in plugin]
+
+
+def build_swip_update(manifest, slot=None, srm=False, action='install'):
+    """The SWIP tar: staged files under NbtAndroidAutoUpdate, bootstrap files, request last."""
+    root_under_var = UPDATE_DIR[len('/var/'):]
+    entries = []
+    if action == 'uninstall':
+        entries.append((root_under_var + '/request', 0o644, b'uninstall\n'))
+    else:
+        if slot is None:
+            slot = 'auto'
+        if slot not in ('a', 'b', 'auto'):
+            raise InstallError('Install needs slot A, B or auto.')
+        for rel, mode, data in staged_entries(manifest, slot, srm):
+            entries.append((root_under_var + '/' + rel, int(mode, 8), data))
+        for target, mode, data in bootstrap_entries(manifest, srm):
+            if not target.startswith('/var/'):
+                raise InstallError('bootstrap target outside /var: ' + target)
+            entries.append((target[len('/var/'):], int(mode, 8), data))
+        entries.append((root_under_var + '/request', 0o644, ('install %s\n' % slot).encode('ascii')))
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w', format=tarfile.GNU_FORMAT) as tar:
+        link = tarfile.TarInfo('%s/%s' % (SWIP_PREFIX, SWIP_IDENT))
+        link.type = tarfile.SYMTYPE
+        link.linkname = SWIP_LINK_TARGET
+        link.mode = 0o777
+        link.uid = link.gid = 0
+        link.uname = link.gname = 'root'
+        link.mtime = SWIP_MTIME
+        tar.addfile(link)
+        tar.addfile(_swip_regular(SWIP_PREFIX, 0o644, b''))
+        for name, mode, data in entries:
+            tar.addfile(_swip_regular('%s/%s/%s' % (SWIP_PREFIX, SWIP_IDENT, name), mode, data),
+                        io.BytesIO(data))
+    return out.getvalue()
+
+def _win_kernel32():
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.GetLogicalDrives.restype = ctypes.c_uint32
+    k32.GetDriveTypeW.argtypes = [ctypes.c_wchar_p]
+    k32.GetDriveTypeW.restype = ctypes.c_uint32
+    k32.GetVolumeInformationW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_wchar_p, ctypes.c_uint32]
+    k32.GetVolumeInformationW.restype = ctypes.c_int
+    k32.GetDiskFreeSpaceExW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulonglong),
+                                        ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong)]
+    k32.GetDiskFreeSpaceExW.restype = ctypes.c_int
+    return k32
+
+
+def volume_info(root):
+    """(label, filesystem, serial, total, free) for a Windows drive root like 'E:\\'; None on failure/elsewhere."""
+    if os.name != 'nt':
+        return None
+    k32 = _win_kernel32()
+    label = ctypes.create_unicode_buffer(261)
+    fs = ctypes.create_unicode_buffer(261)
+    serial = ctypes.c_uint32(0)
+    ok = k32.GetVolumeInformationW(root, label, 261, ctypes.byref(serial), None, None, fs, 261)
+    if not ok:
+        return None
+    total = ctypes.c_ulonglong(0)
+    free = ctypes.c_ulonglong(0)
+    k32.GetDiskFreeSpaceExW(root, ctypes.byref(free), ctypes.byref(total), None)
+    return {'root': root, 'label': label.value, 'fs': fs.value, 'serial': serial.value,
+            'total': total.value, 'free': free.value, 'removable': k32.GetDriveTypeW(root) == DRIVE_REMOVABLE}
+
+
+def list_drives(removable_only=True):
+    """[{root, label, fs, serial, total, free, removable}] of Windows drives."""
+    if os.name != 'nt':
+        return []
+    k32 = _win_kernel32()
+    mask = k32.GetLogicalDrives()
+    out = []
+    for i in range(26):
+        if not mask & (1 << i):
+            continue
+        root = '%s:\\' % chr(ord('A') + i)
+        dtype = k32.GetDriveTypeW(root)
+        if removable_only and dtype != DRIVE_REMOVABLE:
+            continue
+        info = volume_info(root)
+        if info:
+            info['removable'] = dtype == DRIVE_REMOVABLE
+            out.append(info)
+    return out
+
+
+def _windows_drive_root(root):
+    if os.name != 'nt':
+        return None
+    stripped = str(root).rstrip('\\/')
+    if len(stripped) == 2 and stripped[0].isalpha() and stripped[1] == ':':
+        return stripped.upper() + '\\'
+    return None
+
+
+def check_drive(root, allow_fixed=False, allow_unformatted=False):
+    """Validate a Windows removable drive root or an existing folder; returns (root with separator, info)."""
+    root = str(root)
+    drive_root = _windows_drive_root(root)
+    if drive_root:
+        k32 = _win_kernel32()
+        mask = k32.GetLogicalDrives()
+        bit = 1 << (ord(drive_root[0].upper()) - ord('A'))
+        if not (mask & bit):
+            raise InstallError('drive %s is not available' % drive_root)
+        dtype = k32.GetDriveTypeW(drive_root)
+        if dtype != DRIVE_REMOVABLE and not allow_fixed:
+            raise InstallError('%s is not a removable drive (type %d); refusing to touch a fixed disk'
+                               % (drive_root, dtype))
+        info = volume_info(drive_root)
+        if not info:
+            if allow_unformatted:
+                return drive_root, {'root': drive_root, 'label': '', 'fs': 'RAW', 'serial': 0,
+                                    'total': 0, 'free': 0, 'removable': dtype == DRIVE_REMOVABLE}
+            raise InstallError('cannot read the volume information of %s' % drive_root)
+        return drive_root, info
+    if os.name == 'nt' and len(root.rstrip('\\/')) == 2 and root[1] == ':':
+        raise InstallError('%s is not an available drive' % root)
+    path = Path(root)
+    if not path.is_dir():
+        raise InstallError('folder %s does not exist' % path)
+    return str(path) + os.sep, {'root': str(path), 'label': '', 'fs': '?', 'serial': 0,
+                                'total': 0, 'free': shutil.disk_usage(path).free, 'removable': True}
+
+
+def format_fat32(root, log=print):
+    """Format a Windows drive root as FAT32 (PowerShell Format-Volume first, format.com fallback)."""
+    if os.name != 'nt':
+        raise InstallError('FAT32 formatting is only implemented on Windows; format the stick yourself')
+    drive_root = _windows_drive_root(root)
+    if not drive_root:
+        raise InstallError('Formatting needs a drive root like E:, not a folder.')
+    letter = drive_root[0].upper()
+    if letter == 'C':
+        raise InstallError('refusing to format C:')
+    info0 = volume_info(drive_root)
+    if info0 and info0.get('total', 0) > 32 * 1024 ** 3:
+        raise InstallError('%s is larger than 32 GB; Windows built-in tools only format FAT32 up to 32 GB '
+                           '(use a smaller stick or a third-party FAT32 formatter)' % drive_root)
+    log('formatting %s as FAT32 (all data on it will be erased)...' % drive_root)
+    errors = []
+    formatted = False
+    ps = ("$ErrorActionPreference='Stop'; "
+          "Format-Volume -DriveLetter '%s' -FileSystem FAT32 -NewFileSystemLabel 'NBT_AA' "
+          "-Confirm:$false -Force | Out-Null" % letter)
+    try:
+        r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        if r.returncode == 0:
+            formatted = True
+        else:
+            errors.append('Format-Volume: ' + r.stdout.decode('utf-8', 'replace').strip()[:300])
+    except (OSError, subprocess.SubprocessError) as exc:
+        errors.append('powershell: %s' % exc)
+    if not formatted:
+        try:
+            r = subprocess.run(['format.com', letter + ':', '/FS:FAT32', '/Q', '/Y', '/V:NBT_AA'],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+            if r.returncode == 0:
+                formatted = True
+            else:
+                errors.append('format.com: ' + r.stdout.decode('utf-8', 'replace').strip()[:300])
+        except (OSError, subprocess.SubprocessError) as exc:
+            errors.append('format.com: %s' % exc)
+    if not formatted:
+        raise InstallError('could not format %s as FAT32 (run as administrator?): %s'
+                           % (drive_root, '; '.join(errors) or 'format command failed'))
+    info = None
+    for _ in range(20):
+        info = volume_info(drive_root)
+        if info and info['fs'].upper() == FAT32:
+            break
+        time.sleep(0.5)
+    if not info or info['fs'].upper() != FAT32:
+        raise InstallError('could not verify FAT32 on %s after formatting (filesystem is %s)'
+                           % (drive_root, (info or {}).get('fs')))
+    log('formatted %s as FAT32 (label %s)' % (drive_root, info.get('label', '')))
+    return info
+
+
+def write_usb_update(target, manifest, slot=None, srm=False, action='install', log=print,
+                     format_first=False, allow_fixed=False):
+    """Build the selected SWIP update and write it atomically as UPD12345.BIN to a folder or formatted USB drive."""
+    name = USB_BIN
+    if action == 'uninstall':
+        data = build_swip_update(manifest, action='uninstall')
+    else:
+        if slot is None:
+            slot = 'auto'
+        data = build_swip_update(manifest, slot, srm)
+    root, info = check_drive(target, allow_fixed=allow_fixed, allow_unformatted=format_first)
+    if format_first:
+        info = format_fat32(root, log)
+    elif info['fs'].upper() != FAT32:
+        log('warning: %s is %s, not FAT32; the head unit may not read the update file' % (root, info['fs']))
+    digest = hashlib.sha256(data).hexdigest()
+    if action == 'uninstall':
+        detail = 'uninstall'
+    elif slot == 'auto':
+        detail = 'slot auto (not in use), %s' % ('with SRM' if srm else 'without SRM')
+    else:
+        detail = 'slot %s, %s' % (slot.upper(), 'with SRM' if srm else 'without SRM')
+    log('update file: %s (%d bytes, SHA-256 %s, version %s, %s)'
+        % (name, len(data), digest[:16], manifest.get('version', '?'), detail))
+    destination = Path(root) / name
+    tmp = Path(root) / (name + '.tmp')
+    with open(tmp, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, destination)
+    back = hashlib.sha256(destination.read_bytes()).hexdigest()
+    if back != digest:
+        raise InstallError('read-back of %s does not match what was written' % destination)
+    log('verified %s (SHA-256 %s)' % (destination, back[:16]))
+    for old_name in USB_BIN_LEGACY:
+        old = Path(root) / old_name
+        if old.is_file():
+            log('removing other update file %s' % old)
+            old.unlink()
+    log(tr('usb_done'))
+    return destination
+
 def preflight(nbt, log, root):
     code, out, _ = nbt.run('uname -s; uname -m; uname -r', check=False)
     info = out.decode('utf-8', 'replace').split()
@@ -523,60 +860,58 @@ def install_plugin_folder(nbt, log, root, entries, force):
     log('  %s: the loader and the manifest swapped in' % PLUGIN_DIR)
 
 
-def install(nbt, log, root='', force=False, slot=None):
+def install_srm(nbt, log, root, entries, force):
+    """Bootstrap the global SRM files (guard and srm.cfg) before the guard can run the service next boot."""
+    if not entries:
+        raise InstallError(tr('srm_none'))
+    log('SRM support:')
+    write_files(nbt, log, entries, force)
+    nbt.run("rm -f '%s'" % (root + SRM_HOOK_LEGACY), check=False)
+    log(tr('srm_done'))
+
+
+def queue_request(nbt, log, root, text):
+    base = root + UPDATE_DIR
+    nbt.run("mkdir -p '%s'" % base)
+    nbt.put(text.encode('ascii'), base + '/request', '644')
+
+
+def install(nbt, log, root='', force=False, slot=None, srm=False):
     nbt.root = root
     manifest = load_manifest()
     if manifest.get('layout') != 'slots':
         raise InstallError(tr('old_payload'))
+    if srm and not any(e['target'] in SRM_FILES for e in manifest['files']):
+        raise InstallError(tr('srm_none'))
     log('Package %s, %d files' % (manifest.get('version', '?'), len(manifest['files'])))
     preflight(nbt, log, root)
+    if srm and nbt.run("test -d '%s'" % (root + SRM_DIR), check=False)[0] != 0:
+        raise InstallError('SRM directory %s not found on the head unit.' % (root + SRM_DIR))
     nbt.run("chmod 700 '%s'" % (root + RT_DIR))
-    running, selected = slot_state(nbt, root)
-    # by default the slot not running: the running version stays as the fallback (nothing running from a slot, as
-    # before the first install with slots: the slot file's, a)
-    target = slot or ('b' if running == 'a' else 'a' if running == 'b' else selected)
-    log(tr('slot_target') % (target.upper(), running.upper() if running else tr('slot_none')))
-    slot_dir = '%s%s/slot-%s' % (root, RT_DIR, target)
-    plugin, rest = [], []
-    for entry in manifest['files']:
-        entry = dict(entry, path=root + entry['target'].replace('{slot}', '%s/slot-%s' % (RT_DIR, target)))
-        (plugin if entry['path'].startswith(root + PLUGIN_DIR + '/') else rest).append(entry)
-    # 1. the mark first: from here until the slot is complete, the loader does not start it; "proven" goes, the new
-    #    version proves itself again (2 minutes, aa_loader.c)
-    nbt.run("mkdir -p '%s' && touch '%s/%s' && rm -f '%s/%s'" % (slot_dir, slot_dir, SLOT_MARK, slot_dir, SLOT_PROVEN))
-    for directory in sorted({e['path'].rsplit('/', 1)[0] for e in rest}):
-        nbt.run("mkdir -p '%s'" % directory)     # every target directory exists before the first write
-    skipped = write_files(nbt, log, rest, force)
-    log('  %d of %d files unchanged, not written again' % (skipped, len(rest)))
-    # files of an older version that this package does not have (boot.sh would still start a program it finds)
-    keep = {e['path'].split('/')[-1] for e in rest if e['path'].startswith(slot_dir + '/')} | {SLOT_MARK, 'version'}
-    for name in listing(nbt, slot_dir):
-        if name not in keep:
-            log('  remove %s (not in this package)' % name)
-            nbt.run("rm -rf '%s/%s'" % (slot_dir, name), check=False)
-    # the package version alone (user 2026-12-07: the commit says more than the install date); About shows it
-    nbt.put(('%s\n' % manifest.get('version', '?')).encode('ascii'), slot_dir + '/version', '644')
-    # 2. complete: the mark goes, then the slot file names the slot (the last step of the slot)
-    nbt.run("rm -f '%s/%s'" % (slot_dir, SLOT_MARK))
-    nbt.put((target + '\n').encode('ascii'), root + SLOT_FILE, '644')
-    log(tr('slot_done') % target.upper())
-    # 3. the loader and the manifest (unchanged after the first install with slots)
-    install_plugin_folder(nbt, log, root, plugin, force)
-    # 4. before the slots (until 2026-12-06) the programs, boot.sh and the plugin's files were in the package folder
-    #    itself: gone now that the loader is in place (settings and logs stay)
-    moved = sorted({e['path'].split('/')[-1] for e in rest if e['path'].startswith(slot_dir + '/')} | {'VERSION'})
-    nbt.run("cd '%s' && rm -f %s" % (root + RT_DIR, ' '.join("'%s'" % n for n in moved)), check=False)
-    # the running slot: this install and the reboot after it are no crash (as nbt_reset does before its reset)
-    if not root:
-        nbt.run("rm -f '%s/%s'" % (SLOT_LINK, SLOT_MARK), check=False)
-    dpi = root + RT_DIR + '/vid.dpi'
-    nbt.run("test -f '%s' || echo 100 > '%s'" % (dpi, dpi))
-    nbt.run("rm -f '%s/disabled'" % (root + RT_DIR))
-    # the car's gateway address, stored until 2026-12-07 for nbt_reset: it now talks to the head unit's own diagnostic
-    # server (src/idrive/reboot/hsfz.h)
-    nbt.run("rm -f '%s/gateway'" % (root + RT_DIR), check=False)
-    _, out, _ = nbt.run("ls -l '%s' '%s' '%s'" % (root + RT_DIR, slot_dir, root + PLUGIN_DIR), check=False)
-    log(out.decode('utf-8', 'replace').rstrip())
+    request_slot = 'auto' if slot in (None, '', 'auto') else slot
+    if request_slot not in ('a', 'b', 'auto'):
+        raise InstallError('Install needs slot A, B or auto.')
+    log('Slot: ' + (tr('slot_auto') if request_slot == 'auto' else request_slot.upper()))
+    # stage the complete package under UPDATE_DIR; the guard (SRM) or loader (normal) applies it before the
+    # next start's plugin load. The request is written last; 'auto' is resolved there.
+    base = root + UPDATE_DIR
+    nbt.run("rm -r '%s'" % base, check=False)
+    nbt.run("mkdir -p '%s'" % base)
+    staged = staged_entries(manifest, request_slot, srm)
+    for directory in sorted({posixpath.dirname(posixpath.join(base, rel)) for rel, _, _ in staged}):
+        nbt.run("mkdir -p '%s'" % directory)
+    entries = [{'path': base + '/' + rel, 'mode': mode, 'data': data} for rel, mode, data in staged]
+    write_files(nbt, log, entries, True)
+    # bootstrap the files that have to exist before the service can run at the next boot
+    bootstrap = bootstrap_entries(manifest, srm)
+    boot_entries = [dict({'path': root + target_path, 'mode': mode, 'data': data})
+                    for target_path, mode, data in bootstrap]
+    if srm:
+        install_srm(nbt, log, root, boot_entries, force)
+    else:
+        install_plugin_folder(nbt, log, root, boot_entries, force)
+    nbt.put(('install %s\n' % request_slot).encode('ascii'), base + '/request', '644')
+    log(tr('slot_staged_auto') if request_slot == 'auto' else tr('slot_staged') % request_slot.upper())
     log(tr('done_install'))
 
 
@@ -585,23 +920,14 @@ def uninstall(nbt, log, root=''):
     preflight_root = root + '/var/opt/hmi/data/rw'
     if nbt.run("test -d '%s'" % preflight_root, check=False)[0] != 0:
         raise InstallError('HMI data directory not found.')
-    nbt.run("test -d '%s' && touch '%s/disabled'" % (root + RT_DIR, root + RT_DIR), check=False)
     if not root:
         log('  stopping the Android Auto service')
         nbt.run('slay -f -Q -s TERM native_service', check=False)
-        nbt.run('slay -f -Q -s TERM nbt_cluster', check=False)     # hides its cluster graphics on exit
-        nbt.run('slay -f -Q -s TERM nbt_remote', check=False)      # the web server (Advanced > Enable web server)
+        nbt.run('slay -f -Q -s TERM nbt_cluster', check=False)
+        nbt.run('slay -f -Q -s TERM nbt_remote', check=False)
         time.sleep(3)
-    if not root:
-        nbt.run("rm -f '%s' '%s'" % (SLOT_LINK, SLOT_INFO), check=False)   # the loader's, in RAM
-    for directory in (PLUGIN_DIR, RT_DIR):
-        nbt.run("rm -r '%s'" % (root + directory), check=False)
-        still = nbt.run("test -e '%s'" % (root + directory), check=False)[0] == 0
-        log('  %s %s' % ('NOT removed' if still else 'removed', directory))
-        if still:
-            raise InstallError('Could not remove ' + directory)
+    queue_request(nbt, log, root, 'uninstall\n')
     log(tr('done_uninstall'))
-
 
 def newest_logs(names, kind, count=2):
     """The count newest session logs of a kind among names: <kind>-<session>.log, the session counting up."""
@@ -636,8 +962,8 @@ def save_logs(nbt, log, target_zip, root=''):
         if nbt.run("test -d '%s'" % directory, check=False)[0] == 0:
             sources += [directory + '/' + name for name in listing(nbt, directory)]
     sources += ['/fs/ram3/nbt-aa-plugin.log', '/fs/ram3/nbt-aa-boot.log', '/fs/ram3/nbt-aa-state', '/fs/ram3/nbt-cluster.log',
-                NATIVE_DIR + '/native.log', NATIVE_DIR + '/wifi.log', NATIVE_DIR + '/wifi.log.1', NATIVE_DIR + '/iapgate.log', NATIVE_DIR + '/btlink.log', '/fs/ram3/nbt-keygen.log', SLOT_INFO, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
-                root + RT_DIR + '/slot-b/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
+                NATIVE_DIR + '/native.log', NATIVE_DIR + '/wifi.log', NATIVE_DIR + '/wifi.log.1', NATIVE_DIR + '/iapgate.log', NATIVE_DIR + '/btlink.log', '/fs/ram3/nbt-keygen.log', SLOT_INFO, SRM_MARK, SRM_LOG, root + SRM_CFG, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
+                root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
     # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
     # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
     # knob-tail.log 200 lines, often only MOST traffic. The two newest of each kind and the end of knob.log. (With
@@ -676,6 +1002,10 @@ def save_logs(nbt, log, target_zip, root=''):
         pending = None if root else pending_version(
             texts.get(SLOT_INFO, ''), texts.get(SLOT_FILE, ''), texts.get('/fs/ram3/nbt-aa-boot.log', ''),
             {s: texts.get(RT_DIR + '/slot-%s/version' % s, '') for s in 'ab'})
+        if not root and not pending and texts.get(UPDATE_DIR + '/request', '').startswith('install '):
+            staged_ver = texts.get(UPDATE_DIR + '/slot/version', '').strip().split('\n')[0].strip()
+            if staged_ver:
+                pending = staged_ver
         _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s /var/dump /var/dump/save; pidin 2>&1 | '
                              'grep -e native_service -e nbt_ -e NmeCmdLine'
                              % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
@@ -895,6 +1225,30 @@ def run_cli(args):
     if args.cli == 'unlock-ssh':
         unlock_ssh(print)
         return
+    if args.method == 'usb':
+        if args.cli not in ('install', 'uninstall'):
+            raise InstallError('--method usb is only for --cli install or --cli uninstall')
+        if not args.drive:
+            raise InstallError('USB method needs --drive <drive root or folder>')
+        manifest = load_manifest()
+        action = args.cli
+        usb_slot = args.slot or 'auto'
+        if action == 'install' and usb_slot not in ('a', 'b', 'auto'):
+            raise InstallError('USB install needs --slot a, --slot b or --slot auto')
+        if args.dry_run:
+            if action == 'uninstall':
+                data = build_swip_update(manifest, action='uninstall')
+                label = 'uninstall'
+            else:
+                data = build_swip_update(manifest, usb_slot, srm=args.srm)
+                label = 'slot %s, %s' % (usb_slot.upper(), 'with SRM' if args.srm else 'without SRM')
+            print('DRY RUN: would write %s (%d bytes, SHA-256 %s, %s) to %s' % (
+                USB_BIN,
+                len(data), hashlib.sha256(data).hexdigest()[:16], label, args.drive))
+            return
+        write_usb_update(args.drive, manifest, usb_slot, srm=args.srm, action=action,
+                         format_first=args.format)
+        return
     if args.dry_run and args.cli == 'reboot':
         print('  dry run, no reboot')
         return
@@ -915,7 +1269,7 @@ def run_cli(args):
             save_logs(nbt, print, args.output or 'nbt-aa-logs-%s.zip' % time.strftime('%Y%m%d-%H%M%S'),
                       args.root)
         elif args.cli == 'install':
-            install(nbt, print, args.root, force=args.force, slot=args.slot)
+            install(nbt, print, args.root, force=args.force, slot=args.slot, srm=args.srm)
         elif args.cli == 'reboot':
             reboot(nbt, print, host=args.host)
         else:
@@ -923,48 +1277,108 @@ def run_cli(args):
     finally:
         nbt.close()
 
-
 def run_gui(args):
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext, ttk
 
     root = tk.Tk()
     root.title(APP_NAME)
-    root.minsize(640, 460)
+    root.minsize(660, 500)
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill='both', expand=True)
     ttk.Label(frame, text=tr('intro'), wraplength=600).grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 10))
     fields = {}
+    method_ssh, method_usb = tr('method_ssh'), tr('method_usb')
+    fields['method'] = tk.StringVar(value=method_usb if args.method == 'usb' else method_ssh)
+    ttk.Label(frame, text=tr('method')).grid(row=1, column=0, sticky='w', pady=2)
+    method_combo = ttk.Combobox(frame, textvariable=fields['method'], values=[method_ssh, method_usb],
+                                state='readonly', width=32)
+    method_combo.grid(row=1, column=1, sticky='w', pady=2)
+    ssh_entries = []
     for row, (key, default, show) in enumerate([('host', args.host, ''), ('port', str(args.port), ''),
-                                                 ('user', args.user, ''), ('password', '', '*')], start=1):
+                                                 ('user', args.user, ''), ('password', '', '*')], start=2):
         ttk.Label(frame, text=tr(key)).grid(row=row, column=0, sticky='w', pady=2)
         var = tk.StringVar(value=default)
-        ttk.Entry(frame, textvariable=var, show=show, width=32).grid(row=row, column=1, sticky='w', pady=2)
+        entry = ttk.Entry(frame, textvariable=var, show=show, width=34)
+        entry.grid(row=row, column=1, sticky='w', pady=2)
         fields[key] = var
-    # the slot to install into (2026-12-06): by default the one not running
-    slot_choices = [tr('slot_auto'), 'A', 'B']
-    ttk.Label(frame, text=tr('slot')).grid(row=5, column=0, sticky='w', pady=2)
-    fields['slot'] = tk.StringVar(value={'a': 'A', 'b': 'B'}.get(args.slot or '', slot_choices[0]))
-    ttk.Combobox(frame, textvariable=fields['slot'], values=slot_choices, state='readonly',
-                 width=30).grid(row=5, column=1, sticky='w', pady=2)
+        ssh_entries.append(entry)
+    # slot: both SSH and USB default to the one not in use ('auto'), or explicit A / B
+    ttk.Label(frame, text=tr('slot')).grid(row=6, column=0, sticky='w', pady=2)
+    default_slot = {'a': 'A', 'b': 'B'}.get(args.slot or '', tr('slot_auto'))
+    fields['slot'] = tk.StringVar(value=default_slot)
+    slot_combo = ttk.Combobox(frame, textvariable=fields['slot'], values=[tr('slot_auto'), 'A', 'B'],
+                              state='readonly', width=32)
+    slot_combo.grid(row=6, column=1, sticky='w', pady=2)
+    ttk.Label(frame, text=tr('usb_target')).grid(row=7, column=0, sticky='w', pady=2)
+    fields['usb_target'] = tk.StringVar()
+    usb_combo = ttk.Combobox(frame, textvariable=fields['usb_target'], values=[], state='normal', width=27)
+    usb_combo.grid(row=7, column=1, sticky='w', pady=2)
+    browse_btn = ttk.Button(frame, text=tr('browse'), command=lambda: browse_usb())
+    browse_btn.grid(row=7, column=2, sticky='w', padx=(4, 0), pady=2)
+    refresh_btn = ttk.Button(frame, text=tr('refresh'), command=lambda: refresh_usb_drives())
+    refresh_btn.grid(row=7, column=3, sticky='w', padx=(4, 0), pady=2)
+    fields['format'] = tk.BooleanVar(value=bool(getattr(args, 'format', False)))
+    chk_format = ttk.Checkbutton(frame, text=tr('usb_format'), variable=fields['format'])
+    chk_format.grid(row=8, column=0, columnspan=4, sticky='w', pady=2)
+    fields['srm'] = tk.BooleanVar(value=bool(args.srm))
+    srm_check = ttk.Checkbutton(frame, text=tr('srm'), variable=fields['srm'])
+    srm_check.grid(row=9, column=0, columnspan=4, sticky='w', pady=2)
     buttons = ttk.Frame(frame)
-    buttons.grid(row=6, column=0, columnspan=4, sticky='w', pady=10)
+    buttons.grid(row=10, column=0, columnspan=4, sticky='w', pady=10)
     output = scrolledtext.ScrolledText(frame, height=16, state='disabled', font=('Courier', 9))
-    output.grid(row=7, column=0, columnspan=4, sticky='nsew')
-    frame.rowconfigure(7, weight=1)
+    output.grid(row=11, column=0, columnspan=4, sticky='nsew')
+    frame.rowconfigure(11, weight=1)
     frame.columnconfigure(3, weight=1)
     messages = queue.Queue()
-    widgets = []
+    working = False
 
     def log(text):
         messages.put(str(text))
 
+    def current_method():
+        return 'usb' if fields['method'].get() == method_usb else 'ssh'
+
+    def refresh_usb_drives():
+        roots = [d['root'] for d in list_drives(removable_only=True)
+                 if not d.get('total') or d['total'] >= SIZE_MIN]
+        usb_combo.configure(values=roots)
+        if roots and not fields['usb_target'].get().strip():
+            fields['usb_target'].set(roots[0])
+
+    def browse_usb():
+        initial = fields['usb_target'].get().strip()
+        start_dir = initial if initial and os.path.isdir(initial) else (os.path.expanduser('~') or '/')
+        chosen = filedialog.askdirectory(initialdir=start_dir)
+        if chosen:
+            fields['usb_target'].set(chosen)
+
+    def apply_method():
+        nonlocal working
+        usb = current_method() == 'usb'
+        choices = [tr('slot_auto'), 'A', 'B']
+        if fields['slot'].get() not in choices:
+            fields['slot'].set(choices[0])
+        slot_combo.configure(values=choices)
+        for widget in ssh_entries:
+            widget.configure(state='disabled' if usb or working else 'normal')
+        for widget, normal in ((method_combo, 'readonly'), (slot_combo, 'readonly'), (srm_check, 'normal')):
+            widget.configure(state='disabled' if working else normal)
+        for widget in (usb_combo, browse_btn, refresh_btn, chk_format):
+            widget.configure(state='disabled' if working or not usb else 'normal')
+        btn_install.configure(text=tr('usb_write') if usb else tr('install'))
+        btn_install.configure(state='disabled' if working else 'normal')
+        btn_uninstall.configure(state='disabled' if working else 'normal')
+        for button in (btn_logs, btn_reboot):
+            button.configure(state='disabled' if working or usb else 'normal')
+
     def pump():
+        nonlocal working
         while not messages.empty():
             item = messages.get()
             if item == '\0done':
-                for widget in widgets:
-                    widget.configure(state='normal')
+                working = False
+                apply_method()
                 continue
             output.configure(state='normal')
             output.insert('end', item + '\n')
@@ -973,6 +1387,41 @@ def run_gui(args):
         root.after(100, pump)
 
     def start(action, extra=None):
+        nonlocal working
+        method = current_method()
+        if action in ('install', 'uninstall') and method == 'usb':
+            slot = None
+            srm = bool(fields['srm'].get())
+            if action == 'install':
+                slot = {'A': 'a', 'B': 'b'}.get(fields['slot'].get(), 'auto')
+            target = fields['usb_target'].get().strip()
+            if not target:
+                messagebox.showerror(tr('error'), tr('usb_need_target'))
+                return
+            do_format = bool(fields['format'].get())
+            if do_format and not messagebox.askyesno(APP_NAME, tr('confirm_format') % target,
+                                                     icon='warning', default='no'):
+                return
+            working = True
+            apply_method()
+            log('--- ' + time.strftime('%H:%M:%S') + ' ' + tr('busy'))
+
+            def work_usb():
+                try:
+                    manifest = load_manifest()
+                    write_usb_update(target, manifest, slot, srm=srm, action=action, log=log,
+                                     format_first=do_format)
+                except InstallError as exc:
+                    log('%s: %s' % (tr('error'), exc))
+                except Exception as exc:
+                    log('%s: %s: %s' % (tr('error'), type(exc).__name__, exc))
+                finally:
+                    messages.put('\0done')
+
+            threading.Thread(target=work_usb, daemon=True).start()
+            return
+        if method != 'ssh':
+            return
         if paramiko is None:
             messagebox.showerror(tr('error'), tr('no_paramiko'))
             return
@@ -983,8 +1432,9 @@ def run_gui(args):
             return
         host, user, password = fields['host'].get().strip(), fields['user'].get().strip(), fields['password'].get()
         slot = {'A': 'a', 'B': 'b'}.get(fields['slot'].get())
-        for widget in widgets:
-            widget.configure(state='disabled')
+        srm = bool(fields['srm'].get())
+        working = True
+        apply_method()
         log('--- ' + time.strftime('%H:%M:%S') + ' ' + tr('busy'))
 
         def work():
@@ -994,7 +1444,7 @@ def run_gui(args):
                 if action == 'logs':
                     save_logs(nbt, log, extra, args.root)
                 elif action == 'install':
-                    install(nbt, log, args.root, slot=slot)
+                    install(nbt, log, args.root, slot=slot, srm=srm)
                 else:
                     uninstall(nbt, log, args.root)
             except InstallError as exc:
@@ -1013,12 +1463,17 @@ def run_gui(args):
             start('uninstall')
 
     def do_logs():
+        if current_method() != 'ssh':
+            return
         target = filedialog.asksaveasfilename(defaultextension='.zip',
                                               initialfile='nbt-aa-logs-%s.zip' % time.strftime('%Y%m%d-%H%M%S'))
         if target:
             start('logs', target)
 
     def do_reboot():
+        nonlocal working
+        if current_method() != 'ssh':
+            return
         if not messagebox.askyesno(APP_NAME, tr('confirm_reboot')):
             return
         try:
@@ -1028,8 +1483,8 @@ def run_gui(args):
             return
         host, user, password = fields['host'].get().strip(), fields['user'].get().strip(), fields['password'].get()
         use_ssh = paramiko is not None and bool(password or args.key)
-        for widget in widgets:
-            widget.configure(state='disabled')
+        working = True
+        apply_method()
         log('--- ' + time.strftime('%H:%M:%S') + ' ' + tr('busy'))
 
         def work():
@@ -1068,11 +1523,21 @@ def run_gui(args):
 
         threading.Thread(target=work, daemon=True).start()
 
-    for column, (key, command) in enumerate([('install', lambda: start('install')), ('uninstall', do_uninstall),
-                                             ('logs', do_logs), ('reboot', do_reboot), ('unlock_ssh', do_unlock_ssh)]):
-        button = ttk.Button(buttons, text=tr(key), command=command)
+    btn_install = ttk.Button(buttons, text=tr('install'), command=lambda: start('install'))
+    btn_uninstall = ttk.Button(buttons, text=tr('uninstall'), command=do_uninstall)
+    btn_logs = ttk.Button(buttons, text=tr('logs'), command=do_logs)
+    btn_reboot = ttk.Button(buttons, text=tr('reboot'), command=do_reboot)
+    btn_unlock_ssh = ttk.Button(buttons, text=tr('unlock_ssh'), command=do_unlock_ssh)
+    for column, button in enumerate((btn_install, btn_uninstall, btn_logs, btn_reboot, btn_unlock_ssh)):
         button.grid(row=0, column=column, padx=(0, 8))
-        widgets.append(button)
+    def on_method():
+        apply_method()
+        if current_method() == 'usb':
+            refresh_usb_drives()
+
+    method_combo.bind('<<ComboboxSelected>>', lambda event: on_method())
+    apply_method()
+    refresh_usb_drives()
     try:
         manifest = json.loads((payload_dir() / 'manifest.json').read_text(encoding='utf-8'))
         log('Package: %s (%d files)' % (manifest.get('version', '?'), len(manifest['files'])))
@@ -1082,7 +1547,6 @@ def run_gui(args):
         log(tr('no_paramiko'))
     pump()
     root.mainloop()
-
 
 def main():
     parser = argparse.ArgumentParser(description=APP_NAME)
@@ -1094,8 +1558,16 @@ def main():
     parser.add_argument('--force', action='store_true', help='install: write every file, also the unchanged ones')
     parser.add_argument('--dry-run', action='store_true',
                         help='send only the commands that read; print the ones that would change something')
-    parser.add_argument('--slot', type=str.lower, choices=['a', 'b'],
-                        help='install: into this slot (default: the one not running; the other keeps its version)')
+    parser.add_argument('--method', choices=['ssh', 'usb'], default='ssh',
+                        help='install method: ssh (head unit, default) or usb (write a SWIP update to --drive)')
+    parser.add_argument('--slot', type=str.lower, choices=['a', 'b', 'auto'],
+                        help='install: slot A, B or auto (the one not in use/default)')
+    parser.add_argument('--srm', action='store_true',
+                        help='install: also write the SRM support (/var/opt/sys/libnbt_aa_guard.so, srm.cfg; hook is in the slot)')
+    parser.add_argument('--drive',
+                        help='USB method: target drive root (E:) or folder to receive the generated update file')
+    parser.add_argument('--format', action='store_true',
+                        help='USB method: format the target drive as FAT32 first (erases it)')
     # development only: key login and installing below a test directory (e.g. in a QNX build VM)
     parser.add_argument('--key', help=argparse.SUPPRESS)
     parser.add_argument('--root', default='', help=argparse.SUPPRESS)

@@ -96,4 +96,14 @@ inline bool holdLinesOff(bool session, bool pageOpened, bool pictureUp)
     return session && pageOpened && pictureUp;
 }
 
+// iDrive's drive-mode popup (Comfort / Sport / Eco Pro) over our page: the picture stays (owner 2026-12-22). The popup
+// takes the focus and our page stays visible under it, so the picture gave way to an empty page with the popup on it
+// for 7.5 s and more, 8 times in the logs of 2026-12-22. CDS driving.mode changes 53 ms before to 32 ms after the focus goes,
+// and the focus is back 8.0 s after the last change. Every other popup (Check Control) is shown as before.
+enum { kModeNearMs = 1000, kModePopupMs = 9500 };
+inline bool drivePopup(bool pageVisible, long long focusLostMs, long long modeMs, long long now)
+{
+    return pageVisible && modeMs >= focusLostMs - kModeNearMs && now - modeMs < kModePopupMs;
+}
+
 #endif

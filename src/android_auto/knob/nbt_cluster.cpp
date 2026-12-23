@@ -2248,6 +2248,10 @@ int main(int argc, char** argv) {
             // (-1), and every manoeuvre where the head unit has no shape files (the distance and the street stay)
             const bool flag = g_6wa && big >= 39 && big <= 42 && g_gv[0].ok, unknown = big == -1;
             const int exitNumber = isRoundabout(big) && n.exitNo >= 1 && n.exitNo <= 19 ? n.exitNo : 0;
+            // a 6WB's roundabout whose exit is known by its number alone (Waze's ring): BMW's symbol for it, a quarter turn
+            // per exit as at a roundabout of four roads (owner 2026-12-22); without 1 to 4 BMW's small ring, no way shown
+            const bool noWay = !g_6wa && isRoundabout(big) && !n.hasAngle && (n.exitNo < 1 || n.exitNo > 4);
+            if (!g_6wa && isRoundabout(big) && !n.hasAngle && !noWay) { n.hasAngle = true; n.angle = 90 * n.exitNo; }
             const long long ang = n.hasAngle ? n.angle : -999;
             const int where = speedWhere();
             if (where && n.status == 1 && !demo && !liveDemo) readSpeed(n);   // CarPlay & Android Auto speed-limit sign OCR
@@ -2255,7 +2259,7 @@ int main(int argc, char** argv) {
             int btype; unsigned bout;
             gv::fromAa(big, n.hasAngle, n.angle, btype, bout);
             const int ph = gv::phase(n.dist, btype == 3);
-            const int kind = !flag && !unknown && (g_gv[0].ok || g_gv[1].ok) ? gvKind(btype, bout, ph, t, arrivedAt) : gv::kFar;
+            const int kind = !flag && !unknown && !noWay && (g_gv[0].ok || g_gv[1].ok) ? gvKind(btype, bout, ph, t, arrivedAt) : gv::kFar;
             const unsigned d3 = gv::sideStreets(big, n.exits);
             if (kind != drawnKind) printf("%9.3f [cluster] BMW's view %d (phase %d, %lld m)\n", nowMs() / 1000.0, kind, ph, n.dist);
             // the distance as BMW's guidance writes it (ctext::bmwDistance) in the phone's measurement system: its units
@@ -2346,7 +2350,10 @@ int main(int argc, char** argv) {
                             // without it, its ring with the exit number in the middle (owner 2026-12-19)
                             const gv::Display& d = g_gvNear[0][kind];
                             const gv::Items w = gvNearItems(d, btype, bout, d3);
-                            const bool ringOnly = isRoundabout(big) && g_plain6wa;
+                            // Not when the roundabout comes with its way out and no number (Waze's picture of a ring
+                            // with its arrow, cp_alt_card.h's R<angle>): BMW's near view whole, its arrow through
+                            // the ring to that exit (owner 2026-12-23)
+                            const bool ringOnly = isRoundabout(big) && g_plain6wa && !(n.hasAngle && n.exitNo <= 0);
                             for (size_t i = 0; i < w.size(); ++i) {
                                 const bool arrowPart = gv::guidingArrow(w[i], d.view);
                                 if (ringOnly && arrowPart) continue;
@@ -2514,11 +2521,10 @@ int main(int argc, char** argv) {
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnKind = kind; drawnHideArrows = hideArrows;
                 }
                 // with BMW's shapes, the HUD's guiding step as BMW's controller sends it (behaviour doc 4: 0x850822a,
-                // 0x85020dc): 1 before PREPARE, 2 in PREPARE, 3 from MAIN, at each new manoeuvre or change of step
-                const int step = ph < 2 ? 1 : ph < 3 ? 2 : 3;
-                // the HUD has a distance and a unit field for step 1 and one for 2 / 3, each keeps its own text (its
-                // firmware, 0x80175668): both are sent again at a change of step
-                const bool stepped = g_hudDev && step != hudStep;
+                // 0x85020dc): 2 in PREPARE, 3 from MAIN, at each new manoeuvre or change of step. Not BMW's 1 before PREPARE:
+                // the HUD then puts the distance and its unit further right (x 62..179 for 0..130, its firmware,
+                // 0x80175668), under the small symbol (owner 2026-12-22: the arrow over the "km")
+                const int step = ph < 3 ? 2 : 3;
                 if (g_hudDev && (arrow || step != hudStep)) {
                     OneTerminal hud(true);
                     std::vector<uint8_t> b; put16(b, kArea); put16(b, kArea); b.push_back((uint8_t)step); send(0xC07, b);
@@ -2578,8 +2584,8 @@ int main(int argc, char** argv) {
                     const std::string hs = ctext::coded(words);
                     if (hs != shownHudStreet) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
                 }
-                if (dist != shownDist || stepped) { distText(kDist, dist, shownDist, false); shownDist = dist; }
-                if (d.unit != shownUnit || stepped) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
+                if (dist != shownDist) { distText(kDist, dist, shownDist, false); shownDist = dist; }
+                if (d.unit != shownUnit) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
                 // distance bar: BMW's (gvBar) from MAIN, sent at each change of its value, hidden before MAIN (BMW's
                 // controller hides it at a new manoeuvre; nav.state names none, and the same turn twice in a row is one);
                 // not for a destination (its view, RDA, has no bar)

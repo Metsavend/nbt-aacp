@@ -6,6 +6,17 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Developer Options > "Enable SSH and SFTP on port 8000": SSH, `scp` and SFTP on the web interface's port, with its
+  user and password, as root. `nbt_remote` tells an SSH client from a browser by the connection's first bytes and gives
+  it to Dropbear 2026.95, started for that connection alone; files go through OpenSSH 10.6p2's `sftp-server`. Both are
+  built with the rest from a fixed commit, unchanged. "Enable web interface" is now "Enable web interface on port
+  8000"; each box works without the other ([docs/REMOTE.md](docs/REMOTE.md)): emulator.
+- 6WA: a roundabout Waze shows as a ring with its arrow (the way out, no exit number) is BMW's near view from 320 m,
+  its arrow through the ring to that exit, instead of our ring with nothing in it. Far away and with an exit number
+  as before; a 6WB as before: host.
+- "Always resume playback when displaying the image" is off by default (its file is now `resume-back`, there when
+  ticked; a ticked box of before has to be ticked again): host.
+- A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
 - Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
   names and values: seen on the emulator.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
@@ -24,6 +35,10 @@ switched on.
   own `nbt_btlink`: car. A coded car works as before: host.
 - Unticking the phone for wireless during CarPlay: the phone's channel is closed before our Bluetooth services are
   removed (car 2026-12-22: the head unit restarted shortly after; that this was the cause is not shown yet): host.
+- A phone's Bluetooth channel is asked for only right after its service was registered anew and the car confirmed it
+  (car 2026-12-22: the head unit restarted while an iPhone connected after the start; the car's Bluetooth program
+  crashes on a connect whose service it does not have). Each change of the car's answer to a registration is logged:
+  host.
 - Wireless Android Auto: a phone that is connected over Bluetooth but does not ask, or that did not get on the Wi-Fi, is
   invited again every 30 s (our Bluetooth service registered anew); before, the screen stayed at "waiting for a phone
   over Bluetooth": host.
@@ -42,6 +57,9 @@ switched on.
   of range, and a session no longer ends at the edge of the range while the iPhone is still heard: car, with the
   head unit's own module (the stick runs the same code, not tried with it).
 - A stick that hangs or is pulled out is started again, and `/dev/IAP1` is taken back from BMW's iPod driver: car.
+- CarPlay over a stick is there sooner after the car's start: the stick starts while iDrive still boots, not after it (it
+  took 8 of an F10's 60 s to the first picture), and the numbers for pairing with the iPhone are made ahead (0.65 s, over
+  the cable too): host.
 - Sound: a packet lost on the Wi-Fi is asked for again (car: 4 of 4 came back in 90 s of music) and one that does
   not come is covered instead of skipped (host). The AAC decoder needs about half the CPU: 14 % to 8 % of one core,
   measured in a car.
@@ -49,9 +67,12 @@ switched on.
   within 1 LSB of floating point (host).
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
+- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22),
+  nor for the 7.5 s of iDrive's drive-mode popup (Comfort / Sport / Eco Pro): the picture stays over it. Warnings (Check
+  Control) still take the picture away: host.
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
-**The controller's touchpad** (Interaction > Forward buttons > "Controller touchpad", off by default)
+**The controller's touchpad** (Interaction > "Use controller touchpad in CarPlay / Android Auto", off by default)
 
 - With an iDrive Touch controller, its pad works CarPlay and Android Auto: swipe up or down to turn, a long swipe left or
   right to tilt, double tap to push. A single tap does nothing, so a resting finger selects nothing. The pad is switched
@@ -70,6 +91,15 @@ switched on.
   kept the turn before's street until 700 m before the next (car 2026-12-22). A street now fills the field by the real
   width of its letters: "J. Tiškevičiaus g." whole, "Abiejų Tautų Respublikos pl." as "Abiejų Tautų Respubli.":
   simulated.
+- Waze's roundabouts: a ring drawn closed was not known (street and distance without a symbol), now it is, and the
+  exit's number in it is read only where it is clear. On a 6WB and its HUD exits 1 to 4 are BMW's own roundabout symbol
+  going right, straight on, left and back; with any other number, or none, BMW's small ring without a way. Waze gives the
+  number alone, so at a roundabout that isn't a plain cross the drawn way can differ from the road's: host, simulated.
+- Waze's slight turn or exit to the left (a white arrow beside the grey road ahead) and its U-turn to the right show
+  their arrow. The reader knew them only the other way round: host, with a photo of the icon from the car.
+- Waze's streets keep their "g." at the end ("J. Tiškevičiaus ." came whenever the g was a row higher than usual): host.
+- 6WB HUD: more than 700 m before a turn the distance's "km" ran into the small arrow. BMW's own layout from 700 m on,
+  with the distance further left, is now used all the way: simulated.
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the

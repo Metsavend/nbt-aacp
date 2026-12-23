@@ -6,8 +6,10 @@ A stand-in head unit (no SSH) runs the real install, uninstall and "Save diagnos
 installer/payload: every command they send must pass the check, the slot cleanup must not see '.' and '..' (the head
 unit's ls lists them for root), and the dry run must send only commands that read. Then the commands the check must
 refuse: the two of the 2026-12-07 slot cleanup and others outside our folders."""
+import io
 import os
 import sys
+import tarfile
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -29,7 +31,7 @@ class StandIn(m.Nbt):
         self.log = lambda text: None
         self.root = ''
         self.dry_run = dry_run
-        self.files = {m.RT_DIR + '/slot-a/old_program': b'x'}
+        self.files = {}
         self.sent = []
 
     def execute(self, command, stdin, timeout, check):
@@ -66,10 +68,12 @@ try:
     check(True, 'install: every command passed the check (%d sent)' % len(unit.sent))
 except m.InstallError as exc:
     check(False, 'install: %s' % exc)
-cleanup = [c for c in unit.sent if c.startswith("rm -rf '%s/slot-a/" % m.RT_DIR)]
-check(cleanup == ["rm -rf '%s/slot-a/old_program'" % m.RT_DIR], "slot cleanup: only old_program, never '.' / '..': %s"
-      % cleanup)
-check(m.RT_DIR + '/slot-a/version' in unit.files, 'install: the slot version written')
+check(unit.files.get(m.UPDATE_DIR + '/request') == b'install auto\n', 'install: auto slot marker written last')
+check(unit.files.get(m.UPDATE_DIR + '/slot/version', b'').strip() != b'', 'install: slot version staged')
+check(m.UPDATE_DIR + '/slot/libNbtAndroidAutoMain.so' in unit.files, 'install: plugin staged into slot tree')
+check(m.UPDATE_DIR + '/slot/libNbtAndroidAutoMain.so' in unit.files and
+      not any(k.startswith(m.RT_DIR + '/slot-a/') for k in unit.files),
+      'install: service will do the slot swap, not the installer')
 for name, call in (('uninstall', lambda u: m.uninstall(u, lambda t: None)),
                    ('logs', lambda u: m.save_logs(u, lambda t: None, os.path.join(tempfile.mkdtemp(), 'l.zip')))):
     unit = StandIn()
@@ -78,6 +82,73 @@ for name, call in (('uninstall', lambda u: m.uninstall(u, lambda t: None)),
         check(True, '%s: every command passed the check (%d sent)' % (name, len(unit.sent)))
     except m.InstallError as exc:
         check(False, '%s: %s' % (name, exc))
+unit = StandIn()
+m.uninstall(unit, lambda text: None)
+check(unit.files.get(m.UPDATE_DIR + '/request') == b'uninstall\n',
+      'uninstall: queues the uninstall request')
+
+# --- optional SRM support: bootstrap + staging only with srm=True
+unit = StandIn()
+try:
+    m.install(unit, lambda text: None, srm=True)
+    check(True, 'install srm: every command passed the check (%d sent)' % len(unit.sent))
+except m.InstallError as exc:
+    check(False, 'install srm: %s' % exc)
+for path in (m.SRM_CFG, m.SRM_GUARD):
+    check(path in unit.files, 'install srm: bootstrap written %s' % path)
+    check(m.UPDATE_DIR + '/sys/' + path.rsplit('/', 1)[1] in unit.files,
+          'install srm: staged %s' % path.rsplit('/', 1)[1])
+check(m.UPDATE_DIR + '/slot/libnbt_aa_hook.so' in unit.files, 'install srm: slot hook staged')
+unit = StandIn()
+m.install(unit, lambda text: None)
+check(not any(c.startswith("cat > '%s" % m.SRM_DIR) for c in unit.sent),
+      'install without srm: no global SRM file written')
+check(m.UPDATE_DIR + '/slot/libnbt_aa_hook.so' in unit.files,
+      'install without srm: slot hook still staged in slot')
+
+# --- USB payload generation: staged tree, bootstrap, request last, SRM only with SRM
+manifest = m.load_manifest()
+for slot, srm in (('a', False), ('b', True)):
+    data = m.build_swip_update(manifest, slot, srm)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        members = tar.getmembers()
+        names = [member.name for member in members]
+        request = tar.extractfile(members[-1]).read()
+    stage_prefix = '/opt/hmi/data/rw/NbtAndroidAutoUpdate/'
+    check(members[-1].name.endswith(stage_prefix + 'request') and request == ('install %s\n' % slot).encode(),
+          'USB %s/%s: request last = install %s' % (slot, srm, slot))
+    check(any(name.endswith(stage_prefix + 'slot/libNbtAndroidAutoMain.so') for name in names),
+          'USB %s/%s: slot files staged' % (slot, srm))
+    check(any(name.endswith(stage_prefix + 'slot/libnbt_aa_hook.so') for name in names),
+          'USB %s/%s: slot hook staged' % (slot, srm))
+    sys_files = [name for name in names if '/opt/sys/' in name]
+    staged_sys = [name for name in names if stage_prefix + 'sys/' in name]
+    check(bool(staged_sys) == srm, 'USB %s/%s: staged SRM files only with SRM' % (slot, srm))
+    direct_sys = [name for name in names if '/opt/sys/' in name and stage_prefix not in name]
+    check(bool(direct_sys) == srm, 'USB %s/%s: SRM bootstrap only with SRM' % (slot, srm))
+    direct_loader = [name for name in names if '/Plugins/NbtAndroidAuto/' in name and stage_prefix not in name]
+    check(bool(direct_loader) == (not srm), 'USB %s/%s: loader bootstrap only without SRM' % (slot, srm))
+data = m.build_swip_update(manifest, 'auto', False)
+with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+    members = tar.getmembers()
+    request = tar.extractfile(members[-1]).read()
+    names = [member.name for member in members]
+check(members[-1].name.endswith('/NbtAndroidAutoUpdate/request') and request == b'install auto\n',
+      'USB auto slot: request marker install auto')
+check(any(name.endswith('/NbtAndroidAutoUpdate/slot/libNbtAndroidAutoMain.so') for name in names),
+      'USB auto slot: slot files are staged, not placed directly')
+data = m.build_swip_update(manifest, action='uninstall')
+with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+    members = tar.getmembers()
+    names = [name for name in members]
+    request = tar.extractfile(members[-1]).read()
+check(len(members) == 3 and members[-1].name.endswith('/NbtAndroidAutoUpdate/request') and request == b'uninstall\n',
+      'USB uninstall: one request file')
+usb_dir = tempfile.mkdtemp()
+for action, slot, srm in (('install', None, False), ('install', 'b', True), ('uninstall', None, False)):
+    written = m.write_usb_update(usb_dir, manifest, slot=slot, srm=srm, action=action, log=lambda text: None)
+    check(written.is_file() and written.name == 'UPD12345.BIN',
+          'write_usb_update (%s, slot=%s, srm=%s) writes UPD12345.BIN' % (action, slot, srm))
 
 # --- the dry run sends only what reads
 unit = StandIn(dry_run=True)
@@ -85,7 +156,7 @@ m.install(unit, lambda text: None)
 changing = [c for c in unit.sent if not m.reads_only(c)]
 check(not changing and unit.sent, 'dry run: %d commands sent, all reading; nothing changing: %s'
       % (len(unit.sent), changing))
-check(m.RT_DIR + '/slot-a/version' not in unit.files, 'dry run: nothing written')
+check(m.UPDATE_DIR + '/request' not in unit.files, 'dry run: nothing written')
 
 # --- refused
 S = m.RT_DIR + '/slot-a'
@@ -93,7 +164,10 @@ for command in ["rm -rf '%s/.'" % S, "rm -rf '%s/..'" % S, "rm -rf '%s/../..'" %
                 "rm -f '/opt/sys/bin/HmiMain3D'", 'cd /tmp && rm -f x', "rm -f '%s/'*.log" % S, 'rm -rf $R',
                 'slay natp', 'slay -f -Q -s TERM io-nme', "echo x > '/etc/passwd'",
                 "mv '%s/a' '/opt/sys/a'" % m.RT_DIR, "cd '%s' && rm -f '../Plugins'" % m.RT_DIR, 'rm -rf .',
-                "touch '/var/opt/hmi/data/rw/NbtAndroidAutoRTx'", "chmod 777 /", "mkdir -p '%s/../x'" % m.RT_DIR]:
+                "touch '/var/opt/hmi/data/rw/NbtAndroidAutoRTx'", "chmod 777 /", "mkdir -p '%s/../x'" % m.RT_DIR,
+                "rm -rf '%s'" % m.SRM_DIR, "rm -f '%s/other'" % m.SRM_DIR,
+                "cat > '%s/other.tmp'" % m.SRM_DIR, "rm -f '%s/nbt-aa-slotx'" % '/fs/ram3',
+                "rm -rf '%sx'" % m.UPDATE_DIR]:
     problem = m.refused(command)
     check(problem is not None, 'refused %-60s %s' % (command, problem))
 # got through before 2026-12-11: programs not looked at, a name from ls with a quote in it (the slot cleanup), operators
@@ -109,7 +183,13 @@ for command in ["rm -rf '%s/old'" % S, "rm -f '%s/unproven'" % m.SLOT_LINK, "rm 
                 'slay -f -Q -s TERM native_service', "cd '%s' && rm -f 'boot.sh' 'VERSION'" % m.RT_DIR,
                 "test -f '%s/vid.dpi' || echo 100 > '%s/vid.dpi'" % (m.RT_DIR, m.RT_DIR),
                 "cksum '%s/boot.sh' 2>/dev/null" % S, "cd '%s' && rm -f 'a' && rm -f 'b'" % m.RT_DIR,
-                'uname -a; pidin 2>&1 | grep -e native_service', "cat '%s/logs/a$(b)`c`'" % m.RT_DIR]:
+                'uname -a; pidin 2>&1 | grep -e native_service', "cat '%s/logs/a$(b)`c`'" % m.RT_DIR,
+                "rm -f '%s'" % m.SRM_CFG, "cat > '%s.tmp'" % m.SRM_GUARD,
+                "chmod 644 '%s.tmp' && mv '%s.tmp' '%s'" % ((m.SRM_GUARD,) * 3),
+                "rm -f '%s' '%s'" % (m.SRM_MARK, m.SRM_LOG),
+                "rm -f '%s'" % m.SRM_HOOK_LEGACY,
+                "rm -r '%s'" % m.UPDATE_DIR, "mkdir -p '%s/slot'" % m.UPDATE_DIR,
+                "cat > '%s/request'" % m.UPDATE_DIR]:
     check(m.refused(command) is None, 'allowed %s' % command)
 
 print('FAILED: %d' % len(FAILED) if FAILED else 'all passed')

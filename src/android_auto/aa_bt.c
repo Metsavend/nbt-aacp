@@ -114,6 +114,20 @@ static long long g_iap_up_at;
 static int g_iap_call = -1, g_aa_call = -1, g_aa_reg_call = -1, g_iap_reg_call = -1;   /* awaited answers, -1 none */
 static int g_aa_dereg_call = -1;          /* the service is being renewed */
 static int g_renewed;
+static long long g_reg_sent;              /* when aa_bt_tick() last sent its registrations */
+/* A connect goes out only right after its service was taken out, registered and answered without an error. WICOME's
+ * handler of BSS_USPP_Connect reads past its table of 9 when the call's UUID is not registered there (car 2026-12-22:
+ * scp ended with SIGSEGV in it on our call for an iPhone's iAP, and the head unit restarted), and "the name exists
+ * already" to a register is answered from another table. What stays: a stack that loses the UUID between that answer
+ * and the connect. One at a time. */
+static struct prep {
+    int kind;                             /* 0 none, 1 the iPhone's iAP, 2 Android Auto's */
+    int step;                             /* 1 the deregister is awaited, 2 the register */
+    int call;
+    long long at;
+    char address[64];
+} g_prep;
+static char g_said_iap[48] = "-", g_said_aa[48] = "-";   /* the last answer to a renewal that was logged */
 static long long g_iap_call_at, g_aa_call_at;
 static char g_iap_address[64];            /* the phone g_iap_call is for */
 static char g_request[64];                /* a phone's request while the programs change over: its address, */
@@ -127,6 +141,7 @@ static struct ask {
 } g_asks[16];
 
 static void gcf_wake(void);
+static struct ask* ask_of(const char* address);
 
 #define AA_BT_END_MS 3500   /* for the whole end; native_service kills nbt_btlink 5 s after its SIGTERM */
 
@@ -644,15 +659,111 @@ static int register_uuid(int scp_fd, const char* name, const char* call, char* b
 static int carplay_waits(void) { return access(NBT_BT_WAIT, F_OK) == 0; }
 static int aa_on_its_way(void) { return access(AA_BT_PHONE_FILE, F_OK) == 0; }
 
-static void aa_accept(const char* address)
+/* the service of a connect taken out, to be registered anew (prep_step() goes on). 0 = not now: another one is on its
+ * way, or aa_bt_tick()'s registrations are */
+static int prep_start(int kind, const char* address)
 {
-    const int id = gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);
+    const long long now = now_ms();
+    int id;
     pthread_mutex_lock(&g_m);
-    g_aa_call = id;
+    if (g_prep.kind || ((g_aa_dereg_call >= 0 || g_aa_reg_call >= 0 || g_iap_reg_call >= 0) && now - g_reg_sent < 3000)) {
+        pthread_mutex_unlock(&g_m);
+        return 0;
+    }
+    g_prep.kind = kind;
+    g_prep.step = 1;
+    g_prep.call = 0;   /* taken */
+    g_prep.at = now;
+    snprintf(g_prep.address, sizeof(g_prep.address), "%s", address);
+    pthread_mutex_unlock(&g_m);
+    id = gcf_call("BSS_GAP_SppUuidDeregister name='%s'", kind == 1 ? IAP_SERVICE : AA_BT_SERVICE);
+    pthread_mutex_lock(&g_m);
+    if (g_prep.kind == kind && g_prep.step == 1 && g_prep.call == 0)
+        g_prep.call = id;
+    pthread_mutex_unlock(&g_m);
+    return 1;
+}
+
+/* a connect that does not go out after all */
+static void prep_drop(int kind, const char* why)   /* g_m held */
+{
+    if (kind == 1) {
+        struct ask* a = ask_of(g_iap_address);
+        g_iap_call = -1;
+        a->next = now_ms() + 15000;
+        printf("IAP_BT_NOT_ASKED %s\n", why);
+    } else {
+        g_aa_call = -1;
+        printf("AA_BT_NOT_ACCEPTED %s\n", why);
+    }
+}
+
+/* an answer to a deregister (reg 0) or a register (reg 1): 1 = it was the pending connect's */
+static int prep_step(const char* buf, int reg)
+{
+    const int id = gcf_call_id(buf), fine = strstr(buf, "BSS_GAP_ERROR_NONE") != NULL;
+    char address[64], err[48], why[96];
+    int kind, call;
+    pthread_mutex_lock(&g_m);
+    kind = g_prep.kind;
+    /* an answer without its call's id: this one's when aa_bt_tick() awaits none of that sort */
+    if (!kind || g_prep.step != reg + 1 ||
+        (id < 0 ? (reg ? g_iap_reg_call >= 0 || g_aa_reg_call >= 0 : g_aa_dereg_call >= 0) : id != g_prep.call)) {
+        pthread_mutex_unlock(&g_m);
+        return 0;
+    }
+    snprintf(address, sizeof(address), "%s", g_prep.address);
+    if (!reg) {
+        g_prep.step = 2;
+        g_prep.call = 0;
+    } else {
+        g_prep.kind = 0;
+        if (!fine) {
+            snprintf(why, sizeof(why), "its service was not registered anew: %s", gcf_error(buf, err, sizeof(err)));
+            prep_drop(kind, why);
+        }
+    }
+    pthread_mutex_unlock(&g_m);
+    if (!reg) {
+        call = gcf_call("%s", kind == 1 ? REGISTER_IAP : REGISTER_AA);
+        pthread_mutex_lock(&g_m);
+        if (g_prep.kind == kind && g_prep.step == 2 && g_prep.call == 0)
+            g_prep.call = call;
+        pthread_mutex_unlock(&g_m);
+    } else if (fine) {
+        call = kind == 1
+            ? gcf_call("BSS_USPP_Connect instance='" IAP_INSTANCE "' address='%s' uuid='" IAP_UUID "'", address)
+            : gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);
+        pthread_mutex_lock(&g_m);
+        if (kind == 1) {
+            if (g_iap_call == 0)
+                g_iap_call = call;
+        } else if (g_aa_call == 0)
+            g_aa_call = call;
+        pthread_mutex_unlock(&g_m);
+    }
+    return 1;
+}
+
+/* 0 = not now (prep_start()): the request is kept for aa_bt_tick() */
+static int aa_accept(const char* address)
+{
+    if (!prep_start(2, address)) {
+        pthread_mutex_lock(&g_m);
+        if (strcmp(g_request, address)) {
+            snprintf(g_request, sizeof(g_request), "%s", address);
+            g_request_at = now_ms();
+        }
+        pthread_mutex_unlock(&g_m);
+        return 0;
+    }
+    pthread_mutex_lock(&g_m);
+    g_aa_call = 0;   /* taken; prep_step() sends the connect */
     g_aa_call_at = now_ms();
     g_request[0] = '\0';
     pthread_mutex_unlock(&g_m);
     puts("AA_BT_SERVICE_REQUEST service=" AA_BT_SERVICE);
+    return 1;
 }
 
 static void service_request(const char* buf)
@@ -716,7 +827,7 @@ static void iap_ask(char phones[][64], int count)
     char address[64] = "";
     int i;
     pthread_mutex_lock(&g_m);
-    for (i = 0; i < count && !address[0] && g_iap_call < 0; ++i)
+    for (i = 0; i < count && !address[0] && g_iap_call < 0 && g_iap_handle < 0 && !g_prep.kind; ++i)
         if (now >= ask_of(phones[i])->next)
             snprintf(address, sizeof(address), "%s", phones[i]);
     if (address[0]) {
@@ -727,11 +838,12 @@ static void iap_ask(char phones[][64], int count)
     pthread_mutex_unlock(&g_m);
     if (!address[0])
         return;
-    i = gcf_call("BSS_USPP_Connect instance='" IAP_INSTANCE "' address='%s' uuid='" IAP_UUID "'", address);
-    pthread_mutex_lock(&g_m);
-    if (g_iap_call == 0)
-        g_iap_call = i;
-    pthread_mutex_unlock(&g_m);
+    if (!prep_start(1, address)) {   /* prep_step() sends the connect */
+        pthread_mutex_lock(&g_m);
+        if (g_iap_call == 0)
+            g_iap_call = -1;
+        pthread_mutex_unlock(&g_m);
+    }
 }
 
 static void iap_answer(const char* buf)
@@ -896,7 +1008,12 @@ void aa_bt_tick(void)
     }
     if (g_uspp_handle >= 0 || g_worker_running || (g_aa_call >= 0 && now - g_aa_call_at < 45000))
         g_reg_next = now + AA_BT_RENEW_MS;
-    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0];
+    if (g_prep.kind && now - g_prep.at > 10000) {
+        const int kind = g_prep.kind;
+        g_prep.kind = 0;
+        prep_drop(kind, "no answer to its service's registration within 10 s");
+    }
+    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !g_prep.kind;
     renew = up && (waits || coming);   /* on its way, but not there yet: it may have failed to join */
     if (idle && (renew || !coming) && now >= g_reg_next) {
         do_reg = 1;
@@ -929,6 +1046,7 @@ void aa_bt_tick(void)
         g_iap_reg_call = a;
         g_aa_dereg_call = renew ? b : -1;   /* deregister_answer() registers it */
         g_aa_reg_call = renew ? -1 : b;
+        g_reg_sent = now;
         pthread_mutex_unlock(&g_m);
     }
     if (do_list)
@@ -943,6 +1061,8 @@ static void deregister_answer(const char* buf)   /* aa_bt_tick()'s: registered a
 {
     const int id = gcf_call_id(buf);
     int ours, call;
+    if (prep_step(buf, 0))
+        return;
     pthread_mutex_lock(&g_m);
     ours = g_aa_dereg_call >= 0 && (id == g_aa_dereg_call || id < 0);
     if (ours)
@@ -961,16 +1081,28 @@ static void deregister_answer(const char* buf)   /* aa_bt_tick()'s: registered a
 static void register_answer(const char* buf)   /* aa_bt_tick()'s: there still, or made again */
 {
     const int id = gcf_call_id(buf), ok = strstr(buf, "BSS_GAP_ERROR_NONE") != NULL;
+    char err[48];
+    if (prep_step(buf, 1))
+        return;
+    gcf_error(buf, err, sizeof(err));
     pthread_mutex_lock(&g_m);
     if (id >= 0 && id == g_iap_reg_call) {
         if (ok) {
             g_iap_ours = 1;
             puts("IAP_BT_REGISTERED again");
         }
+        if (strcmp(err, g_said_iap)) {   /* each change of the answer, by WICOME's name for it */
+            snprintf(g_said_iap, sizeof(g_said_iap), "%s", err);
+            printf("IAP_BT_RENEWAL answer=%s\n", err);
+        }
         g_iap_reg_call = -1;
     } else if (id >= 0 && id == g_aa_reg_call) {
         if (ok && !g_renewed)
             puts("AA_BT_REGISTERED again");
+        if (strcmp(err, g_said_aa)) {
+            snprintf(g_said_aa, sizeof(g_said_aa), "%s", err);
+            printf("AA_BT_RENEWAL answer=%s\n", err);
+        }
         g_aa_reg_call = -1;
     }
     pthread_mutex_unlock(&g_m);
@@ -1109,6 +1241,7 @@ cleanup:
     h[1] = g_iap_handle;
     g_uspp_handle = g_iap_handle = -1;
     g_iap_call = g_aa_call = g_iap_reg_call = g_aa_reg_call = g_aa_dereg_call = -1;
+    g_prep.kind = 0;
     iap = g_iap_ours;
     g_iap_ours = 0;
     pthread_mutex_unlock(&g_m);

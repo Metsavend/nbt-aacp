@@ -23,12 +23,23 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
 2. Start the installer:
    - Windows: `NBT-AndroidAuto-Installer.exe`
    - macOS: `NBT-AndroidAuto-Installer.app`; the first time open it with right-click → Open (the app is not signed).
-3. Enter the IP address and the password, click **Install / Update**.
+3. Choose **Method** **SSH (head unit)** or **USB stick**.
+   - SSH: enter the IP address and password, optionally choose a slot, click **Install / Update**.
+   - USB: choose the slot (the one not in use by default, or A/B), select the USB drive or folder (or browse to it), optionally tick **Install with SRM**
+     and/or **Format the drive as FAT32 first**, click **Write USB update** (writes `UPD12345.BIN`), then plug the stick into the car and
+     start **Settings > Software update** in iDrive. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
+   - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
+     rebooting the head unit (removed on the next start).
+   Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` / `TERMINAL_UI` coded; the installer then
+   also writes `/var/opt/sys/srm.cfg` and `libnbt_aa_guard.so` so SRM preloads the guard into `HmiMain3D` before
+   iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`).
 4. Restart iDrive — click **Reboot head unit** or hold the power button for about 30 s.
 5. Plug in the phone: it comes up by itself at the first connection after the car starts; later hold BACK.
 
-**Update:** run the installer of the new release the same way; settings are kept. **Uninstall** removes exactly the
-two installed folders. **Save diagnostic logs** downloads the logs as a zip, e.g. for a bug report.
+**Update:** run the installer of the new release the same way; settings are kept. The installer stages the update
+and the boot service applies it before the plugin loads on the next start. **Uninstall** (SSH or USB) queues the same
+uninstall request; the next start removes the two installed folders, the SRM guard/`srm.cfg` (if present) and any
+legacy global hook. **Save diagnostic logs** downloads the logs as a zip, e.g. for a bug report.
 
 ## Slots and the USB stick
 
@@ -56,12 +67,15 @@ out and restart: everything is as before. Not tried in the car yet: whether the 
 
 | Folder | Content |
 |---|---|
-| `/var/opt/hmi/data/rw/NbtAndroidAutoRT/` | Settings files, CarPlay pairing (`carplay/`), `logs/`, `snapshots/`, the slot file `slot`, and the two slots `slot-a/` and `slot-b/`: each a complete version (the iDrive plugin and its pages, `boot.sh`, the programs, the certificates) |
+| `/var/opt/hmi/data/rw/NbtAndroidAutoRT/` | Settings files, CarPlay pairing (`carplay/`), `logs/`, `snapshots/`, the slot file `slot`, and the two slots `slot-a/` and `slot-b/`: each a complete version (the iDrive plugin and its pages, its `libnbt_aa_hook.so`, `boot.sh`, the programs, the certificates) |
 | `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto/` | The small loader iDrive loads, which loads the plugin of a slot, and its manifest |
+| `/var/opt/sys/` (only with **Install with SRM**) | `srm.cfg`, `libnbt_aa_guard.so`: SRM's config and global preload guard; the matching hook is in the slot |
+| `/var/opt/hmi/data/rw/NbtAndroidAutoUpdate/` | transient staged package + request applied by the boot service on the next start, then removed |
 
-Every file is written as `.tmp` first, read back, compared byte by byte and only then renamed. The slot being written
-is marked first and only named in the slot file once it is complete, so a lost connection never leaves a half
-version in use; the loader and the manifest are swapped in together. No other system file is changed. In memory only,
+Every SSH file is written as `.tmp` first, read back, compared byte by byte and only then renamed. Installs are
+staged under `NbtAndroidAutoUpdate/` and the `request` file is written last, so a lost connection or interrupted USB
+extraction is never applied; on the next start, the boot service swaps the target slot as a whole, leaving the other
+slot untouched as fallback, and swaps the loader and manifest together. No other system file is changed. In memory only,
 gone at the next reboot: the loader's link `/fs/ram3/nbt-aa-slot` to the running slot; at every boot `boot.sh` links the CarPlay call library as the car's
 hands-free engine's `/opt/speech/lib/liba2i_client.so` (process manager link, docs/CARPLAY.md; only with "Maintain
 Bluetooth" ticked in iDrive's Advanced settings, unticked by default since 2026-12-03), and the service keeps
@@ -73,7 +87,9 @@ library loaded until then (it only passes the car's audio through while no CarPl
 ```
 pip3 install "paramiko>=3.4,<4"
 python3 nbt_aa_installer.py
-python3 nbt_aa_installer.py --cli install
+python3 nbt_aa_installer.py --cli install [--srm] [--slot a|b]
+python3 nbt_aa_installer.py --cli install --method usb --drive E:\ --slot a [--srm] [--format]
+python3 nbt_aa_installer.py --cli uninstall --method usb --drive E: [--format]
 ```
 
 The first line installs paramiko (version 4 no longer supports the NBT's old `ssh-rsa`), the second opens the window,

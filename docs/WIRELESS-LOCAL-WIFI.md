@@ -355,8 +355,12 @@ Car 2026-12-16 (the owner's F10, T3U, three plug-ins): the access point was repo
 - Kept: an rtw88 stick is left alone for 5 s after it appears (so the launcher's reset does not fall into the start
   that loads its firmware; whether that reset alone would break a start is not known), and a start whose firmware
   takes no commands is not reported as up but started again (tested on a PC with the chip's CPU stopped after boot).
-- The 5 s count from when `native_service` first saw the stick (`NBT_STICK_SINCE`): at the head unit's start they are
-  over before `nbt_wifi` runs. When `nbt_wifi` is started again it waits the whole 5 s. Host-tested only.
+- The 5 s count from when `native_service` first saw the stick (`NBT_STICK_SINCE`): an F10's start of 2026-12-22 had none
+  of them left. When `nbt_wifi` is started again it waits the whole 5 s (host-tested only).
+- At the head unit's start `nbt_wifi` runs while iDrive still boots (`iDrive ready` in native.log), `nbt_iapgate`,
+  `nbt_btlink` and `nbt_carplay` after it. On that F10 iDrive was ready at 38.3 s and the stick, started only then, had its
+  access point up at 47.1 s, the first picture came at 59.6 s. An iPhone that joins before `nbt_carplay` runs has its
+  address from `nbt_wifi` already. Host-tested only.
 
 Car 2026-12-15 (iPhone, `BTAS_IAP` coded):
 - The ported FreeBSD driver brings the stick up on QNX's USB stack: firmware, radio on channel 36, the access point,

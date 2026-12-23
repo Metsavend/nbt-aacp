@@ -77,7 +77,10 @@ Inside `nbt_decoder`:
   sent its first picture and pictures keep coming (`decoder.stale`), or, with CarPlay on a still screen, the iPhone's
   keep-alive does (`CP_ALIVE`: nbt_carplay writes one into the FIFO at each of its empty screen messages, one a second). Hiding waits 400 ms so short page changes do not
   blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
-  assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). Position, size, z-order and
+  assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). The plugin takes the hidden flag away
+  first thing when its page is back, and leaves it away over iDrive's drive-mode popup (`drivePopup`, `pdc_state.hpp`): the
+  popup is behind the picture for its 8 s and has the controller, so a push reaches it as well as the phone (in Sport it
+  opens BMW's "Configure Sport"; car 2026-12-22). Any other popup (Check Control) hides the picture as before. Position, size, z-order and
   visibility are set again every 2 s.
 - `SIGTERM` hides the window, closes the car stream (`VideoStreamDestroy`, `VideoBufferDestroy`, `VideoClose`; also
   when hardware decoding is given up) and ends the program with `_exit()`; returning through `NvKdLaunch` crashed in

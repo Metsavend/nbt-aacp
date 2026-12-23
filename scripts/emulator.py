@@ -140,6 +140,8 @@ PCI_SERVER = ("target/qnx6/x86/sbin/pci-bios", "/boot/aa/pci-bios")
 # the route the guest never answered it (only this PC's own, which QEMU sends from 10.0.2.2; emulator 2026-12-21)
 ROUTE = ("target/qnx6/x86/sbin/route", "/boot/aa/route")
 TFTP_DIR = "tftp"                         # in the emulator's build folder (local/emulator)
+SSH_PROGRAMS = ("dropbear", "sftp-server")
+PTY_DRIVER = "target/qnx6/x86/sbin/devc-pty"
 WEB = False                               # set by deploy when the driver, tftp_get and nbt_remote are there
 # the web page's picture: nbt_remote asks libwal_nvidia.so for a PNG of the screen; the emulator's never answers (its
 # frames are drawn on the PC), so ours (scripts/emulator/wal_emu.c) fetches the window's frame from the launcher (VIEWER)
@@ -177,6 +179,14 @@ def emulated_steps():
         return EMULATED_STEPS["carplay"] + EMULATED_STEPS["wireless"] + EMULATED_STEPS["android"]
     return EMULATED_STEPS.get(which, [])
 HMI_TRACE = (b"/boot/lib/libnbt_otf_quiet.so", b"/boot/lib/libnbt_otf_platform_debug.so")   # preload swapped
+# deploy(hook=...): libnbt_aa_guard.so (src/srm) first in HmiMain3D's preload list, libnbt_aa_hook.so where the guard
+# loads it from. The car's srm does the preload with its EnvSpec; the emulator runs no srm, so this tests the guard, the
+# hook and the plugin's start through them, not srm or the update.
+HMI_PRELOAD = b"LD_PRELOAD=/boot/lib/libnbt_offline_syset.so:"
+GUARD_LIB = "boot/aa/libnbt_aa_guard.so"
+HOOK_LIB = "boot/aa/libnbt_aa_hook.so"
+HOOK_DIR = RT_DIR + "/slot-a"   # aa_guard.c loads libnbt_aa_hook.so from the chosen slot folder
+HOOK = False
 DSI_LIB = "/boot/lib/libsys_dsi_colibry.so.3"   # the emulator's DSI library (the car's is in /opt/sys/lib)
 # the C++ runtime nbt_knob's MOST client needs: the car has it, the emulator's image only libcpp-ne.so.4 (emulator
 # 2026-12-06: "ldd:FATAL: Could not load library libcpp.so.4"), so the QNX 6.5 SDK's copy goes in
@@ -399,6 +409,16 @@ def net_script(guest=()):
              "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1]),
              "fi",
              "cd /fs/ram3/nbt-web-server",
+             # dropbear and sftp-server next to nbt_remote, as web-server.sh puts them ("Enable SSH and SFTP on port 8000")
+             "".join("%s 10.0.2.2 %s %s; " % (GUEST["tftp_get"][1], name, name) for name in SSH_PROGRAMS),
+             # Dropbear wants the car's /dev/urandom, which this image has not: a file of this PC's random bytes
+             "test -e /dev/urandom || { %s 10.0.2.2 urandom urandom; /boot/bin/ln -sP /fs/ram3/nbt-web-server/urandom "
+             "/dev/urandom; }" % GUEST["tftp_get"][1],
+             # and the car's root in /etc/passwd (sftp-server asks who it is) and its pseudo-terminals (devc-pty, the
+             # SDK's: a shell over SSH, the web page's terminal)
+             "test -e /etc/passwd || { echo 'root::0:0::/:/bin/sh' > passwd; /boot/bin/ln -sP "
+             "/fs/ram3/nbt-web-server/passwd /etc/passwd; }",
+             "test -e /dev/ptyp0 || { %s 10.0.2.2 devc-pty devc-pty && ./devc-pty; }" % GUEST["tftp_get"][1],
              "%s 10.0.2.2 nbt_remote nbt_remote && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1 &"
              % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1])]
     if FEED and "nav_feed" in guest:
@@ -508,7 +528,12 @@ def patch_startup(data, services=False, guest=(), version="emulator build", over
         if ANCHOR in record:
             if record.count(ANCHOR) != 1 or b"NBT_AA_PLUGIN_INSTALL" in record:
                 raise SystemExit("emulator: unexpected HMI start record (image already has the plugin?)")
-            record = record.replace(ANCHOR, install_commands(services, guest, version, overlay) + ANCHOR)
+            copy = ("/boot/bin/mkdir -p %s; /boot/bin/cp /%s %s/; " % (HOOK_DIR, HOOK_LIB, HOOK_DIR)).encode() if HOOK else b""
+            record = record.replace(ANCHOR, copy + install_commands(services, guest, version, overlay) + ANCHOR)
+            if HOOK:
+                if record.count(HMI_PRELOAD) != 1:
+                    raise SystemExit("emulator: HmiMain3D's preload list not as expected (%s)" % HMI_PRELOAD.decode())
+                record = record.replace(HMI_PRELOAD, HMI_PRELOAD[:11] + b"/" + GUARD_LIB.encode() + b":" + HMI_PRELOAD[11:])
             if services:
                 if record.count(HMI_TRACE[0]) != 1:
                     raise SystemExit("emulator: HmiMain3D's preload list not as expected (%s)" % HMI_TRACE[0])
@@ -913,13 +938,20 @@ def stop():
     print("emulator: stopped (%s)" % run.name)
 
 
-def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None, headless=False):
+def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None, headless=False,
+           hook=None):
     """Build the image with the plugin from the payload (installer/payload) into folder/ and start the emulator on it;
     with nbt_knob and the emulated session when nbt_knob builds; phone: the session it plays (PHONES, default
     EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder); coding:
     ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding); chairplay_at: ChairPlay on
-    another PC (chairplay()); headless: no window (the web page shows and drives it; stop() ends it)."""
-    global EMULATED_PHONE
+    another PC (chairplay()); headless: no window (the web page shows and drives it; stop() ends it); hook: this
+    libnbt_aa_hook.so, with the libnbt_aa_guard.so next to it preloaded into HmiMain3D (HMI_PRELOAD)."""
+    global EMULATED_PHONE, HOOK
+    guard = Path(hook).with_name("libnbt_aa_guard.so") if hook else None
+    for file in (hook, guard) if hook else ():
+        if not Path(file).is_file():
+            raise SystemExit("emulator: %s is not there" % file)
+    HOOK = bool(hook)
     if phone:
         EMULATED_PHONE = phone
     emulator = Path(emulator).resolve()
@@ -954,7 +986,10 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
     if knob and all(n in guest for n in needed) and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
         served = folder / TFTP_DIR
         served.mkdir(parents=True, exist_ok=True)
-        for program in ("nbt_remote", "nbt_cluster"):
+        (served / "urandom").write_bytes(os.urandom(4096))   # net_script: the guest's /dev/urandom
+        if (build_qnx.find_sdp() / PTY_DRIVER).is_file():
+            shutil.copy2(build_qnx.find_sdp() / PTY_DRIVER, served / "devc-pty")
+        for program in ("nbt_remote", "nbt_cluster") + SSH_PROGRAMS:
             if (payload / "slot" / program).is_file():
                 shutil.copy2(payload / "slot" / program, served / program)
         for name in NET_PROGRAMS:
@@ -982,6 +1017,9 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
         print("emulator: nbt_notice did not build: no stability notice on screen")
     if EMULATED_PHONE == "carplay":
         chairplay(folder / "chairplay", chairplay_at)
+    if hook:
+        extra[GUARD_LIB], extra[HOOK_LIB] = guard, Path(hook)
+        print("emulator: %s preloaded into HmiMain3D, %s in %s" % (guard, hook, HOOK_DIR))
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
     start(emulator, image, renderer, ncd)

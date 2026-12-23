@@ -1,7 +1,9 @@
 #!/bin/sh
-# "Enable web server" (Advanced, 2026-12-16; docs/REMOTE.md): nbt_remote runs while the package has the file web-server, and
-# not at all without it. Run by the plugin when the box is ticked or unticked, or the settings are reset (no argument), and
-# by boot.sh (boot). It makes what runs fit the file, one at a time, so the last change wins.
+# "Enable web interface on port 8000" and "Enable SSH and SFTP on port 8000" (Developer Options; docs/REMOTE.md): nbt_remote
+# runs while the package has the file web-server or ssh-server, and not at all without them; it serves the pages with the
+# first and gives SSH connections to dropbear (which starts sftp-server) with the second. Run by the plugin when a box is
+# ticked or unticked, or the settings are reset (no argument), and by boot.sh (boot). It makes what runs fit the files, one
+# at a time, so the last change wins.
 # nbt_remote --service only waits for a connection (no CPU); what it needs of the car it opens while somebody is connected.
 P=/var/opt/hmi/data/rw/NbtAndroidAutoRT
 case $0 in */*) S=${0%/*} ;; *) S=. ;; esac
@@ -17,9 +19,26 @@ while ! mkdir $LOCK 2>/dev/null; do
   if test $n -gt 30; then break; fi        # left by one that was killed
   sleep 1
 done
-CERT=$P/remote.pem                         # https: made when the server is enabled, deleted when it is not
-if test -e $P/web-server -a ! -e $P/disabled; then
-  if ! test -s $CERT -a -f $S/nbt_remote; then
+CERT=$P/remote.pem                         # https: made when the pages are enabled, deleted when they are not
+WEB=0; SSH=0
+if ! test -e $P/disabled; then
+  if test -e $P/web-server; then WEB=1; fi
+  if test -e $P/ssh-server -a -f $S/dropbear -a -f $S/sftp-server; then SSH=1; fi
+fi
+if test $SSH = 1; then                     # next to nbt_remote, where it and dropbear look for them
+  mkdir -p $R
+  for f in dropbear sftp-server; do
+    if ! test -f $R/$f; then cp $S/$f $R/$f && chmod 700 $R/$f; fi
+  done
+else                                       # unticked: the sessions end too
+  slay -f -Q -s TERM dropbear 2>/dev/null
+  slay -f -Q -s TERM sftp-server 2>/dev/null
+  rm -f $R/dropbear $R/sftp-server
+fi
+if test $WEB = 1 -o $SSH = 1; then
+  if test $WEB = 0; then
+    rm -f $CERT
+  elif ! test -s $CERT -a -f $S/nbt_remote; then
     mkdir -p $R
     cp $S/nbt_remote $R/nbt_remote.cert && chmod 700 $R/nbt_remote.cert && $R/nbt_remote.cert --make-cert $CERT >> $LOG 2>&1
     rm -f $R/nbt_remote.cert

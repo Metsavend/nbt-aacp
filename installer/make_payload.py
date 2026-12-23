@@ -8,7 +8,7 @@ texts, boot.sh and the programs) are in slot/ and have the target {slot}/<name>,
 NbtAndroidAutoRT/slot-a or slot-b; plugin/ holds only the loader libNbtAndroidAuto.so and the manifest, the files of
 Plugins/NbtAndroidAuto; rt/ the files shared by both slots (CarPlay's car icon). Rebuild libNbtAndroidAuto.so in the QNX VM after any change to src/idrive/aa_entry_plugin.cpp first.
 --built takes the programs and plugin files from a scripts/build_all.py run instead of the developer's build folders,
-plus nbt_reset (Advanced > Reboot);
+plus nbt_reset (Advanced > Reboot) and the optional SRM files (guard, hook, srm.cfg) for the USB/SSH installers;
 the PEM files (public NBT-AAD head-unit identity) then come from --pem-dir (default: slot/ of an existing payload, rt/
 before the slots, e.g. unpacked from a release ZIP).
 """
@@ -25,7 +25,14 @@ REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / 'installer' / 'payload'
 RT = '/var/opt/hmi/data/rw/NbtAndroidAutoRT'
 PLUGIN = '/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto'
+SRM = '/var/opt/sys'
 SLOT = '{slot}'   # the installer's slot folder, NbtAndroidAutoRT/slot-a or slot-b
+SRM_CFG_TEXT = (
+    '<SRM-config><BaseSpec><ConnectSinkRetry>3</ConnectSinkRetry></BaseSpec>'
+    '<EnvSpec><EnvSpecEntry><Process>HmiMain3D</Process><Key>LD_PRELOAD</Key>'
+    '<Value>/var/opt/sys/libnbt_aa_guard.so</Value></EnvSpecEntry></EnvSpec>'
+    '</SRM-config>\n'
+)
 ENTRY = REPO / 'build' / 'aa-entry-20261106'
 PROTO = REPO / 'build' / 'native-prototype-20261106' / 'package'
 # (local source, payload name, target path on the car, mode)
@@ -145,6 +152,13 @@ def main():
         keygen = carplay.with_name('nbt_keygen')   # makes the pairing keys ahead; without it nbt_carplay does
         if keygen.is_file():
             files += [(keygen, 'slot/nbt_keygen', SLOT + '/nbt_keygen', '700')]
+    # SSH and SFTP on the web interface's port (scripts/ssh_deps.py, docs/REMOTE.md): the two only together
+    ssh = [args.built.resolve() / 'programs' / name for name in ('dropbear', 'sftp-server')] if args.built else []
+    if ssh and all(path.is_file() for path in ssh):
+        files = list(files) + [(path, 'slot/' + path.name, SLOT + '/' + path.name, '700') for path in ssh]
+        for name in ('dropbear.LICENSE', 'sftp-server.LICENCE'):   # their licences, with them
+            if (ssh[0].with_name(name)).is_file():
+                files += [(ssh[0].with_name(name), 'slot/' + name, SLOT + '/' + name, '644')]
     # CarPlay's car icon (2026-12-03): local/carplay.oem-icon.png, the driver's own picture (local/ is not committed),
     # goes to the package when it is there; nbt_carplay takes it before the car's own logo (cp_airplay.c, oem_icon).
     # Shared by both slots, as the settings: the driver's picture, not part of a version
@@ -194,11 +208,27 @@ def main():
     shim = args.built.resolve() / 'programs' / 'libnbt_a2i_shim.so' if args.built else None
     if shim and shim.is_file():
         files = list(files) + [(shim, 'slot/libnbt_a2i_shim.so', SLOT + '/libnbt_a2i_shim.so', '755')]
+    # SRM support (src/srm): the hook lives in each slot together with the plugin;
+    # the guard and srm.cfg stay global in /var/opt/sys and are written only with the SRM checkbox (--srm).
+    srm_src = (args.built.resolve() / 'programs') if args.built else (REPO / 'build' / 'final-srm-programs')
+    srm_cfg = None
+    if (srm_src / 'libnbt_aa_guard.so').is_file() and (srm_src / 'libnbt_aa_hook.so').is_file():
+        srm_cfg = SRM_CFG_TEXT.encode('ascii')
+        files = list(files) + [
+            (srm_src / 'libnbt_aa_hook.so', 'slot/libnbt_aa_hook.so', SLOT + '/libnbt_aa_hook.so', '755'),
+            (srm_src / 'libnbt_aa_guard.so', 'srm/libnbt_aa_guard.so', SRM + '/libnbt_aa_guard.so', '755'),
+            (None, 'srm/srm.cfg', SRM + '/srm.cfg', '644')]
+        print('including SRM support:', srm_src)
+    else:
+        print('leaving out SRM support: libnbt_aa_guard.so / libnbt_aa_hook.so not in', srm_src)
     if OUT.exists():
         shutil.rmtree(OUT)
     entries = []
     for source, name, target, mode in files:
-        data = pems[name] if name in pems else source.read_bytes()
+        if name == 'srm/srm.cfg':
+            data = srm_cfg
+        else:
+            data = pems[name] if name in pems else source.read_bytes()
         if name.endswith('.sh'):
             data = data.replace(b'\r\n', b'\n')     # the car's shell does not accept CR
         destination = OUT / name

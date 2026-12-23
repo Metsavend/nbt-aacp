@@ -202,13 +202,28 @@ document.getElementById("fileInput").addEventListener("change", async (e) => {
 document.getElementById("updateForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const slot = document.getElementById("updateSlot").value, running = "[[_slotRunning]]";
+    const srm = document.getElementById("updateSrm").checked;
     const ask = slot && slot == running ? "[[This slot is the one that runs now: its version is replaced. If the new one does not start, only the version in the other slot is left. Install into it all the same?]]" : "[[Install this version? The one running now stays until the head unit is restarted.]]";
-    if (!updates_package || !(await Ui_Confirm(ask + "\n\n" + updates_package.version))) return;
+    if (!updates_package || !(await Ui_Confirm(ask + "\n\n" + updates_package.version + (srm ? "\n\nSRM" : "")))) return;
     Updates_Busy(true);
     document.getElementById("updateLog").textContent = "";
     document.getElementById("updateFile").replaceChildren();
-    const result = await Files_Upload("/update" + (slot ? "?slot=" + slot : ""), updates_package.blob, updates_package.version, document.getElementById("updateFile"));
+    const query = (slot ? "?slot=" + slot : "") + (srm ? (slot ? "&" : "?") + "srm=1" : "");
+    const result = await Files_Upload("/update" + query, updates_package.blob, updates_package.version, document.getElementById("updateFile"));
     if (!result.ok) Updates_Busy(false);
+});
+document.getElementById("updateUninstall").addEventListener("click", async () => {
+    if (!(await Ui_Confirm("[[Uninstall Android Auto from the head unit? On the next restart all its files and the SRM support are removed.]]"))) return;
+    let d = { ok: false, message: "[[No answer.]]" };
+    try {
+        const r = await fetch(window.location.origin + "/uninstall", { method: "POST" });
+        try { d = await r.json(); } catch (e) { }
+        if (!r.ok) d = { ok: false, message: d.message || (r.status + " " + r.statusText) };
+    } catch (e) { }
+    const result = document.getElementById("updateResult");
+    result.className = "alert mt-3 " + (d.ok ? "alert-success" : "alert-danger");
+    result.textContent = d.ok ? "[[Uninstall queued. Restart the head unit.]]" : d.message;
+    if (d.ok) document.getElementById("updateReboot").classList.remove("d-none");
 });
 cbSocketOnMessage.push((event) => {
     if (typeof event.data != "string" || !event.data.startsWith('{"action":"update"')) return;

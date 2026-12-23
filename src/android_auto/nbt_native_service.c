@@ -1365,19 +1365,42 @@ static int aa_phone_age(void)
     return (int)(now - st.st_mtime);
 }
 
+static long long g_wifi_next;   /* nbt_wifi may be started (again) from then on; 0 = not started yet */
+
+static void nbt_wifi_up(Child* wifi)
+{
+    static int said_off;
+    char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
+    if (alive(wifi) || ms() < g_wifi_next)
+        return;
+    if (g_wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3) {
+        if (!said_off++)
+            printf("[native] local wireless: nbt_wifi is switched off (NBT_WIFI=0)\n");
+        return;
+    }
+    if (g_wifi_next)
+        printf("[native] local wireless: nbt_wifi ended (status %d): again\n", wifi->status);
+    unlink(WIFI_SOCKET);   /* a stale one of a run that crashed */
+    setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
+    *wifi = wifi_spawn(args);
+    setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+    logt("local wireless: nbt_wifi started\n");
+    g_wifi_next = ms() + 10000;
+}
+
 /* both running while the stick is the mode: the gate first (iDrive's iPod handler must not get /dev/IAP1 before it),
  * nbt_wifi for as long as the stick stays (its access point outlives the sessions). A program that ended is started
  * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by NBT_WIFI=0: not again). */
 static void local_wifi_up(Child* wifi, Child* gate)
 {
     static long long link_next;
-    static long long gate_next, wifi_next;
-    static int said_off, source;
+    static long long gate_next;
+    static int source;
     if (source != g_onboard) {   /* the stick came or went: nbt_wifi again, for the other one */
         source = g_onboard;
         if (alive(wifi))
             end(wifi);
-        wifi_next = 0;
+        g_wifi_next = 0;
         printf("[native] local wireless: with %s\n", g_onboard ? "the head unit's own Wi-Fi module" : "the USB Wi-Fi stick");
     }
     if (!alive(gate) && ms() >= gate_next) {
@@ -1394,22 +1417,7 @@ static void local_wifi_up(Child* wifi, Child* gate)
         g_btlink = spawn(args, 0, "btlink.log");
         link_next = ms() + 10000;
     }
-    if (!alive(wifi) && ms() >= wifi_next) {
-        char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
-        if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3) {
-            if (!said_off++)
-                printf("[native] local wireless: nbt_wifi is switched off (NBT_WIFI=0)\n");
-            return;
-        }
-        if (wifi_next)
-            printf("[native] local wireless: nbt_wifi ended (status %d): again\n", wifi->status);
-        unlink(WIFI_SOCKET);   /* a stale one of a run that crashed */
-        setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
-        *wifi = wifi_spawn(args);
-        setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
-        printf("[native] local wireless: nbt_iapgate and nbt_wifi started\n");
-        wifi_next = ms() + 10000;
-    }
+    nbt_wifi_up(wifi);
 }
 
 /* a wired iPhone with the stick plugged in: nbt_wifi stays (or is started) so the wired session can offer its network
@@ -1875,7 +1883,8 @@ int main(int argc, char** argv)
      * after boot the phone is not touched until "MARKER HMIReady" is in the system log, plus decoder.delay seconds
      * (default 2). Later starts (mode change, service restart) do not wait: after 90 s of uptime the check is
      * skipped, and the wait ends at 60 s of uptime at the latest. An iPhone is the exception (2026-12-14): the
-     * USB part of its start, which shows no picture, runs during this wait (nbt_carplay --hold). */
+     * USB part of its start, which shows no picture, runs during this wait (nbt_carplay --hold). So does the Wi-Fi
+     * stick's (2026-12-22): it takes 8 s to its access point, and gives a phone that joins its address by itself. */
     if (dmode && ms() < 90000) {
         long grace = 2;
         unsigned polls = 0;
@@ -1891,9 +1900,13 @@ int main(int argc, char** argv)
             /* an iPhone plugged in (most boots): its USB part now (mode switch, the car's iPod handlers, NCM), the
              * rest held until nbt_decoder runs below; looked for every 2 s, once per service start (find_phone: only
              * one ticked for USB) */
-            if (g_carplay && !session && !gate && polls++ % 4 == 0 && find_phone(&bus, &device) == PHONE_CARPLAY) {
-                unlink(CARPLAY_HOLD);
-                carplay = carplay_spawn(0, g_dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
+            if (g_carplay && !session && !gate && polls++ % 4 == 0) {
+                type = find_phone(&bus, &device);
+                if (type == PHONE_CARPLAY) {
+                    unlink(CARPLAY_HOLD);
+                    carplay = carplay_spawn(0, g_dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
+                } else if (g_local_wifi && g_stick_present && local_source(type))
+                    nbt_wifi_up(&wifi);
             }
             usleep(500000);
         }

@@ -27,6 +27,9 @@ static inline void ramFile(const char* path,bool there) {
 const char* const kPkgDir="/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kSlotMain="libNbtAndroidAutoMain.so";
 const char* const kSlotMark="unproven";
+// Written by the SRM guard (aa_guard.c) with the slot it chose and started the hook for ("slot=a"); there while the
+// plugin runs through it.
+const char* const kSlotSrm="/fs/ram3/nbt-aa-srm";
 static inline bool slotHas(char slot,const char* name) {
     char p[160];snprintf(p,sizeof(p),"%s%sslot-%c/%s",g_top,kPkgDir,slot,name);
     return access(p,F_OK)==0;
@@ -68,27 +71,27 @@ static inline void slotVersion(char slot,char* out,size_t size) {
 enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
-            kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad,
+            kFlagResumeBack, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer,
             kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlag6waStdHud, kFlagWifiSleepOff, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","resume-off",
-                                     "voice-off","media-to-phone","session-logs","resume-back-off",
+                                     "voice-off","media-to-phone","session-logs","resume-back",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2","touchpad",
+                                     "decoder.panelpage2","touchpad","ssh-server",
                                      "hud-hide-arrows","hud-hide-dist","hud-hide-bar","hud-hide-lanes","hud-6wa-std","wifi-sleep-off"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
 // hud-top-mode, nav-street-name and decoder.screennav; since 2026-12-22 wifi-aa (the wireless program is chosen by
-// the phone that comes).
+// the phone that comes); since 2026-12-23 resume-back-off (now resume-back, off by default).
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
                                "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
                                "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on",
-                               "nav-street-name","decoder.screennav","wifi-aa"};
+                               "nav-street-name","decoder.screennav","wifi-aa","resume-back-off"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
 // a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
@@ -117,11 +120,11 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
                     {736,788,kFlagRounded,true},
                     {739,782,kFlagFavFirst,true},
-                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},
-                    {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
+                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{909,910,kFlagTouchpad,true},
+                    {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBack,true},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
                     {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},
-                    {3301,3302,kFlagWebServer,true},{4404,4405,kFlagSpeed,true},
+                    {3301,3302,kFlagWebServer,true},{3304,3305,kFlagSshServer,true},{4404,4405,kFlagSpeed,true},
                     {4407,4408,kFlagAltOverlay,true},
                     {4526,4527,kFlagWifiSleepOff,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
@@ -150,8 +153,8 @@ const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
 // what it does) with a check mark at the chosen one, as iDrive's Settings >
-// Time/date > Time zone. A pick writes the package file (none for the default) and goes back, unless the page has
-// more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
+// Time/date > Time zone. A pick writes the package file (none for the default); the page stays until the driver's
+// BACK (owner 2026-12-23; stays: no longer read). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
 // base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5); the page's list
 // base + 7, its raListModel base + 8, its raAction base + 9 (its value: the row). name and shown: the row's two
 // texts (the box has room for about 15 letters: emulator 2026-12-22, see rules_patch.hpp); titles and about: an option's two lines (a line of about has room for
@@ -433,11 +436,14 @@ static inline bool resetAll() {
     pkgPath(kDpi.file,path,sizeof(path));unlink(path);
     return before!=dpi.def;
 }
-// About's line of slot 'a' / 'b'; running: the slot in use or 0
+// About's line of slot 'a' / 'b'; running: the slot in use or 0. "(in use, srm)": loaded through the SRM part
+// (user 2026-12-22)
 static inline void slotLine(char s,char running,char* line,size_t size) {
     char v[64];slotVersion(s,v,sizeof(v));
+    bool srm=false;
+    if(s==running){const int fd=openRam(kSlotSrm);if(fd>=0){srm=true;close(fd);}}
     if(!slotHas(s,kSlotMain))snprintf(line,size,"Slot %c: empty",s-'a'+'A');
-    else snprintf(line,size,"Slot %c: %s%s",s-'a'+'A',v[0]?v:"no version file",s==running?" (in use)":slotHas(s,kSlotMark)?" (broken)":"");
+    else snprintf(line,size,"Slot %c: %s%s",s-'a'+'A',v[0]?v:"no version file",s==running?srm?" (in use, srm)":" (in use)":slotHas(s,kSlotMark)?" (broken)":"");
 }
 static inline char slotOther(char running) { return running=='a'?'b':running=='b'?'a':slotSelected(); }   // About's button offers it
 // Logging's grey lines; false: they are hidden

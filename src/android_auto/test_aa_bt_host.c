@@ -14,6 +14,9 @@
  * the service renewed while a phone is waited for, also after a failed join, never during a link or a session;
  * the same without a usable list; a car with BTAS_IAP coded (the UUID is there already): never asked. How WICOME writes
  * a device list is assumed here, not seen.
+ * And no connect for a UUID that WICOME's port table does not have (the car's scp crashes on that one): each goes out
+ * right after its service was taken out and registered anew, also when that table lost it while the name stayed, and
+ * not at all when the register is refused.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -46,6 +49,9 @@ static volatile int g_out, g_renewals, g_iap_out;   /* AAW is out; out and in ag
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
+/* WICOME's two tables, [0] the iPhone's service, [1] Android Auto's: the names (a register of one that is there:
+ * ERROR_DEFAULT) and the ports' UUIDs (a connect for one that is not there crashes the car's scp: counted) */
+static volatile int g_name[2], g_tab[2], g_fresh[2], g_crashes, g_stale, g_busy;
 static const char LIST[] = "BSS_GAP_DeviceListGet error=BSS_GAP_ERROR_NONE name_list={'A phone, mine','Other','Third'} "
     "address_list={'02:1A:2B:3C:4D:5E','02:1A:2B:3C:4D:5F','02:1A:2B:3C:4D:60'} class_of_device_list={1,2,3} "
     "connection_list={BSS_GAP_CONNECTION_IN_RANGE,BSS_GAP_CONNECTION_SERVICE_CONNECTED,"
@@ -68,17 +74,27 @@ static void* wicome(void* arg)
         else if (strstr(m, "BSS_GAP_RegisterEvents"))
             what = "BSS_GAP_RegisterEvents BSS_GAP_ERROR_NONE ;";
         else if (strstr(m, "BSS_GAP_SppUuidRegister")) {
+            const int k = strstr(m, "'AAW'") != NULL;
             g_got_register = 1;
-            if (strstr(m, "'AAW'") && g_out) {
+            if (k && g_out) {
                 g_out = 0;
                 ++g_renewals;
             }
-            what = g_quiet_register ? NULL
-                   : g_coded && strstr(m, "deafdecacafe") ? "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_DEFAULT ;"
-                                                          : "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_NONE ;";
+            if (g_quiet_register)
+                what = NULL;
+            else if (g_busy)
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_BUSY ;";
+            else if ((g_coded && !k) || g_name[k])
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_DEFAULT ;";
+            else {
+                g_name[k] = g_tab[k] = g_fresh[k] = 1;
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_NONE ;";
+            }
         } else if (strstr(m, "BSS_GAP_SupportedServicesGet"))
             what = "BSS_GAP_SupportedServicesGet BSS_GAP_ERROR_NONE ;";
         else if (strstr(m, "BSS_GAP_SppUuidDeregister")) {
+            const int k = strstr(m, "'AAW'") != NULL;
+            g_name[k] = g_tab[k] = g_fresh[k] = 0;
             if (g_stop) {
                 g_got_dereg = 1;
                 if (g_iap_opens && !g_closed)
@@ -96,11 +112,17 @@ static void* wicome(void* arg)
             what = g_bad_list ? "BSS_GAP_DeviceListGet error=BSS_GAP_ERROR_NONE devices=3 ;" : LIST;
         } else if (strstr(m, "BSS_USPP_Connect") && strstr(m, "'IAP1'")) {
             snprintf(g_iap_call_text, sizeof(g_iap_call_text), "%.250s", m);
+            g_crashes += !g_tab[0];
+            g_stale += !g_fresh[0];
+            g_fresh[0] = 0;
             ++g_iap_asked;
             what = g_iap_opens ? "BSS_USPP_Connect error=BSS_USPP_OK handle=8 ;"
                                : "BSS_USPP_Connect error=BSS_USPP_ERROR_DEFAULT ;";
         } else if (strstr(m, "BSS_USPP_Connect")) {
             snprintf(g_aa_call_text, sizeof(g_aa_call_text), "%.250s", m);
+            g_crashes += !g_tab[1];
+            g_stale += !g_fresh[1];
+            g_fresh[1] = 0;
             ++g_aa_accepted;
             what = "BSS_USPP_Connect error=BSS_USPP_OK handle=7 ;";
         } else if (strstr(m, "BSS_USPP_Disconnect handle=7")) {
@@ -204,7 +226,8 @@ static void begin(const struct wl_up* up, int coded, int bad_list)
 {
     g_coded = coded;
     g_bad_list = bad_list;
-    g_quiet_register = 0;
+    g_quiet_register = g_busy = 0;
+    g_name[0] = g_name[1] = g_tab[0] = g_tab[1] = g_fresh[0] = g_fresh[1] = 0;
     g_out = g_renewals = g_iap_out = 0;
     g_lists = g_iap_asked = g_aa_accepted = g_aa_let_go = 0;
     g_phone_fd = -1;
@@ -249,7 +272,7 @@ static int runs(const struct wl_up* up)
     phone_asks("02:1A:2B:3C:4D:60");
     ok &= check(!g_aa_accepted, "a phone that is not ticked gets no answer");
     phone_asks("02:1A:2B:3C:4D:5F");
-    ok &= check(g_aa_accepted == 1 && strstr(g_aa_call_text, "address='02:1A:2B:3C:4D:5F'") &&
+    ok &= check(until(&g_aa_accepted, 1, 1000) && g_aa_accepted == 1 && strstr(g_aa_call_text, "address='02:1A:2B:3C:4D:5F'") &&
                 !access(AA_BT_PHONE_FILE, F_OK), "Android: accepted while nbt_carplay waits, native_service told");
     unlink(NBT_BT_WAIT);   /* native_service ended nbt_carplay */
     aa_bt_update(up);      /* the access point comes only now */
@@ -272,8 +295,9 @@ static int runs(const struct wl_up* up)
     until(&g_renewals, 1, 1500);
     ok &= check(!g_renewals, "renewal: none while no program waits");
     touch(NBT_BT_WAIT);
-    ok &= check(until(&g_renewals, 2, 6000) && !g_iap_out, "renewal: while a phone is waited for, the iPhone's service stays");
+    ok &= check(until(&g_renewals, 2, 6000), "renewal: while a phone is waited for");
     phone_asks("02:1A:2B:3C:4D:5F");
+    until(&g_aa_accepted, 1, 1000);
     unlink(NBT_BT_WAIT);
     n = g_renewals;
     until(&g_renewals, 99, 2500);
@@ -281,7 +305,7 @@ static int runs(const struct wl_up* up)
     ok &= check(write(g_phone_fd, "\0\13\0\6\x08\xf5\xff\xff\xff\xff\xff\xff\xff\xff\x01", 15) == 15 &&
                 until(&g_aa_let_go, 1, 2000) && until(&g_renewals, n + 1, 3000), "renewal: after a failed join (-11)");
     phone_asks("02:1A:2B:3C:4D:5F");
-    ok &= check(until(&g_aa_accepted, 2, 500), "Android: its second try accepted");
+    ok &= check(until(&g_aa_accepted, 2, 1500), "Android: its second try accepted");
     finish();
     unlink(AA_BT_PHONE_FILE);
 
@@ -322,6 +346,27 @@ static int runs(const struct wl_up* up)
                 : check(g_closed && g_got_dereg && !g_early && t < 2000, "stop: the link closed, then the services");
     }
     g_iap_opens = g_link_stays = 0;
+
+    /* the port table lost both UUIDs, the names stayed: a register alone says "there already" */
+    begin(up, 0, 0);
+    g_tab[0] = g_tab[1] = 0;
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_iap_asked, 1, 8000) && g_tab[0], "iPhone: asked with its service registered anew");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    ok &= check(until(&g_aa_accepted, 1, 3000) && g_tab[1], "Android: accepted with its service registered anew");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+
+    begin(up, 0, 0);
+    g_busy = 1;
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 1, 6000);
+    phone_asks("02:1A:2B:3C:4D:5F");
+    until(&g_aa_accepted, 1, 1500);
+    ok &= check(g_lists && !g_iap_asked && !g_aa_accepted, "a register that is refused: no connect");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+    ok &= check(!g_crashes && !g_stale, "no connect for a UUID that is not there, each right after its register");
 
     begin(up, 1, 0);
     touch(NBT_BT_WAIT);

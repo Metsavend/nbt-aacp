@@ -745,7 +745,8 @@ static void testMenu() {
     // "Forward buttons": a list, a row's push switches its tick
     check("forward buttons", j.find("\"4170\":{\"action\":4172,\"rows\":[[0,\"MEDIA button\",\"Opens current music app\"],") != string::npos &&
                              menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
-                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(4172, 5, false, 'a') == menu::kUnknown);
+                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
+    check("controller touchpad", menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
     // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
     update::put(pkg + "/decoder.novolume", "", 0644);
     check("volume changes: the old checkbox unticked is Disabled", chosen(menu::json('a'), 4087, 2) &&
@@ -786,6 +787,7 @@ static void testMenu() {
     check("Bluetooth: a row's click allows wireless", menu::act(4432, 0, false, 'a') == menu::kDone && Has::f(pkg + "/bt/0123456789ab.on") && menu::json('a').find("[1,\"Phone A\"]") != string::npos);
     menu::act(4422, 0, false, 'a');   // the Android phone, for the reset below
     check("web server", menu::act(3301, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/web-server"));
+    check("SSH and SFTP", menu::act(3304, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/ssh-server") && menu::act(3304, 0, false, 'a') == menu::kWebServer && !Has::f(pkg + "/ssh-server"));
     unlink((ram + "/nbt-aa-reconnect").c_str());
     update::put(pkg + "/remote.conf", "x", 0644);
     check("reset", menu::act(731, 1, false, 'a') == menu::kWebServer && Has::f(ram + "/nbt-aa-reconnect") && menu::act(731, 1, false, 'a') == menu::kDone);
@@ -812,7 +814,7 @@ static void testUpdate() {
           web::sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
           web::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1" &&
           web::sha256(string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
-    const char* const good[] = { "{slot}/boot.sh", NBT_RT "/wifi.conf.default", NBT_RT "/wifi-firmware/rtl8821aufw.bin", NBT_PLUGIN "/libNbtAndroidAuto.so" };
+    const char* const good[] = { "{slot}/boot.sh", NBT_RT "/wifi.conf.default", NBT_RT "/wifi-firmware/rtl8821aufw.bin", NBT_PLUGIN "/libNbtAndroidAuto.so", NBT_SRM "/libnbt_aa_guard.so", NBT_SRM "/srm.cfg" };
     const char* const bad[] = { "{slot}/", "{slot}/../x", "{slot}/a/b", "/etc/passwd", NBT_RT "/../x", NBT_RT "/slot", NBT_RT "/slot-a/boot.sh", NBT_RT "//x", NBT_RT "/a/../../x", NBT_PLUGIN "/a/b", NBT_PLUGIN "x/y", "boot.sh", "", NBT_RT "/a b", NBT_RT "/$(x)" };
     bool names = true;
     for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i) names = names && update::goodTarget(good[i]);
@@ -852,25 +854,44 @@ static void testUpdate() {
     pack(file, all);
     update::Package p;
     check("a whole one", update::readPackage(file, &p).empty() && p.version == "2026.12.17-test" && p.files.size() == 5);
-    const string err = update::install(p, root, info, 0, &log, &slot);
+    const string upd = root + NBT_UPDATE;
+    const string err = update::install(p, root, info, 0, false, &log, &slot);
     struct stat st;
-    check("says what it does", log.all.find("Package 2026.12.17-test, 5 files\nInstalling into slot B (running now: A)\n") == 0 && log.all.find("  same  NbtAndroidAuto.manifest") != string::npos && log.all.find("  write boot.sh") != string::npos &&
-          log.all.find("  remove gone (not in this package)\n") != string::npos && log.all.find("Slot B is complete") != string::npos);
-    check("installed into the other slot", err.empty() && slot == 'b' && theFile(rt + "/slot-b/boot.sh") == boot && theFile(rt + "/slot-b/libNbtAndroidAutoMain.so") == so && theFile(rt + "/slot") == "b\n" &&
-          theFile(rt + "/slot-b/version") == "2026.12.17-test\n" && theFile(rt + "/wifi-firmware/f.bin") == "fw");
-    check("the one that runs untouched, the settings too", theFile(rt + "/slot-a/boot.sh") == "the one that runs" && theFile(rt + "/remote.conf") == "password=x\n");
-    check("no marks, no older files, nothing left over", access((rt + "/slot-b/unproven").c_str(), F_OK) != 0 && access((rt + "/slot-b/proven").c_str(), F_OK) != 0 && access((rt + "/slot-b/gone").c_str(), F_OK) != 0 &&
-          access((rt + "/slot-b/old-folder").c_str(), F_OK) != 0 && access((rt + "/plugin.new").c_str(), F_OK) != 0 && access((rt + "/plugin.old").c_str(), F_OK) != 0 && update::names(rt + "/slot-b").size() == 3);
-    check("the loader", theFile(plugin + "/libNbtAndroidAuto.so") == "new loader" && update::names(plugin).size() == 2 && stat((plugin + "/libNbtAndroidAuto.so").c_str(), &st) == 0 && (st.st_mode & 0777) == 0755);
-    check("modes", stat((rt + "/slot-b/boot.sh").c_str(), &st) == 0 && (st.st_mode & 0777) == 0700);
-    stat((rt + "/slot-b/boot.sh").c_str(), &st);
-    const ino_t was = st.st_ino;
+    check("says what it does", err.empty() && slot == 0 && log.all.find("Package 2026.12.17-test, 5 files\nStaging for the slot not in use") == 0 &&
+          log.all.find("  stage boot.sh") != string::npos && log.all.find("Staged 5 files") != string::npos &&
+          log.all.find("the loader and the manifest swapped in") != string::npos);
+    check("staged for the boot service", theFile(upd + "/slot/boot.sh") == boot && theFile(upd + "/slot/libNbtAndroidAutoMain.so") == so &&
+          theFile(upd + "/slot/version") == "2026.12.17-test\n" && theFile(upd + "/rt/wifi-firmware/f.bin") == "fw" &&
+          theFile(upd + "/plugin/libNbtAndroidAuto.so") == "new loader" && theFile(upd + "/plugin/NbtAndroidAuto.manifest") == "manifest" &&
+          theFile(upd + "/request") == "install auto\n");
+    check("slots and settings untouched", theFile(rt + "/slot-a/boot.sh") == "the one that runs" && theFile(rt + "/slot-b/boot.sh") == "older" &&
+          theFile(rt + "/slot") == "a\n" && theFile(rt + "/remote.conf") == "password=x\n");
+    check("the loader bootstrap is in place", theFile(plugin + "/libNbtAndroidAuto.so") == "new loader" && update::names(plugin).size() == 2 &&
+          stat((plugin + "/libNbtAndroidAuto.so").c_str(), &st) == 0 && (st.st_mode & 0777) == 0755 &&
+          access((rt + "/stage-plugin.new").c_str(), F_OK) != 0 && access((rt + "/stage-plugin.old").c_str(), F_OK) != 0);
+    check("modes staged", stat((upd + "/slot/boot.sh").c_str(), &st) == 0 && (st.st_mode & 0777) == 0700);
     log.all = "";
-    check("once more: nothing to write", update::install(p, root, info, 0, &log, &slot).empty() && slot == 'b' && log.all.find(" 0 of 5 ") != string::npos && stat((rt + "/slot-b/boot.sh").c_str(), &st) == 0 && st.st_ino == was);
-    check("into the one that runs, when asked for", update::install(p, root, info, 'a', &log, &slot).empty() && slot == 'a' && theFile(rt + "/slot") == "a\n" && theFile(rt + "/slot-a/boot.sh") == boot && access((rt + "/slot-a/unproven").c_str(), F_OK) != 0);
-    update::put(rt + "/slot-a/boot.sh", "changed", 0700);
-    update::put(info, "running=b\n", 0644);
-    check("with b running: into a", update::install(p, root, info, 0, &log, &slot).empty() && slot == 'a' && theFile(rt + "/slot") == "a\n" && theFile(rt + "/slot-a/boot.sh") == boot);
+    check("into the chosen slot marker", update::install(p, root, info, 'a', false, &log, &slot).empty() && slot == 'a' &&
+          theFile(upd + "/request") == "install a\n" && theFile(upd + "/slot/boot.sh") == boot);
+    log.all = "";
+    check("into the one not in use marker", update::install(p, root, info, 0, false, &log, &slot).empty() && slot == 0 &&
+          theFile(upd + "/request") == "install auto\n");
+    // SRM ticked: stage sys files and write the bootstrap guard/srm.cfg; unticked: skip both
+    {
+        update::File fg; fg.target = NBT_SRM "/libnbt_aa_guard.so"; fg.mode = 0644; fg.data = "new guard"; fg.size = fg.data.size(); fg.sum = web::sha256(fg.data);
+        update::File fc; fc.target = NBT_SRM "/srm.cfg"; fc.mode = 0644; fc.data = "srm cfg"; fc.size = fc.data.size(); fc.sum = web::sha256(fc.data);
+        p.files.push_back(fg); p.files.push_back(fc);
+        update::put(root + NBT_SRM "/libnbt_aa_hook.so", "legacy", 0644);
+        check("srm staged and bootstrapped", update::install(p, root, info, 0, true, &log, &slot).empty() &&
+              theFile(upd + "/sys/libnbt_aa_guard.so") == "new guard" && theFile(upd + "/sys/srm.cfg") == "srm cfg" &&
+              theFile(root + NBT_SRM "/libnbt_aa_guard.so") == "new guard" && theFile(root + NBT_SRM "/srm.cfg") == "srm cfg" &&
+              access((root + NBT_SRM "/libnbt_aa_hook.so").c_str(), F_OK) != 0);
+        check("srm unticked skipped", update::install(p, root, info, 0, false, &log, &slot).empty() &&
+              access((upd + "/sys").c_str(), F_OK) != 0 && theFile(root + NBT_SRM "/srm.cfg") == "srm cfg");
+    }
+    check("queueUninstall", update::queueUninstall(root).empty() && theFile(upd + "/request") == "uninstall\n");
+    check("menu uninstall button", menu::json('a').find("\"4473\":\"uninstall\"") != string::npos &&
+          menu::json('a').find("\"4474\":\"back\"") != string::npos && menu::act(4473, 1, false, 'a') == menu::kUninstall);
     if (system(("rm -rf " + root).c_str()) != 0) {}
 }
 static void testConf() {
