@@ -1,7 +1,13 @@
-# NBT CarPlay / Android Auto
+# NBT CarPlay / Android Auto (Metsavend 3D HUD Fork)
 
-[![Latest release](https://img.shields.io/github/v/release/valinet/nbt-aacp?label=release)](https://github.com/valinet/nbt-aacp/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/valinet/nbt-aacp/total)](https://github.com/valinet/nbt-aacp/releases)
+[![Website](https://img.shields.io/badge/Website-nbt.metsavend.ee-1c69d4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://nbt.metsavend.ee)
+[![Buy Me a Coffee](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-ff7a18?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/RainerTok)
+
+> **Community Hub, Downloads, BMW NBT Manager (Android APK) & Live Gallery:** **[https://nbt.metsavend.ee](https://nbt.metsavend.ee)**
+> All software is 100% free & open-source (fork of [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp)).
+
+[![Latest release](https://img.shields.io/github/v/release/Metsavend/nbt-aacp?label=fork%20release)](https://github.com/Metsavend/nbt-aacp/releases/latest)
+[![Upstream release](https://img.shields.io/github/v/release/valinet/nbt-aacp?label=upstream)](https://github.com/valinet/nbt-aacp/releases/latest)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20GPL--3.0-blue)](#credits-and-license)
 
 CarPlay and Android Auto on the original BMW NBT, iDrive 4 (F-series, 2013–2016). Plug the phone into the car's USB port and it
