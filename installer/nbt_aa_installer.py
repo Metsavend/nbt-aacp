@@ -1221,8 +1221,17 @@ def unlock_ssh(log):
     ssh_log.addHandler(bridge)
     state_file = Path(tempfile.gettempdir()) / ('nbt-ssh-state-%s.json' % time.strftime('%Y%m%d-%H%M%S'))
     try:
+        argv = ['--open', '--state-file', str(state_file)]
+        try:
+            enet_ips = [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+                        if info[4][0].startswith('169.254.')]
+            if enet_ips:
+                log('Detected ENET adapter IP: %s' % enet_ips[0])
+                argv += ['--local-ip', enet_ips[0]]
+        except Exception:
+            pass
         log('Running ENET SSH unlock (%s) ...' % script.name)
-        rc = mod.main(['--open', '--state-file', str(state_file)])
+        rc = mod.main(argv)
         if rc != 0:
             raise InstallError('SSH unlock exited with code %d' % rc)
         log('SSH is open on port 22. You can now click Install / Update.')
