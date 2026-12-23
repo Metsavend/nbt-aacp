@@ -19,7 +19,7 @@
  * The phone's picture from ChairPlay (overlay_host.c): every PHONE_POLL loops the thread works out what the car's
  * nbt_decoder would show, as it reads it: a session (/fs/ram3/nbt-aa-state "state=running"), our page on screen
  * (no /fs/ram3/nbt-aa-hidden, once the plugin has written it) and the window of the Layout setting (mini-screen 1200 wide at x 40, split800 800 wide,
- * else 1280), and whether that window is behind iDrive's (/fs/ram3/nbt-aa-behind: visible 2), and sends it as record PHONE_OP (u32 visible, i32 x, y, u32 w, h) when it changes. And it reads the
+ * else 1280), and sends it as record PHONE_OP (u32 visible, i32 x, y, u32 w, h) when it changes. And it reads the
  * lines nbt_knob writes for the session (INPUT_FIFO, "R 65536 <delta>" / "K <keycode> <1|0>", made here: the emulator
  * runs no session program) and sends each as record INPUT_OP (its bytes, no newline).
  */
@@ -113,8 +113,7 @@ static void phone_poll(void)
     static int plugin;
     const int hidden = exists("/fs/ram3/nbt-aa-hidden");
     plugin |= hidden;
-    const int behind = exists("/fs/ram3/nbt-aa-behind");
-    int32_t now[5] = {!plugin || (hidden && !behind) || !state_running() ? 0 : behind ? 2 : 1, x, 0, w, 480};
+    int32_t now[5] = {plugin && !hidden && state_running(), x, 0, w, 480};
     int same = 1;
     for (int i = 0; i < 5; i++) same &= now[i] == last[i];
     if (same) return;
@@ -128,7 +127,7 @@ static void phone_poll(void)
     nbt_rec_u32(t, (uint32_t)now[4]);
     nbt_rec_send(t);
     nbt_flush_if_ready();
-    NBT_LOG("NBT_PHONE picture %s, window %dx%d at %d,%d\n", now[0] == 2 ? "behind iDrive's" : now[0] ? "shown" : "hidden", (int)w, 480, (int)x, 0);
+    NBT_LOG("NBT_PHONE picture %s, window %dx%d at %d,%d\n", now[0] ? "shown" : "hidden", (int)w, 480, (int)x, 0);
 }
 
 /* nbt_knob's lines, each to the renderer */

@@ -26,14 +26,7 @@
 //     the widget's name changed, the sizes' column properties left out and the Time zone list's properties added
 //     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 32 as there
 //     (about 58 letters in a line).
-// And one change in the car's own rule for <terminalUI>, our page's type (seeThroughPage). It has BMW's see-through layer
-//   for a video source (container "Layer"): a texture over the whole page whose alpha replaces the page's, 0 in it, so a
-//   window behind iDrive's shows there and iDrive draws its popups over it. The state's property 49
-//   (TERMINALUI_VIDEMODEVISIBLE) switches it. BMW's video service also "unblocks" it (LayerUnblocked 2072, else it is
-//   black): on from the start here. The container "Mask" has two pictures over the page's sides ("press MENU to exit"):
-//   moved out of the display, they would lie over the phone's picture.
-//   BMW's own page of this type is its MirrorLink plugin's (TerminalUIApp): it loses the two pictures as well.
-// The three go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
+// All go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
 // rows drew that way; without the rules the same lists draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
 #ifndef NBT_RULES_PATCH_HPP
@@ -52,8 +45,6 @@ const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-end
 const char* const kChoiceHint="Choice";
 const char* const kChoiceWidget="listc2type2d";
 const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=32;
-const unsigned kLayerUnblocked=2072;
-const int kDisplayWidth=1280, kPageBoxes=6;         // the boxes of "Layer" (2) and "Mask" (4)
 const unsigned kBoxedCut[2]={853,901};              // Column1TextCuttingStyle, Column5TextCuttingStyle
 const unsigned kBoxedWrap=881;                      // Column3TextureWrapU
 const struct { unsigned id; int value; } kBoxedNumbers[]={{857,612},{870,54},{884,186},{895,50},{905,10},   // Column1Width ..
@@ -207,49 +198,15 @@ inline bool component(const unsigned char* p,size_t n,Buf& out,Kind kind) {
     }
     return widgets==1;
 }
-// a rule's tag and modelType are these
-inline bool ruleFor(const char* tag,const unsigned char* p,size_t n,const char* hint,bool* understood) {
-    const unsigned char* end=p+n;Field f;bool tagged=false,hinted=false;
+// a rule's tag is "list" and its modelType is hint
+inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) {
+    const unsigned char* end=p+n;Field f;bool list=false,hinted=false;
     while(p<end){
         if(!next(p,end,f)){*understood=false;return false;}
-        if(is(f,4,tag))tagged=true;
+        if(is(f,4,"list"))list=true;
         if(is(f,8,hint))hinted=true;
     }
-    return tagged&&hinted;
-}
-inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) { return ruleFor("list",p,n,hint,understood); }
-// the <terminalUI> rule: "Layer" from the left edge (BMW leaves its toolbar free) and unblocked, "Mask" to the right of
-// the display. level: how deep in state 2, container 7, component 8, widget 5, sizes 5, box 2; x: where the boxes go
-inline bool seeThroughPage(const unsigned char* p,size_t n,Buf& out,int level,int x,int* boxes) {
-    static const unsigned kPath[]={2,7,8,5,5,2};
-    const unsigned char* end=p+n;Field f;
-    while(p<end){
-        if(!next(p,end,f))return false;
-        if(level==6&&f.field==3){putNum(out,3,x);++*boxes;continue;}
-        bool in=level<6&&f.field==kPath[level]&&f.wire==2;
-        if(in&&level==1){
-            Field name;const unsigned char* q=f.data;
-            if(!next(q,f.data+f.len,name))return false;
-            const bool layer=is(name,1,"Layer");
-            in=layer||is(name,1,"Mask");x=layer?0:kDisplayWidth;
-        }
-        if(!in){put(out,f.raw,f.rawLen);continue;}
-        Buf b;bufInit(b);
-        const bool ok=seeThroughPage(f.data,f.len,b,level+1,x,boxes);
-        if(level==3&&x==0)propNum(b,kLayerUnblocked,1);
-        putBytes(out,f.field,b.d,b.n);
-        const bool bad=b.bad;bufFree(b);
-        if(!ok||bad)return false;
-    }
-    return true;
-}
-// a rules file with that change (BMW's has the property nowhere)
-inline bool hasSeeThrough(const unsigned char* p,size_t n) {
-    Buf b;bufInit(b);propNum(b,kLayerUnblocked,1);
-    bool found=false;
-    for(size_t i=0;!found&&!b.bad&&i+b.n<=n;++i)found=!memcmp(p+i,b.d,b.n);
-    bufFree(b);
-    return found;
+    return list&&hinted;
 }
 
 // one of ours out of the car's rule: its component's widget changed, hint as its modelType; as an entry of the rules
@@ -275,15 +232,14 @@ inline bool derive(const Field& from,const char* hint,Kind kind,Buf& entry) {
 }
 
 enum Result { kPatched, kAlready, kNotUnderstood };
-// in: the rules file. kPatched: out = the file with our three rules after the HeaderAndDetail one and the <terminalUI>
-// rule changed (as it was where it is not as expected: hasSeeThrough). kAlready: it has them (ours, read back through the
-// link). kNotUnderstood: not the file this was written for, out is not to be used.
+// in: the rules file. kPatched: out = the file with our three rules after the HeaderAndDetail one. kAlready: it has
+// them (ours, read back through the link). kNotUnderstood: not the file this was written for, out is not to be used.
 inline Result patch(const unsigned char* in,size_t n,Buf& out) {
     const unsigned char* p=in;const unsigned char* const end=in+n;
     Field top;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field rule=Field(),base,plain,page=Field();bool haveBase=false,havePlain=false,havePage=false,boxed=false,ticked=false,choice=false,understood=true;
+    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,choice=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kBoxedHint,&understood))boxed=true;
@@ -291,24 +247,19 @@ inline Result patch(const unsigned char* in,size_t n,Buf& out) {
         if(listRule(rule.data,rule.len,kChoiceHint,&understood))choice=true;
         if(!haveBase&&listRule(rule.data,rule.len,kBaseHint,&understood)){base=rule;haveBase=true;}
         if(!havePlain&&listRule(rule.data,rule.len,"",&understood)){plain=rule;havePlain=true;}
-        if(!havePage&&ruleFor("terminalUI",rule.data,rule.len,"",&understood)){page=rule;havePage=true;}
         if(!understood)return kNotUnderstood;
     }
     if(boxed&&ticked&&choice)return kAlready;
     if(boxed||ticked||choice||!haveBase||!havePlain)return kNotUnderstood;
-    Buf ours,rules;bufInit(ours);bufInit(rules);
-    int boxes=0;
-    const bool see=havePage&&seeThroughPage(page.data,page.len,ours,0,0,&boxes)&&boxes==kPageBoxes&&!ours.bad;
-    bool ok=true;
-    for(q=top.data;q<qe;){
-        next(q,qe,rule);
-        if(see&&rule.raw==page.raw)putBytes(rules,1,ours.d,ours.n);
-        else put(rules,rule.raw,rule.rawLen);
-        if(rule.raw==base.raw)ok=derive(plain,kBoxedHint,kBoxed,rules)&&derive(plain,kTickHint,kTick,rules)&&derive(base,kChoiceHint,kChoice,rules);
+    Buf entries;bufInit(entries);
+    bool ok=derive(plain,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
+    if(ok){
+        const unsigned char* const after=base.raw+base.rawLen;
+        putVarint(out,1u<<3|2);putVarint(out,top.len+entries.n);
+        put(out,top.data,(size_t)(after-top.data));put(out,entries.d,entries.n);put(out,after,(size_t)(qe-after));
+        ok=!out.bad;
     }
-    putBytes(out,1,rules.d,rules.n);
-    ok=ok&&!rules.bad&&!out.bad;
-    bufFree(ours);bufFree(rules);
+    bufFree(entries);
     return ok?kPatched:kNotUnderstood;
 }
 

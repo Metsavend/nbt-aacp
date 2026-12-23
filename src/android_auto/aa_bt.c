@@ -740,20 +740,13 @@ static int prep_step(const char* buf, int reg)
     return 1;
 }
 
-/* 0 = not now (prep_start()): the request is kept for aa_bt_tick() */
+/* Accept incoming AAW SERVICE_REQUEST directly without deregistering AAW mid-request (fixes real WICOME ERROR_DEFAULT). */
 static int aa_accept(const char* address)
 {
-    if (!prep_start(2, address)) {
-        pthread_mutex_lock(&g_m);
-        if (strcmp(g_request, address)) {
-            snprintf(g_request, sizeof(g_request), "%s", address);
-            g_request_at = now_ms();
-        }
-        pthread_mutex_unlock(&g_m);
-        return 0;
-    }
+    int call;
     pthread_mutex_lock(&g_m);
-    g_aa_call = 0;   /* taken; prep_step() sends the connect */
+    call = gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);
+    g_aa_call = call;
     g_aa_call_at = now_ms();
     g_request[0] = '\0';
     pthread_mutex_unlock(&g_m);

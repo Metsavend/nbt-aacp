@@ -416,13 +416,26 @@ int main()
         c.poll(9250);
         check(before && during && back && !c.linesOff, "the lines: there without a session, off with one from the next poll on, back when it is over");
     }
-    // the parking display's close (car 2026-12-22, f10test41): opened at 58.271 over iDrive's page, the phone's picture ready
-    // and the show request at 58.965, closed at 79.473: iDrive's page, CarPlay opened by hand at 83.941
-    check(parkCloseToOurs(kParkOurs, false, true), "our page was under it: back to it, as before");
-    check(parkCloseToOurs(kParkAsked, true, false), "the phone connected while it was open: our page at its close");
-    check(!parkCloseToOurs(kParkAsked, true, true), "but not when the driver pressed an iDrive key meanwhile");
-    check(!parkCloseToOurs(kParkAsked, false, false), "nor when the session is over again");
-    check(!parkCloseToOurs(0, true, false), "iDrive's page under it and no request: iDrive's page");
+
+    // iDrive's popups over our page (drivePopup). Car 2026-12-22, plugin logs: {focus lost, driving.mode's changes, focus
+    // back}; the Checker looks 150 ms after the loss, then every 100 ms
+    {
+        static const struct { const char* what; long long lost, mode[2], back; bool stays; } p[] = {
+            {"mode 53 ms before the focus went (2803.677)", 2803677, {2803624, 0}, 2811685, true},
+            {"mode 32 ms after it (2966.999)", 2966999, {2967031, 0}, 2975020, true},
+            {"two changes in one popup, 12.2 s (816.772)", 816772, {816769, 820929}, 828934, true},
+            {"Check Control, no change near it (1007.912)", 1007912, {17455, 0}, 1011536, false},
+            {"Check Control, a change 8 min before (1368.638)", 1368638, {874289, 0}, 1371137, false},
+        };
+        for (unsigned i = 0; i < sizeof(p) / sizeof(p[0]); ++i) {
+            bool shown = true;
+            for (long long t = p[i].lost + 150; t < p[i].back && shown; t += 100)
+                shown = drivePopup(true, p[i].lost, p[i].mode[1] && t >= p[i].mode[1] ? p[i].mode[1] : p[i].mode[0], t);
+            check(shown == p[i].stays, p[i].what);
+        }
+        check(!drivePopup(false, 854703, 854694, 859900), "\"Configure Sport\" opened from the popup (859.806): our page gone, the picture goes");
+        check(!drivePopup(true, 854703, 854694, 854694 + kModePopupMs), "the focus not back after 9.5 s: the picture goes");
+    }
     printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

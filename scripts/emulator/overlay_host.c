@@ -61,12 +61,7 @@ static void compose_phone(uint8_t *rgba, int fw, int fh)
         if (sy < 0 || sy >= fh) continue;
         uint8_t *dst = rgba + (size_t)(fh - 1 - sy) * (size_t)fw * 4;
         int x0 = F.x < 0 ? 0 : F.x, x1 = F.x + F.w > fw ? fw : F.x + F.w;
-        const uint8_t *src = F.rgba + ((size_t)r * F.w + (size_t)(x0 - F.x)) * 4;
-        if (x1 > x0 && F.visible != 2) memcpy(dst + (size_t)x0 * 4, src, (size_t)(x1 - x0) * 4);
-        else for (int x = x0; x < x1; x++, src += 4) {   /* behind iDrive's window: through its frame's alpha */
-            uint8_t *d = dst + (size_t)x * 4;
-            for (int k = 0; k < 3; k++) d[k] = (uint8_t)((d[k] * d[3] + src[k] * (255u - d[3]) + 127u) / 255u);
-        }
+        if (x1 > x0) memcpy(dst + (size_t)x0 * 4, F.rgba + ((size_t)r * F.w + (size_t)(x0 - F.x)) * 4, (size_t)(x1 - x0) * 4);
     }
 }
 
@@ -393,7 +388,7 @@ void glh_phone_record(const uint8_t *p, uint32_t len, const char *path)
     (void)len;
     phone_init();
     EnterCriticalSection(&F.lock);
-    int visible = (int)rd_u32(p), x = rd_i32(p + 4), y = rd_i32(p + 8), w = (int)rd_u32(p + 12), h = (int)rd_u32(p + 16);
+    int visible = rd_u32(p) != 0, x = rd_i32(p + 4), y = rd_i32(p + 8), w = (int)rd_u32(p + 12), h = (int)rd_u32(p + 16);
     if (w != F.w || h != F.h || x != F.x || y != F.y) F.have = 0;   /* a picture for another window */
     F.x = x;
     F.y = y;
@@ -401,7 +396,7 @@ void glh_phone_record(const uint8_t *p, uint32_t len, const char *path)
     F.h = h;
     F.visible = visible;
     if (path) F.path = path;
-    glh_log("glhost: phone picture %s, window %dx%d at %d,%d", visible == 2 ? "behind iDrive's" : visible ? "shown" : "hidden", w, h, x, y);
+    glh_log("glhost: phone picture %s, window %dx%d at %d,%d", visible ? "shown" : "hidden", w, h, x, y);
     WakeAllConditionVariable(&F.changed);
     republish(F.path);
     LeaveCriticalSection(&F.lock);
