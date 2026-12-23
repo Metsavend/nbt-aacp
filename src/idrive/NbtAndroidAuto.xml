@@ -95,6 +95,8 @@
       <raAction id="703"/>
       <raAction id="931"/>
       <raAction id="1111"/>
+      <raAction id="4521"/>
+      <raAction id="4524"/>
       <raAction id="4082"/>
       <raAction id="4089"/>
       <combinedAction id="4084"><actions><raAction id="4085"/><hmiAction id="4086" target="64"/></actions></combinedAction>
@@ -185,6 +187,9 @@
       <!-- "Audio gain": the gauge's text ("Audio gain: +3 dB", texts 175 .. 191, plugin) and its value in dB -->
       <textIdModel id="932" textId="183" preinst="false"/>
       <raGaugeModel id="933" increment="3" max="24" min="-24" value="0"/>
+      <!-- "Navigation gain": the gauge's text ("Navigation gain: +3 dB", texts 320 .. 336, plugin) and its value in dB -->
+      <textIdModel id="4522" textId="328" preinst="false"/>
+      <raGaugeModel id="4523" increment="3" max="24" min="-24" value="0"/>
       <!-- "Android Auto DPI": the gauge's text ("Android Auto DPI: 150", texts 164 .. 174, plugin) and its value -->
       <textIdModel id="1106" textId="169" preinst="false"/>
       <raGaugeModel id="1107" increment="10" max="200" min="100" value="150"/>
@@ -483,6 +488,8 @@
           <checkbox id="828" action="703" model="791" textModel="757" text="Listen to CarPlay / Android Auto"/>
           <!-- -24 .. +24 dB in 3 dB steps, heard while it is turned (changeAction 1111), text by the value -->
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
+          <!-- Navigation prompts gain (-24 .. +24 dB in 3 dB steps, live via changeAction 4524) -->
+          <gauge action="4521" changeAction="4524" id="4520" model="4523" textModel="4522"/>
           <!-- decoder.volpill (Compact) / decoder.novolume (Disabled), none: BMW's popup; nbt_decoder -->
           <list id="4080" model="4081" action="4082"/>
           <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->

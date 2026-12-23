@@ -191,11 +191,15 @@ void clamp(int& v) { if (v > 32767) v = 32767; else if (v < -32768) v = -32768; 
 // raises perceived loudness cleanly without bass-on-vocal intermodulation.
 const char* const kGainFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/audio-gain";
 const char* const kGainLive = "/fs/ram3/nbt-aa-gain";
+const char* const kNavGainFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-gain";
+const char* const kNavGainLive = "/fs/ram3/nbt-aa-nav-gain";
 const int kGainQ12[17] = {
     258, 365, 516, 728, 1029, 1453, 2053, 2900, 4096,
     5786, 8173, 11544, 16306, 23034, 32536, 45958, 64917
 };   // 10^(dB/20) x 4096, -24 .. +24 dB
 volatile int g_gainQ12 = 4096;
+volatile int g_navGainQ12 = 4096;
+volatile int g_promptGainQ12 = 4096;
 pthread_t g_gainThread;
 bool g_gainThreadOn = false;
 int gainOfDb(int db) { if (db < -24) db = -24; if (db > 24) db = 24; return kGainQ12[(db + 25) / 3]; }
@@ -315,23 +319,23 @@ struct GainLimiter {
         r = (int)(fr >= 0.0 ? fr + 0.5 : fr - 0.5);
     }
 };
-GainLimiter g_mainLim, g_promptLim;
+GainLimiter g_mainLim, g_promptLim, g_navMixLim;
 void* gainPoll(void*) {
-    int last = 4096;
-    bool wasLive = false;
+    int last = 4096, lastNav = 4096, lastDb = 0, lastNavDb = 0;
+    bool wasLive = false, wasNavLive = false;
     int flashTicks = 0;
     while (!g_stop) {
         nbt_sound_look();
         char b[16] = {0};
-        bool have = false, got = false;
+        bool have = false, got = false, navHave = false, navGot = false;
+        const bool flashDue = flashTicks <= 0;
         if (FILE* f = fopen(kGainLive, "r")) {
             got = fgets(b, sizeof(b), f) != 0;
             fclose(f);
             wasLive = true;
             have = true;
-        } else if (wasLive || flashTicks <= 0) {
+        } else if (wasLive || flashDue) {
             wasLive = false;
-            flashTicks = 20;   // 20 * 50 ms = 1 s
             if (FILE* f = fopen(kGainFile, "r")) {
                 got = fgets(b, sizeof(b), f) != 0;
                 fclose(f);
@@ -339,9 +343,40 @@ void* gainPoll(void*) {
             have = true;
         }
         if (have) {
-            const int g = got ? gainOfDb(atoi(b)) : 4096;
+            int db = got ? atoi(b) : 0;
+            if (db < -24) db = -24;
+            if (db > 24) db = 24;
+            const int g = got ? gainOfDb(db) : 4096;
             if (g != last) { printf("AA_MEDIA_OUT audio gain: x%.2f (%s)\n", g / 4096.0, got ? b : "0 dB"); last = g; }
+            lastDb = got ? db : 0;
             g_gainQ12 = g;
+        }
+        b[0] = 0;
+        if (FILE* f = fopen(kNavGainLive, "r")) {
+            navGot = fgets(b, sizeof(b), f) != 0;
+            fclose(f);
+            wasNavLive = true;
+            navHave = true;
+        } else if (wasNavLive || flashDue) {
+            wasNavLive = false;
+            if (FILE* f = fopen(kNavGainFile, "r")) {
+                navGot = fgets(b, sizeof(b), f) != 0;
+                fclose(f);
+            }
+            navHave = true;
+        }
+        if (flashDue) flashTicks = 20;   // 20 * 50 ms = 1 s
+        if (navHave) {
+            int ndb = navGot ? atoi(b) : 0;
+            if (ndb < -24) ndb = -24;
+            if (ndb > 24) ndb = 24;
+            const int ng = navGot ? gainOfDb(ndb) : 4096;
+            if (ng != lastNav) { printf("AA_MEDIA_OUT nav gain: x%.2f (%s)\n", ng / 4096.0, navGot ? b : "0 dB"); lastNav = ng; }
+            lastNavDb = navGot ? ndb : 0;
+            g_navGainQ12 = ng;
+        }
+        if (have || navHave) {
+            g_promptGainQ12 = gainOfDb(lastDb + lastNavDb);
         }
         --flashTicks;
         usleep(50000);
@@ -354,12 +389,17 @@ double g_mFade = 0.0, g_mLastL = 0.0, g_mLastR = 0.0, g_mTailL = 0.0, g_mTailR =
 // main output: media, plus guidance / system unless they go elsewhere
 void mixMain(int16_t* o, size_t frames) {
     const int gain = g_gainQ12;
+    const int navGain = g_navGainQ12;
     pthread_mutex_lock(&g_mx);
     for (size_t i = 0; i < frames; ++i) {
         int ml = 0, mr = 0, gl = 0, gr = 0, sl = 0, sr = 0;
         const bool m = !(g_voiceMedia && g_elsewhere) && g_s[S_MEDIA].take(ml, mr);   // else on the prompt output
         bool g = false, s = false;
-        if (!g_elsewhere) { g = g_s[S_GUIDE].take(gl, gr); s = g_s[S_SYSTEM].take(sl, sr); }
+        if (!g_elsewhere) {
+            g = g_s[S_GUIDE].take(gl, gr);
+            s = g_s[S_SYSTEM].take(sl, sr);
+            if (g && navGain != 4096) g_navMixLim.process(gl, gr, navGain);
+        }
         const bool prompt = !g_elsewhere && (g || s || !g_s[S_GUIDE].waiting || !g_s[S_SYSTEM].waiting);
         if (prompt && g_duck > kDuck) g_duck -= kDuckStep;
         else if (!prompt && g_duck < 1.0) {
@@ -407,7 +447,7 @@ void mixMain(int16_t* o, size_t frames) {
 void mixPrompt(int16_t* o, size_t frames) {
     pthread_mutex_lock(&g_mx);
     const bool go = g_elsewhere && g_ready;
-    const int gain = g_gainQ12;
+    const int gain = g_navGainQ12 == 4096 ? g_gainQ12 : g_promptGainQ12;
     for (size_t i = 0; i < frames; ++i) {
         int gl = 0, gr = 0, sl = 0, sr = 0, ml = 0, mr = 0;
         if (go) {

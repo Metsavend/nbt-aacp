@@ -275,6 +275,10 @@ const Choice kGain={"audio-gain","Audio gain",17,8,0,0,false,kGainValues,0,0,0};
 const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933, kGainTextModel=932, kGainText=175;
 const int kGainMin=-24, kGainStep=3;
 const char* const kGainLive="/fs/ram3/nbt-aa-gain";
+// "Navigation gain" (Sound): separate relative gain for navigation/guidance prompts (-24 .. +24 dB, live via RAM)
+const Choice kNavGain={"nav-gain","Navigation gain",17,8,0,0,false,kGainValues,0,0,0};
+const unsigned kNavGainAction=4521, kNavGainChangeAction=4524, kNavGainModel=4523, kNavGainTextModel=4522, kNavGainText=320;
+const char* const kNavGainLive="/fs/ram3/nbt-aa-nav-gain";
 // "Android Auto DPI" (Developer Options, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
 // Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
 // CarPlay takes no DPI, only the screen's physical size, and ChairPlay found on iOS 18.6 that 100 or 400 mm wide draw
@@ -381,6 +385,15 @@ static inline void writeGainLive(int i) {
     close(fd);
     rename(tmp,live);
 }
+static inline void writeNavGainLive(int i) {
+    char live[160],tmp[168];snprintf(live,sizeof(live),"%s%s",g_top,kNavGainLive);snprintf(tmp,sizeof(tmp),"%s.tmp",live);
+    const int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd<0)return;
+    char b[16];const int n=snprintf(b,sizeof(b),"%s\n",kNavGain.values[i]);
+    if(write(fd,b,(size_t)n)!=n){}
+    close(fd);
+    rename(tmp,live);
+}
 const unsigned kAboutSlotModel[2]={1041,1043}, kAboutButton=1044, kAboutButtonModel=1046, kSlotAskModel=1051;
 const unsigned kLogModel[4]={1098,1099,1100,1101};   // Logging's grey lines
 const long long kLogLimit=20LL*1024*1024;   // native_service's LOG_LIMIT
@@ -431,6 +444,8 @@ static inline bool resetAll() {
     pkgPath("cluster-f15-hud",path,sizeof(path));unlink(path);
     pkgPath(kGain.file,path,sizeof(path));unlink(path);
     ramFile(kGainLive,false);
+    pkgPath(kNavGain.file,path,sizeof(path));unlink(path);
+    ramFile(kNavGainLive,false);
     const Choice dpi=dpiChoice();
     const int before=choiceGet(dpi);
     pkgPath(kDpi.file,path,sizeof(path));unlink(path);

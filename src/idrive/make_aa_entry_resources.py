@@ -275,6 +275,12 @@ for texts, prefix in ((ENGLISH, 'Audio gain'), (GERMAN, 'Lautstaerke')):
     for i in range(17):
         db = -24 + 3 * i
         texts[GAIN_FIRST + i] = '%s: %s dB' % (prefix, '0' if db == 0 else '%+d' % db)
+# "Navigation gain" (Sound): -24 .. +24 dB in 3 dB steps (320 .. 336, 328 = 0 dB)
+NAV_GAIN_FIRST = 320
+for texts, prefix in ((ENGLISH, 'Navigation gain'), (GERMAN, 'Navi-Lautstaerke')):
+    for i in range(17):
+        db = -24 + 3 * i
+        texts[NAV_GAIN_FIRST + i] = '%s: %s dB' % (prefix, '0' if db == 0 else '%+d' % db)
 # The status lines once more for the full-screen page (state 13, iDrive's TerminalUI type; user 2026-12-04): there an
 # element of iDrive's covers the line's start, so these copies start with HOLD_PAD spaces. Ids HOLD_FIRST.. in the
 # order of HOLD_STATUS; the plugin maps them the same way (aa_entry_plugin.cpp, kHoldPadFirst).

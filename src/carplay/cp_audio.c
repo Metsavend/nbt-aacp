@@ -1117,11 +1117,15 @@ static void clamp(int* v)
  *     wideband waveshaper. */
 #define GAIN_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/audio-gain"
 #define GAIN_LIVE "/fs/ram3/nbt-aa-gain"
+#define NAV_GAIN_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-gain"
+#define NAV_GAIN_LIVE "/fs/ram3/nbt-aa-nav-gain"
 static const int k_gain_q12[17] = {
     258, 365, 516, 728, 1029, 1453, 2053, 2900, 4096,
     5786, 8173, 11544, 16306, 23034, 32536, 45958, 64917
 };   /* 10^(dB/20) x 4096, -24 .. +24 dB */
 static volatile int g_gain_q12 = 4096;
+static volatile int g_nav_gain_q12 = 4096;
+static volatile int g_prompt_gain_q12 = 4096;
 
 /* LR2 crossover at 250 Hz / 48 kHz (Direct Form II Transposed; LP + (-HP) is 0.0000 dB flat, a first-order all-pass:
  * the bands of the limiter above 0 dB) */
@@ -1145,7 +1149,7 @@ struct gain_lim {
     double gain_smooth;
 };
 
-static struct gain_lim g_main_lim, g_prompt_lim;
+static struct gain_lim g_main_lim, g_prompt_lim, g_nav_mix_lim;
 
 static void lim_reset(struct gain_lim* lim, double init_gain)
 {
@@ -1269,10 +1273,10 @@ static void lim_process(struct gain_lim* lim, int* l, int* r, int gain_q12)
 void audio_gain_poll(void)
 {
     static long long next_live, next_flash;
-    static int last = 4096, was_live = 0;
+    static int last = 4096, last_nav = 4096, last_db = 0, last_nav_db = 0, was_live = 0, was_nav_live = 0;
     const long long now = ms_now();
     char b[16];
-    int n, g = 4096, db = 0, have = 0;
+    int n, g = 4096, db = 0, have = 0, nav_have = 0, ng = 4096, ndb = 0;
     if (now < next_live)
         return;
     next_live = now + 50;
@@ -1283,37 +1287,76 @@ void audio_gain_poll(void)
         have = 1;
     } else if (was_live || now >= next_flash) {
         was_live = 0;
-        next_flash = now + 1000;
         n = file_read(GAIN_FILE, b, sizeof(b) - 1);
         have = 1;
     }
-    if (!have)
-        return;
+    if (have) {
+        if (n > 0) {
+            b[n] = 0;
+            db = atoi(b);
+            if (db < -24)
+                db = -24;
+            if (db > 24)
+                db = 24;
+            g = k_gain_q12[(db + 25) / 3];
+        }
+        if (g != last) {
+            say("audio: level x%.2f (%d dB in the settings)", g / 4096.0, n > 0 ? db : 0);
+            last = g;
+        }
+        last_db = n > 0 ? db : 0;
+        g_gain_q12 = g;
+    }
+    n = file_read(NAV_GAIN_LIVE, b, sizeof(b) - 1);
     if (n > 0) {
-        b[n] = 0;
-        db = atoi(b);
-        if (db < -24)
-            db = -24;
-        if (db > 24)
-            db = 24;
-        g = k_gain_q12[(db + 25) / 3];
+        was_nav_live = 1;
+        nav_have = 1;
+    } else if (was_nav_live || now >= next_flash) {
+        was_nav_live = 0;
+        n = file_read(NAV_GAIN_FILE, b, sizeof(b) - 1);
+        nav_have = 1;
     }
-    if (g != last) {
-        say("audio: level x%.2f (%d dB in the settings)", g / 4096.0, n > 0 ? db : 0);
-        last = g;
+    if (now >= next_flash)
+        next_flash = now + 1000;
+    if (nav_have) {
+        if (n > 0) {
+            b[n] = 0;
+            ndb = atoi(b);
+            if (ndb < -24)
+                ndb = -24;
+            if (ndb > 24)
+                ndb = 24;
+            ng = k_gain_q12[(ndb + 25) / 3];
+        }
+        if (ng != last_nav) {
+            say("audio: nav level x%.2f (%d dB in the settings)", ng / 4096.0, n > 0 ? ndb : 0);
+            last_nav = ng;
+        }
+        last_nav_db = n > 0 ? ndb : 0;
+        g_nav_gain_q12 = ng;
     }
-    g_gain_q12 = g;
+    if (have || nav_have) {
+        int sum_db = last_db + last_nav_db;
+        if (sum_db < -24)
+            sum_db = -24;
+        if (sum_db > 24)
+            sum_db = 24;
+        g_prompt_gain_q12 = k_gain_q12[(sum_db + 25) / 3];
+    }
 }
 
 static void mix_main(short* o, unsigned frames)
 {
     unsigned i;
     const int gain = g_gain_q12;
+    const int nav_gain = g_nav_gain_q12;
     pthread_mutex_lock(&g_m);
     for (i = 0; i < frames; ++i) {
         int ml = 0, mr = 0, pl = 0, pr = 0, l, r;
         const int m = q_take(&g_q[Q_MEDIA], &ml, &mr);
         const int p = !g_elsewhere && q_take(&g_q[Q_PROMPT], &pl, &pr);
+        if (p && nav_gain != 4096)
+            lim_process(&g_nav_mix_lim, &pl, &pr, nav_gain);
         if (p && g_duck > 0.25)
             g_duck -= 1.0 / 2400;
         else if (!p && g_duck < 1.0) {
@@ -1365,7 +1408,7 @@ static void mix_main(short* o, unsigned frames)
 static void mix_prompt(short* o, unsigned frames)
 {
     unsigned i;
-    const int gain = g_gain_q12;
+    const int gain = g_nav_gain_q12 == 4096 ? g_gain_q12 : g_prompt_gain_q12;
     pthread_mutex_lock(&g_m);
     for (i = 0; i < frames; ++i) {
         int l = 0, r = 0;

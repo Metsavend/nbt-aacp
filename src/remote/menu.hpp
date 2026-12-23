@@ -74,8 +74,10 @@ inline Str json(char running) {
     const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
     for (int i = 0; i < 3; ++i) lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + deviceRows(deviceList[i][0]) + "]}");
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
+    values += item(values, kNavGainAction, web::num((long long)(kGainMin + choiceGet(kNavGain) * kGainStep)));
     values += item(values, kDpiAction, web::num((long long)(kDpiMin + choiceGet(dpiChoice()) * kDpiStep)));
     gauges += item(gauges, kGainAction, "[" + web::Json::quote(kGain.name) + ",\" dB\"]");
+    gauges += item(gauges, kNavGainAction, "[" + web::Json::quote(kNavGain.name) + ",\" dB\"]");
     gauges += item(gauges, kDpiAction, "[" + web::Json::quote(kDpi.name) + ",\"\"]");
     for (size_t i = 0; i < sizeof(kButtons) / sizeof(kButtons[0]); ++i) buttons += item(buttons, kButtons[i].action, web::Json::quote(kButtons[i].does));
     for (size_t i = 0; i < sizeof(kNotHere) / sizeof(kNotHere[0]); ++i) grey += (grey.empty() ? "" : ",") + web::num((long long)kNotHere[i]);
@@ -127,6 +129,12 @@ inline Did act(unsigned action, int value, bool live, char running) {
         const int i = gaugeStep(value, kGainMin, kGainStep, kGain.n);
         if (live) writeGainLive(i);
         else { choiceSet(kGain, i); ramFile(kGainLive, false); }
+        return kDone;
+    }
+    if (action == kNavGainAction) {
+        const int i = gaugeStep(value, kGainMin, kGainStep, kNavGain.n);
+        if (live) writeNavGainLive(i);
+        else { choiceSet(kNavGain, i); ramFile(kNavGainLive, false); }
         return kDone;
     }
     if (action == kDpiAction) {

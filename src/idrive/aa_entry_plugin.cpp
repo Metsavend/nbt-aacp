@@ -993,6 +993,7 @@ public:
     unsigned shownUsb, shownForget, shownBt;   // the device lists as last sent: a sum over their rows (0: not yet)
     unsigned manageBtUses;                     // "Manage Bluetooth devices": its focus events used so far
     int shownGain;   // the Audio gain gauge's step as last set (-1: not yet)
+    int shownNavGain; // the Navigation gain gauge's step as last set (-1: not yet)
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
@@ -1022,7 +1023,7 @@ public:
         for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
         shownOverlayRow=shownForwards=shownHudElems=-1;
         shownUsb=shownForget=shownBt=0;manageBtUses=0;
-        shownGain=-1;shownDpi=-1;
+        shownGain=-1;shownNavGain=-1;shownDpi=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
     }
     bool holdFocused() const { return focusMask!=0; }
@@ -1066,7 +1067,7 @@ public:
             for(int i=0;i<kBoxCount;++i)shownBox[i]=-1;
             for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
             for(int c=0;c<kChoiceCount;++c)if(menuMask&kRowPage[c])shownChoice[c]=shownRow[c]=-1;   // a row's list and its options: on the row's page only (no table is freed)
-            shownGain=shownDpi=-1;
+            shownGain=shownNavGain=shownDpi=-1;
             if(menuMask&kOverlayPageBit)shownOverlayRow=-1;
             if(menuMask&kForwardPageBit)shownForwards=-1;
             if(menuMask&kHudElemPageBit)shownHudElems=-1;
@@ -1090,6 +1091,14 @@ public:
                 app->updateModel(kGainModel,kGainMin+v*kGainStep);
                 bmw::TextID tg(kGainText+v);app->updateModel(kGainTextModel,tg);
                 shownGain=v;
+            }
+        }
+        {   // "Navigation gain": the gauge's value in dB and its text
+            const int v=choiceGet(kNavGain);
+            if(v!=shownNavGain){
+                app->updateModel(kNavGainModel,kGainMin+v*kGainStep);
+                bmw::TextID tg(kNavGainText+v);app->updateModel(kNavGainTextModel,tg);
+                shownNavGain=v;
             }
         }
         {   // "Android Auto DPI": the gauge's value and its text
@@ -1618,6 +1627,26 @@ public:
         choiceSet(kGain,gaugeStep(db,kGainMin,kGainStep,kGain.n));
         unlink(kGainLive);
         e->shownGain=-1;   // the gauge's value and text again: the snapped step
+        e->showModels(false);
+        return true;
+    }
+    static bool navGainChangeAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int db;
+        if(!gaugeValue(p,"navigation gain change, dB",&db))return true;
+        const int i=gaugeStep(db,kGainMin,kGainStep,kNavGain.n);
+        writeNavGainLive(i);
+        e->app->updateModel(kNavGainModel,kGainMin+i*kGainStep);
+        bmw::TextID tg(kNavGainText+i);e->app->updateModel(kNavGainTextModel,tg);
+        return true;
+    }
+    static bool navGainAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int db;
+        if(!gaugeValue(p,"navigation gain gauge, dB",&db))return true;
+        choiceSet(kNavGain,gaugeStep(db,kGainMin,kGainStep,kNavGain.n));
+        unlink(kNavGainLive);
+        e->shownNavGain=-1;
         e->showModels(false);
         return true;
     }
@@ -4318,6 +4347,10 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     app->addHandler(kGainAction,onGain);
     bmw::ActionDelegate onGainChange={&entry,&Entry::gainChangeAction};
     app->addHandler(kGainChangeAction,onGainChange);
+    bmw::ActionDelegate onNavGain={&entry,&Entry::navGainAction};
+    app->addHandler(kNavGainAction,onNavGain);
+    bmw::ActionDelegate onNavGainChange={&entry,&Entry::navGainChangeAction};
+    app->addHandler(kNavGainChangeAction,onNavGainChange);
     bmw::ActionDelegate onDpi={&entry,&Entry::dpiAction};
     app->addHandler(kDpiAction,onDpi);
     bmw::ActionDelegate onAbout={&entry,&Entry::aboutFocus};
