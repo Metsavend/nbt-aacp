@@ -4,6 +4,7 @@ var resProtocolWebSockets = window.location.protocol == "https:" ? "wss" : "ws";
 var resAddress = window.location.hostname;
 var resPort = window.location.port ? window.location.port : (resProtocolWebSockets == "wss" ? 443 : 80);
 let addr = resProtocolWebSockets + "://" + resAddress + ":" + resPort;
+const wsTok = "[[_wsTok]]";
 var wentHome = false;
 var cbDisplayDefault = [];
 
@@ -171,7 +172,7 @@ function showToast(message, duration = 4000) {
 [[_restOfCode]]
 
 if ([[_withSocket]]) {
-    socket = new ReconnectingWebSocket(addr);
+    socket = new ReconnectingWebSocket(addr + "/?tok=" + wsTok);
     socket.binaryType = "arraybuffer";
     socket.onopen = (event) => {
         for (const cb of cbSocketOnOpen) cb(event);

@@ -1422,8 +1422,50 @@ Str uploadOpen(Upload* u, long long size) {
     u->fd = open(u->tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, u->program ? 0755 : 0644);
     return u->fd < 0 ? Str(strerror(errno)) : Str();
 }
+Str g_sessionToken;
+void rotateSessionToken() {
+    unsigned char b[16];
+    int fd = open("/dev/urandom", O_RDONLY);
+    bool ok = false;
+    if (fd >= 0) {
+        ok = read(fd, b, sizeof(b)) == (ssize_t)sizeof(b);
+        close(fd);
+    }
+    if (!ok) {
+        unsigned seed = (unsigned)time(NULL) ^ (unsigned)getpid() ^ (unsigned)(nowMs() & 0xFFFFFFFFu);
+        for (size_t i = 0; i < sizeof(b); ++i) {
+            seed = seed * 1103515245u + 12345u;
+            b[i] = (unsigned char)((seed >> 16) & 0xFFu);
+        }
+    }
+    char hex[33];
+    for (size_t i = 0; i < sizeof(b); ++i) snprintf(hex + i * 2, 3, "%02x", (unsigned)b[i]);
+    hex[32] = '\0';
+    g_sessionToken = hex;
+}
+const Str& sessionToken() {
+    if (g_sessionToken.empty()) rotateSessionToken();
+    return g_sessionToken;
+}
+bool hasSessionCookie(const Str& cookie) {
+    if (cookie.empty()) return false;
+    const Str needle = "nbt_sid=" + sessionToken();
+    size_t pos = cookie.find(needle);
+    while (pos != Str::npos) {
+        bool leftOk = (pos == 0 || cookie[pos - 1] == ' ' || cookie[pos - 1] == ';');
+        size_t end = pos + needle.size();
+        bool rightOk = (end == cookie.size() || cookie[end] == ';' || cookie[end] == ' ');
+        if (leftOk && rightOk) return true;
+        pos = cookie.find(needle, pos + 1);
+    }
+    return false;
+}
 bool allowed(const Conn* c, const web::Request& r) {
-    return web::authorized(r.header("authorization"), g_conf.user + ":" + g_conf.password);
+    (void)c;
+    if (web::authorized(r.header("authorization"), g_conf.user + ":" + g_conf.password)) return true;
+    if (hasSessionCookie(r.header("cookie"))) return true;
+    if (!r.query.empty() && web::fields(r.query)["tok"] == sessionToken()) return true;
+    return false;
 }
 void refuse(Conn* c) { respond(c, 401, "Unauthorized", "text/plain", "Unauthorized\n", "WWW-Authenticate: Basic realm=\"" APP_NAME "\"\r\n"); }
 void uploadEnd(Conn* c) {
@@ -1569,6 +1611,7 @@ Str pageScript() {
     char f[32];
     snprintf(f, sizeof(f), "%g", g_conf.fps);
     t["_fps"] = f;
+    t["_wsTok"] = sessionToken();
     snprintf(f, sizeof(f), "%g", g_conf.maxFps);
     t["_maxFps"] = f;
     t["_statsMs"] = num((long long)g_conf.statsMs);
@@ -1618,7 +1661,7 @@ void post(Conn* c, const web::Request& r) {
         else if (!conf::set(&test, "password", now).empty() || web::trim(now) != now)
             msg = "The new password needs 1 to 64 printable characters.";
         else if (!saveSetting("password", now)) msg = "Unable to change password. Please try again later.";
-        else { g_conf.password = now; say("web: %s changed the password", c->peer.c_str()); }
+        else { g_conf.password = now; rotateSessionToken(); say("web: %s changed the password", c->peer.c_str()); }
         redirect(c, back("password", msg));
     } else if (r.path == "/language") {
         if (!knownLanguage(f["language"]) || !saveSetting("language", f["language"])) {
@@ -1686,7 +1729,8 @@ void request(Conn* c, const web::Request& r) {
         updateTell(c);
         volumeTell(c);
     } else if (r.path == "/" || r.path == "/index.html" || r.path == "/default.html")
-        respond(c, 200, "OK", "text/html; charset=utf-8", pageHtml(), "Cache-Control: no-store\r\n");
+        respond(c, 200, "OK", "text/html; charset=utf-8", pageHtml(),
+                "Cache-Control: no-store\r\nSet-Cookie: nbt_sid=" + sessionToken() + "; Path=/; HttpOnly; SameSite=Lax\r\n");
     else if (r.path == "/static/default.js")
         respond(c, 200, "OK", "text/javascript; charset=utf-8", pageScript(), "Cache-Control: no-store\r\n");
     else if (r.path == "/menu") respond(c, 200, "OK", "application/json", menu::json(slotInUse()), "Cache-Control: no-store\r\n");
