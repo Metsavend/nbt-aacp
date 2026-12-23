@@ -96,6 +96,9 @@ const uint8_t k6waWhite = 0x04, k6waBlack = 0x0A, k6waRed = 0x0B;
 bool g_plain6wa = false;  // a 6WA with the plain layout (k6wa): BMW's pictures as made for its wide area 0x09 / 0x0A
 bool g_wide6wa = false;   // ... drawn into that area (not with hud-6wa-05: scaled into 0x05 / 0x06 there)
 const unsigned kHudSubs[] = { 0x09, 0x0A, 0x0B, 0x0F, 0x11, 0x13, 0x14 };
+// 2014 F15 CN 6WA Standard HUD (k6waStdHud): parent/child containers for bar 0x16 (from boot trace: 0x01->0x0B, 0x0F, 0x11->0x14, 0x16)
+// without touching 0x09/0x0A so they never overlay 0x05/0x06.
+const unsigned kStdHudSubs[] = { 0x0B, 0x0F, 0x11, 0x14, 0x15 };
 bool g_6wa = false, g_fastTx = false;
 // hud-6wa-05 (below): the 6WA's picture, made for the wide area, is scaled by g_hudScale about k6waCx / k6waCy (the
 // middle of BMW's arrow there, x 60..115) onto the HUD's centre g_hudCx / g_hudCy; the file's line S,CX,CY sets them.
@@ -665,6 +668,7 @@ void hudText(unsigned inst, const std::vector<unsigned>& cps) {
 // distance and unit (ASCII) in UTF-16 as SFGtoha's F15 showed them, then in Latin-1 as Rainer's F11 also got them
 void hudNumber(unsigned inst, const std::string& ascii) { hudText(inst, ctext::codePoints(ascii)); text(inst, ascii); }
 void hudSubs(bool on) { for (size_t i = 0; i < sizeof(kHudSubs) / sizeof(kHudSubs[0]); ++i) visible(kHudSubs[i], on); }
+void stdHudSubs(bool on) { for (size_t i = 0; i < sizeof(kStdHudSubs) / sizeof(kStdHudSubs[0]); ++i) visible(kStdHudSubs[i], on); }
 // the distance or its unit as BMW's controller sends them (0x850a0e4): the caller sends only a change; after a send the
 // field is made visible if it was hidden; no distance: hidden
 void distText(unsigned inst, const std::string& s, const std::string& was, bool utf16) {
@@ -687,7 +691,7 @@ void hide6wa(const ClusterLayout& layout) {
     }
     visible(layout.dist, false); visible(layout.unit, false);
     if (!layout.street) { text(k6waStreet, ""); visible(k6waStreet, false); }   // a plain 6WA's street line
-    if (layout.bar && !layout.street) visible(layout.bar, false);
+    if (layout.bar && !layout.street) { visible(layout.bar, false); stdHudSubs(false); }
     if (g_wide6wa) { visible(k6waWideA, false); visible(k6waWideB, false); visible(k6waWideBar, false); }
     clear6wa(layout);
 }
@@ -1860,7 +1864,7 @@ int main(int argc, char** argv) {
     const bool useStdHud = !colourHud && stdHud && g_6wa;
     const ClusterLayout& layout = colourHud ? kF15Hud : useStdHud ? k6waStdHud : k6wa;
     if (f15) printf("[cluster] colour HUD layout %s\n", colourHud ? "on" : "not used: no 6WA");
-    if (stdHud) printf("[cluster] 6WA standard HUD layout (0x05/0x06 + bar 0x13) %s\n", useStdHud ? "on" : "not used");
+    if (stdHud) printf("[cluster] 6WA standard HUD layout (0x05/0x06 + bar 0x16) %s\n", useStdHud ? "on" : "not used");
     hudConfig();
     g_hudProbe = !g_6wa && !g_hudDev;
     // the HUD mirror (superfun2k26, hud.on) copies the 6WB's instance numbers and geometry (HUD 82/02): not a 6WA's
@@ -2204,7 +2208,7 @@ int main(int argc, char** argv) {
                 // a plain 6WA: BMW's pictures' whole field 0x09 / 0x0A (above), the small pair left empty
                 g_plain6wa = !colourHud && !useStdHud;
                 g_wide6wa = g_plain6wa && !g_hud05;
-                if (layout.bar && !layout.street) visible(layout.bar, true);
+                if (layout.bar && !layout.street) { stdHudSubs(true); visible(layout.bar, true); }
                 // the small pair hidden too: it lies over the big one, and once swapped in it stayed on, its right edge
                 // (about x 190 of 0x09) shading our sign there (car 2026-12-18, also with the cluster's bar never used)
                 if (g_wide6wa) { clearInst(k6waWideA); clearInst(k6waWideB); visible(layout.drawA, false); visible(layout.drawB, false); }
@@ -2464,13 +2468,16 @@ int main(int argc, char** argv) {
                     const std::string street = ctext::street(topText, k6waStreetCols);
                     if (street != shown6waStreet) { streetText(k6waStreet, street); shown6waStreet = street; }
                 }
-                if (layout.bar) {   // the colour layout: BMW's bar (gvBar), full before MAIN, as the bar's
-                    if (hideBar) {
-                        if (!layout.street) {
-                            if (barShown) { visible(layout.bar, false); barShown = false; lastBar = -1; }
-                        } else if (lastBar != 0) { bar(0, layout.bar); lastBar = 0; }
+                if (layout.bar) {   // colour HUD (0x13) or 6WA Standard HUD (0x16): BMW's bar (gvBar)
+                    if (!layout.street) {
+                        if (!hideBar && ph >= 3 && btype != 3) {
+                            const int v = gvBar(n.dist);
+                            if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
+                            if (!barShown) { visible(layout.bar, true); barShown = true; }
+                        } else if (barShown) { visible(layout.bar, false); barShown = false; lastBar = -1; }
+                    } else if (hideBar) {
+                        if (lastBar != 0) { bar(0, layout.bar); lastBar = 0; }
                     } else {
-                        if (!layout.street && !barShown) { visible(layout.bar, true); barShown = true; }
                         const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;   // 0x13 stays visible for the texts (kHudSubs)
                         if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
                     }
