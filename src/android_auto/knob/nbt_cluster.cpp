@@ -763,7 +763,7 @@ void gvLoad() {
         if (e->d_name[0] != '.') gvFrom(std::string(kGvRoot) + "/" + e->d_name + "/bin");
     if (d) closedir(d);
     if (!g_gv[0].ok || (g_hudDev && !g_gv[1].ok)) gvFrom("builtin");
-    if (!g_gv[0].ok) printf("[gv] none: no arrows, the distance and the street only\n");
+    if (!g_gv[0].ok) printf("[gv] none: using built-in vector fallback arrows\n");
 }
 // a style setter (k: 0 21B, 1 218, 2 219) of the terminal OneTerminal picked, sent when the value changes
 void gvSet(unsigned inst, int k, uint16_t fkt, int v) {
@@ -867,10 +867,98 @@ gv::Items flagItems(double x0, double y0, double x1, double y1, bool poleRight) 
     return out;
 }
 
-// a display whose view did not load (no shape files) draws nothing: its items are none
+// Built-in vector fallback arrows used ONLY when BMW's .gv shape files are unavailable (!d.ok, e.g. early NBT_B13185A).
+// Draws clean white vector arrows inside BMW's 6WA arrow box (x 48..124, y 37..107, centred at 86,72).
+static gv::Item fallbackFill(const std::vector<carrow::V>& pts, uint32_t rgba = 0xFFFFFFFFu) {
+    gv::Item it;
+    it.kind = gv::kFill;
+    it.rgba = rgba;
+    it.colour = gv::fillIndex(rgba);
+    it.line = 0;
+    it.size = 0;
+    for (size_t i = 0; i < pts.size(); ++i) it.p.push_back(P(pts[i].x, pts[i].y));
+    return it;
+}
+
+static void fallbackAddArrow(gv::Items& out, const std::vector<carrow::V>& shaft, double halfW, double headW, double headL) {
+    if (shaft.size() < 2) return;
+    {
+        gv::Item it;
+        it.kind = gv::kFill;
+        it.rgba = 0xFFFFFFFFu;
+        it.colour = gv::fillIndex(it.rgba);
+        it.line = 0;
+        it.size = 0;
+        const carrow::Shape sh = carrow::ribbon(shaft, halfW);
+        for (size_t i = 0; i < sh.p.size(); ++i) it.p.push_back(P(sh.p[i].x, sh.p[i].y));
+        out.push_back(it);
+    }
+    const carrow::V tip = shaft.back(), prev = shaft[shaft.size() - 2];
+    const carrow::V dir = carrow::norm(carrow::mk(tip.x - prev.x, tip.y - prev.y));
+    const carrow::V perp = carrow::mk(-dir.y, dir.x);
+    const carrow::V base = carrow::mk(tip.x - dir.x * headL * 0.35, tip.y - dir.y * headL * 0.35);
+    const carrow::V apex = carrow::mk(tip.x + dir.x * headL * 0.65, tip.y + dir.y * headL * 0.65);
+    std::vector<carrow::V> head;
+    head.push_back(carrow::mk(base.x + perp.x * headW, base.y + perp.y * headW));
+    head.push_back(apex);
+    head.push_back(carrow::mk(base.x - perp.x * headW, base.y - perp.y * headW));
+    out.push_back(fallbackFill(head));
+}
+
+gv::Items fallbackArrowItems(int aa, bool hasAngle, long long angle) {
+    if (aa == -1) return gv::Items();
+    if (aa >= 39 && aa <= 42) return flagItems(52, 37, 128, 107, aa == 42);
+    if ((aa >= 31 && aa <= 34) || aa == 43 || aa == 44) return ownRing(aa == 32 || aa == 33 || aa == 43 || aa == 44);
+    gv::Items out;
+    const double cx = 86, by = 104, my = 72, ty = 46;
+    std::vector<carrow::V> path;
+    if (aa == 35 || aa == 37 || aa == 36 || aa == 38) {
+        /* U-turn left (35/37) or right (36/38) */
+        const double s = (aa == 36 || aa == 38) ? 1.0 : -1.0;
+        const double r = 16.0, ux = cx + s * r, uy = 60.0;
+        path.push_back(carrow::mk(cx - s * r, by));
+        for (int i = 0; i <= 8; ++i) {
+            const double a = (180.0 - i * 22.5) * M_PI / 180.0;
+            path.push_back(carrow::mk(ux - s * r * cos(a), uy - r * sin(a)));
+        }
+        path.push_back(carrow::mk(cx + s * r, 86.0));
+        fallbackAddArrow(out, path, 5.5, 13.0, 17.0);
+        return out;
+    }
+    double deg = 0.0;
+    if (hasAngle && angle != 0) {
+        deg = (double)angle;
+    } else if (aa == 3 || aa == 5 || aa == 11 || aa == 21 || aa == 23 || aa == 25 || aa == 27) {
+        deg = -35.0;
+    } else if (aa == 4 || aa == 6 || aa == 12 || aa == 22 || aa == 24 || aa == 26 || aa == 28) {
+        deg = 35.0;
+    } else if (aa == 7 || aa == 13 || aa == 15 || aa == 29) {
+        deg = -90.0;
+    } else if (aa == 8 || aa == 14 || aa == 16 || aa == 30) {
+        deg = 90.0;
+    } else if (aa == 9 || aa == 17) {
+        deg = -135.0;
+    } else if (aa == 10 || aa == 18) {
+        deg = 135.0;
+    }
+    if (fabs(deg) < 12.0) {
+        path.push_back(carrow::mk(cx, by));
+        path.push_back(carrow::mk(cx, ty));
+    } else {
+        const double s = deg > 0 ? 1.0 : -1.0;
+        const double bx = cx - s * 10.0;
+        path.push_back(carrow::mk(bx, by));
+        path.push_back(carrow::mk(bx, my));
+        path.push_back(carrow::at(carrow::mk(bx, my), deg, 30.0));
+    }
+    fallbackAddArrow(out, path, 6.0, 14.5, 19.0);
+    return out;
+}
+
+// a display whose view did not load (no shape files) falls back to built-in vector arrows
 gv::Items gvCompass(const gv::Display& d) { return d.ok ? gv::compass(d) : gv::Items(); }
 gv::Items gvSymbolOf(const gv::Display& d, int aa, bool hasAngle, long long angle) {
-    if (!d.ok) return gv::Items();
+    if (!d.ok) return fallbackArrowItems(aa, hasAngle, angle);
     int type; unsigned out;
     gv::fromAa(aa, hasAngle, angle, type, out);
     return gv::symbol(d, type, out);
@@ -2211,7 +2299,7 @@ int main(int argc, char** argv) {
             // an arrow to a dot), a near roundabout's ring with the exit number in it (BMW's near ring is pixelated there),
             // a plain turn's far arrow made big (gv::bigTurn). No arrow: an icon the AltScreen's reader does not know
             // (-1), and every manoeuvre where the head unit has no shape files (the distance and the street stay)
-            const bool flag = g_6wa && big >= 39 && big <= 42 && g_gv[0].ok, unknown = big == -1;
+            const bool flag = g_6wa && big >= 39 && big <= 42, unknown = big == -1;
             const int exitNumber = isRoundabout(big) && n.exitNo >= 1 && n.exitNo <= 19 ? n.exitNo : 0;
             // a 6WB's roundabout whose exit is known by its number alone (Waze's ring): BMW's symbol for it, a quarter turn
             // per exit as at a roundabout of four roads (owner 2026-12-22); without 1 to 4 BMW's small ring, no way shown
@@ -2278,6 +2366,7 @@ int main(int argc, char** argv) {
                             const gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
                             v.insert(v.end(), s.begin(), s.end());
                             numberOn = s;
+                            if (!g_gv[0].ok && isRoundabout(big)) ringNumber = true;
                         } else {   // a near view: its guiding arrow in its own pair where that is known; a roundabout's
                             // without it, its ring with the exit number in the middle (owner 2026-12-19)
                             const gv::Display& d = g_gvNear[0][kind];
