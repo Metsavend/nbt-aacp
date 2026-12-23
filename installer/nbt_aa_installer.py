@@ -1379,7 +1379,7 @@ def run_gui(args):
         btn_install.configure(text=tr('usb_write') if usb else tr('install'))
         btn_install.configure(state='disabled' if working else 'normal')
         btn_uninstall.configure(state='disabled' if working else 'normal')
-        for button in (btn_logs, btn_reboot):
+        for button in (btn_logs, btn_reboot, btn_unlock_ssh):
             button.configure(state='disabled' if working or usb else 'normal')
 
     def pump():
@@ -1515,11 +1515,12 @@ def run_gui(args):
         threading.Thread(target=work, daemon=True).start()
 
     def do_unlock_ssh():
-        if not messagebox.askyesno(APP_NAME, tr('confirm_unlock_ssh')):
+        nonlocal working
+        if working or not messagebox.askyesno(APP_NAME, tr('confirm_unlock_ssh')):
             return
-        for widget in widgets:
-            widget.configure(state='disabled')
-        log(tr('busy'))
+        working = True
+        apply_method()
+        log('--- ' + time.strftime('%H:%M:%S') + ' ' + tr('busy'))
 
         def work():
             try:
