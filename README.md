@@ -20,6 +20,8 @@ works too, with a small adapter or bridge board.
 
 <img src="docs/images/hud-3d-styles.gif" width="700" alt="Animated 5-Style 3D Windscreen HUD — Classic BMW, Modern 3D, Street 3D, Sport Hollow, Minimal Bold">
 
+*Simulated preview rendered from `hud_modern_3d.hpp` — exact layout, colours, and proportions may vary slightly depending on your BMW cluster (6WA/6WB) and HUD hardware.*
+
 [![Install](https://img.shields.io/badge/Install-2ea44f?style=for-the-badge&logo=githubactions&logoColor=white)](#install)
 [![Usage](https://img.shields.io/badge/Usage-0969da?style=for-the-badge&logo=readme&logoColor=white)](#usage)
 [![Compatibility](https://img.shields.io/badge/Compatibility-0969da?style=for-the-badge&logo=bmw&logoColor=white)](#compatibility)
