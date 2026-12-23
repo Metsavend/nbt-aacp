@@ -115,7 +115,26 @@ What owners reported, as of 2026-12-12. Add yours in [Compatibility Reports](../
 > unexpected restarts, or loss of other functionality. Read the [disclaimer](#disclaimer-and-limitation-of-liability)
 > and the [known limitations](#known-limitations) before proceeding.
 
-### Requirements (before you start)
+### Option A — USB Stick Install (No ENET cable, No SSH, No coding needed ✅)
+
+Verified live on real BMW NBT head units — you only need a **FAT32 (MBR) USB stick**:
+
+1. Download **`NBT-AndroidAuto-Installer-*.exe`** from [Releases](../../releases) and run it on Windows.
+2. Switch **Method** to **`USB stick`**, select your USB drive (e.g. `D:\`), tick:
+   - **`Format the drive as FAT32 first`** *(works up to 2 TB on Windows 11 24H2+; note: the USB stick must use an **MBR** partition table, not GPT)*.
+   - **`Install with SRM (without REMOTE_HMI coding)`** if your car does **not** have `REMOTE_HMI` / `TERMINAL_UI` coded.
+3. Click **`Write USB update`** — this writes and verifies **`UPD12345.BIN`** on the USB stick.
+4. In the car (**engine OFF, ignition ON, gear in P**, unplug other USB devices): plug the USB stick into the **armrest USB port**, wait ~15 seconds, and open **Settings → Software update → Update software → USB**.
+   - **Normal BMW messages to expect:** BMW's SWIP extractor unpacks our files in the background and then iDrive will typically display **`"Operation currently not available. Please try again later."`** (or *"Update incompatible"*). **This is completely normal** because `UPD12345.BIN` is not a BMW firmware update.
+5. **Unplug the USB stick** and **reboot iDrive** (hold the radio volume/power knob for ~25–30 seconds until the screen goes black and the BMW logo reappears).
+6. When iDrive boots up, a red stability check banner appears at the bottom: **`Checking new version for stability (2:00)...`** — **do not lock the car or turn off ignition** until the 2-minute countdown finishes!
+7. Once complete, hold <kbd>BACK</kbd> for 2 seconds to open CarPlay / Android Auto, then enable your phone under **OPTION → Settings → Connections** (and optionally enable **Web UI** / **SSH on port 8000** under **Developer Options** for future phone/Wi-Fi updates).
+
+---
+
+### Option B — Classic ENET / SSH Install
+
+#### Requirements (before you start)
 
 - [ ] **BMW with the original NBT**: a map name with **NEXT** and **HU_NBT** in coding tools (see the caution box above). CIC,
   NBT Evo and EntryNav are not supported.
