@@ -2284,7 +2284,7 @@ int main(int argc, char** argv) {
             if (hideDist) { d.number.clear(); d.unit.clear(); }
             if (g_6wa) {
                 const int hudLayout = hud3d::readHudLayout(); // 0=Classic BMW, 1=Modern 3D, 2=Street 3D, 3=Sport Hollow, 4=Minimal Bold
-                const bool modern3d = hudLayout > 0;
+                const bool modern3d = hudLayout > 0 || !g_gv[0].ok; // fall back to built-in Minimal Bold if BMW .gv files are missing
                 const std::string laneText = hideLanes ? std::string() : n.lanes;
                 const bool bigLanes3d = modern3d && !laneText.empty() && n.dist >= 0 && n.dist <= 300;
                 const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag
@@ -2331,7 +2331,7 @@ int main(int argc, char** argv) {
                         if (layout.lane && drawnHudLayout == 0) { clearInst(layout.lane); clearInst(layout.lane + 1); visible(layout.lane, false); visible(layout.lane + 1, false); }
                         g_xf = g_hud05;
                         hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, n.exitNo, lanes,
-                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout);
+                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout > 0 ? hudLayout : 4);
                         g_xf = false;
                         g_inst = kDraw;
                     } else {
