@@ -192,6 +192,13 @@ const char* const kBmwTitles[]={"Send BACK","Send MENU","Trigger shortcut 8","Do
 const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens iDrive's main menu",
                                "Press button 8 on the user programmable row",
                                "The session will remain on screen"};
+const char* const kHudModeValues[]={"auto","f15","6wa05","6wb"};
+const char* const kHudModeShown[]={"Automatic","6WA Colour HUD (F10/F11/F15)","6WA HUD Scale (F30/F31/F34/F25/F36)","6WB HUD Mirror"};
+const char* const kHudModeTitles[]={"Automatic","6WA Colour HUD (F10 / F11 / F15)","6WA HUD Scale (F30 / F31 / F34 / F25 / F36)","6WB HUD Mirror"};
+const char* const kHudModeAbout[]={"Detects 6WA colour HUD and 6WB HUD automatically",
+                                   "Forces full-colour windscreen HUD layout (cluster-f15-hud) *",
+                                   "Scales 6WA arrows into 0x05/0x06 to prevent HUD clipping (hud-6wa-05) *",
+                                   "Mirrors 6WB cluster navigation to HUD (hud.on) *"};
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
@@ -200,7 +207,8 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
-                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout}};
+                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout},
+                         {"cluster-f15-hud","HUD hardware mode",4,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeTitles,kHudModeAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
 // "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
 // ids as a row's from its base
@@ -226,7 +234,7 @@ static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
 //     cluster's overlay menu: None = no panel-at-start; All = decoder.panelsize "full"; Vehicle = decoder.panelpage2
 //     (the small box on its second page); Trip = neither. The session that runs follows at once
 //     (/fs/ram3/nbt-aa-panel-off, nbt-aa-panel-page2).
-const int kAudioSourceChoice=3, kVolumeChoice=4, kLayoutChoice=5, kBtChoice=6, kOverlayChoice=7;   // indexes in kChoices
+const int kAudioSourceChoice=3, kVolumeChoice=4, kLayoutChoice=5, kBtChoice=6, kOverlayChoice=7, kHudModeChoice=9;   // indexes in kChoices
 // "Audio gain" (Sound, user 2026-12-08): a gauge (component 930).
 // Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
 // on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
@@ -275,6 +283,13 @@ static inline int choiceGet(const Choice& c) {
     if(&c==&kChoices[kLayoutChoice])return flagSet(kFlagMini)?2:flagSet(kFlagSplit)?1:0;
     if(&c==&kChoices[kBtChoice])return flagSet(kFlagBtOn)?1:0;
     if(&c==&kChoices[kOverlayChoice])return !flagSet(kFlagPanelAuto)?3:flagSet(kFlagLarge)?2:flagSet(kFlagPanelPage2)?1:0;
+    if(&c==&kChoices[kHudModeChoice]){
+        char p[128];
+        pkgPath("cluster-f15-hud",p,sizeof(p));if(access(p,F_OK)==0)return 1;
+        pkgPath("hud-6wa-05",p,sizeof(p));if(access(p,F_OK)==0)return 2;
+        pkgPath("hud.on",p,sizeof(p));if(access(p,F_OK)==0)return 3;
+        return 0;
+    }
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
     if(read(fd,b,sizeof(b)-1)<0)b[0]=0;
@@ -305,6 +320,16 @@ static inline void choiceSet(const Choice& c,int i) {
     if(&c==&kChoices[kVolumeChoice]){
         flagWrite(kFlagNoVolume,i==2);
         if(i!=1){unlink(path);return;}
+    }
+    if(&c==&kChoices[kHudModeChoice]){
+        char p[128];
+        pkgPath("cluster-f15-hud",p,sizeof(p));unlink(p);
+        pkgPath("hud-6wa-05",p,sizeof(p));unlink(p);
+        pkgPath("hud.on",p,sizeof(p));unlink(p);
+        if(i==1){pkgPath("cluster-f15-hud",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0)close(fd);}
+        else if(i==2){pkgPath("hud-6wa-05",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){if(write(fd,"0.63,60,51\n",11)!=11){}close(fd);}}
+        else if(i==3){pkgPath("hud.on",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){if(write(fd,"0101 02 0\n",10)!=10){}close(fd);}}
+        return;
     }
     if(i==c.def){unlink(path);return;}
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
@@ -365,6 +390,8 @@ static inline bool resetAll() {
     for(int i=0;i<kFlags;++i){pkgPath(kFlagFile[i],path,sizeof(path));unlink(path);}
     for(size_t i=0;i<sizeof(kOldFlags)/sizeof(kOldFlags[0]);++i){pkgPath(kOldFlags[i],path,sizeof(path));unlink(path);}
     for(int c=0;c<kChoiceCount;++c){pkgPath(kChoices[c].file,path,sizeof(path));unlink(path);}
+    pkgPath("hud-6wa-05",path,sizeof(path));unlink(path);
+    pkgPath("cluster-f15-hud",path,sizeof(path));unlink(path);
     pkgPath(kGain.file,path,sizeof(path));unlink(path);
     ramFile(kGainLive,false);
     const Choice dpi=dpiChoice();

@@ -131,6 +131,7 @@ GERMAN = {
     300: 'Deinstallieren',
     301: 'CarPlay / Android Auto entfernen?',
     302: 'Deinstallation konnte nicht vorgemerkt werden',
+    303: 'HUD-Hardwaremodus',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -247,6 +248,7 @@ ENGLISH = {
     300: 'Uninstall',
     301: 'Uninstall CarPlay / Android Auto support?',
     302: 'Could not queue the uninstall',
+    303: 'HUD hardware mode',
 }
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)

@@ -113,6 +113,10 @@
       <raAction id="4169"/>
       <combinedAction id="4164"><actions><raAction id="4165"/><hmiAction id="4166" target="76"/></actions></combinedAction>
       <raAction id="4172"/>
+      <!-- HUD hardware mode (Navigation -> page 82) -->
+      <raAction id="4222"/>
+      <raAction id="4229"/>
+      <combinedAction id="4224"><actions><raAction id="4225"/><hmiAction id="4226" target="82"/></actions></combinedAction>
       <raAction id="1131"/>
       <raAction id="4404"/>
       <raAction id="3001"/>
@@ -269,6 +273,8 @@
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
       <raListModel id="4171" modelType="Choice"/>
+      <raListModel id="4221" modelType="Language"/>
+      <raListModel id="4228" modelType="Choice"/>
       <textIdModel id="6060" textId="290" preinst="false"/>
       <textIdModel id="6068" textId="298" preinst="false"/>
       <raBoolModel id="1132"/>
@@ -277,6 +283,7 @@
       <textIdModel id="6069" textId="299" preinst="false"/>
       <textIdModel id="6070" textId="300" preinst="false"/>
       <textIdModel id="6071" textId="301" preinst="false"/>
+      <textIdModel id="6072" textId="303" preinst="false"/>
       <raBoolModel id="3302"/>
       <raBoolModel id="3305"/>
       <raBoolModel id="789"/>
@@ -298,6 +305,7 @@
       <actionEvent id="4083" action="4084"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
+      <actionEvent id="4223" action="4224"/>
       <!-- "Manage Bluetooth devices": ten of them, used in turn (a focus event is refused from its 11th use on) -->
       <focusEvent id="4440" targetModel="4435"/>
       <focusEvent id="4441" targetModel="4435"/>
@@ -501,6 +509,15 @@
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
           <!-- page 61; greyed out while the car's GPS is not offered -->
           <button id="3100" action="3101" model="3102" text="Dead reckoning"/>
+          <!-- HUD hardware mode override (cluster-f15-hud / hud-6wa-05 / hud.on) -> page 82 -->
+          <list id="4220" model="4221" action="4222"/>
+        </components>
+      </hmiState>
+      <!-- HUD hardware mode (Navigation -> page 82) -->
+      <hmiState id="82" parentId="58" textModel="6072" text="HUD hardware mode">
+        <components>
+          <list id="4227" model="4228" action="4229"/>
+          <label id="5015" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
         </components>
       </hmiState>
       <!-- System -->
