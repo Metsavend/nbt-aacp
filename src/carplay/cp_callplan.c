@@ -57,7 +57,7 @@ int callplan_state(struct callplan* p, int status, int direction, uint32_t call,
     if (p->phase != CP_IDLE && call && !p->owner)
         p->owner = call;
     if (status == CS_DISCONNECTED || status == CS_DISCONNECTING) {
-        if (!p->disc_at)
+        if (!p->disc_at && p->phase != CP_IDLE)   /* with no call up it is nobody's end (test: the stray one) */
             p->disc_at = now ? now : 1;
     } else
         p->disc_at = 0;

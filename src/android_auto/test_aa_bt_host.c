@@ -35,9 +35,21 @@
 #define IAP_DEV_PATH "/tmp/nbt-tests/aa-bt-IAP1"
 #define AA_BT_RENEW_MS 1000
 static int fake_open(const char* path, int flags, ...);
+static ssize_t late_write(int fd, const void* data, size_t n);
 #define open fake_open
+#define write late_write
 #include "aa_bt.c"
 #undef open
+#undef write
+
+static volatile int g_late;                    /* WICOME's answer is read before the thread that asked runs on */
+static ssize_t late_write(int fd, const void* data, size_t n)
+{
+    const ssize_t w = write(fd, data, n);
+    if (g_late)
+        usleep(20000);
+    return w;
+}
 
 static int g_quiet_register;                   /* the UUID register gets no answer */
 static volatile int g_got_register, g_got_dereg;
@@ -326,6 +338,15 @@ static int runs(const struct wl_up* up)
     touch(NBT_BT_WAIT);
     ok &= check(until(&g_iap_asked, 1, 15000) && strstr(g_iap_call_text, "address='02:1A:2B:3C:4D:5"),
                 "iPhone: a list that cannot be read: the ticked phones asked");
+    finish();
+
+    /* the same calls from the main thread, each answered before its write() returns there */
+    begin(up, 0, 1);
+    g_late = 1;
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_renewals, 2, 6000), "renewal: an answer that is faster than the call");
+    ok &= check(until(&g_iap_asked, 1, 9000), "iPhone: the same");
+    g_late = 0;
     finish();
 
     /* the phone unticked during CarPlay: the services go only after its link; a link that stays: not at all */

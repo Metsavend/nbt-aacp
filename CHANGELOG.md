@@ -19,6 +19,11 @@ Settings > About shows it for each slot.
 - A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
 - Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
   names and values: seen on the emulator.
+- The Bluetooth services are not renewed in the same second the paired phones are asked for: an iPhone was turned down
+  then and asked again only 3 s later: host.
+- Bluetooth: an answer that comes faster than the call returns is still taken as ours. It was lost, and Android Auto's
+  service was then gone till the next renewal, up to 30 s (found by BainHAMMER, discussion 243): host.
+- Menu: a page sends iDrive the option lists of its own rows only, not all nine each time (also his): not tried.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 
@@ -67,9 +72,19 @@ switched on.
   within 1 LSB of floating point (host).
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
-- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22),
-  nor for the 7.5 s of iDrive's drive-mode popup (Comfort / Sport / Eco Pro): the picture stays over it. Warnings (Check
-  Control) still take the picture away: host.
+- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22).
+- iDrive's drive mode screen (Comfort / Sport / Eco Pro) opens straight over the live picture and goes straight back to
+  it, as with BMW's own video, with no empty page before or after it: emulator. Its other popups (Check Control) take the
+  same way: not tried.
+- MENU pressed just as the picture comes back is no longer lost, with an empty page left on the screen: emulator.
+- After reversing, the picture waits for BMW's camera stream to close; before it, it could restart the head unit: host.
+- CarPlay / Android Auto that connected while the parking display was open comes up when that closes: host.
+- MEDIA, TEL and NAV under "Forward buttons" go straight to CarPlay / Android Auto: iDrive no longer gets the key, so its
+  own page does not show first (0.26 to 1.85 s before, car 2026-12-22). On software where the place is not known they are
+  undone with BACK as before: emulator.
+- MENU right after a redirected MEDIA / NAV / TEL key is no longer taken back: host.
+- The music stays paused while the car's own voice dialog is open (short press of the steering wheel's voice button): host.
+- CarPlay: a call in an app (WhatsApp, FaceTime) keeps the car's telephone sound to its end: host.
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
 **The controller's touchpad** (Interaction > "Use controller touchpad in CarPlay / Android Auto", off by default)

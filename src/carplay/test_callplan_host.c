@@ -136,6 +136,16 @@ static void last_call_over(void)
     callplan_state(&p, CS_DISCONNECTED, 0, B, 9500);   /* as the iPhone's first update of a session: no call seen */
     expect("a disconnected of no call seen: still heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
 
+    /* car 2026-12-22 (carplay-1.log): a "disconnected" as the session started (59.785), no call since; an app's call
+     * without any call state at 568.473 went off the call path 33 ms after it was up and was in the media mix for 122 s */
+    callplan_init(&p);
+    callplan_state(&p, CS_DISCONNECTED, 0, 0, 59785);
+    callplan_telephony(&p, 1, 568473);
+    expect("a stray disconnected, then a stream: up", callplan_tick(&p, 1, 570247), CPA_CALL_UP);
+    expect("it stays up", callplan_tick(&p, 1, 570280), 0);
+    expect("20 s later too", callplan_tick(&p, 1, 590000), 0);
+    expect("down at its end", callplan_telephony(&p, 0, 692877), CPA_CALL_DOWN | CPA_MIC_FREE);
+
     callplan_init(&p);
     callplan_state(&p, CS_SENDING, OUT, A, 0);
     callplan_telephony(&p, 1, 500);

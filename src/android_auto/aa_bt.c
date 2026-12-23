@@ -664,7 +664,6 @@ static int aa_on_its_way(void) { return access(AA_BT_PHONE_FILE, F_OK) == 0; }
 static int prep_start(int kind, const char* address)
 {
     const long long now = now_ms();
-    int id;
     pthread_mutex_lock(&g_m);
     if (g_prep.kind || ((g_aa_dereg_call >= 0 || g_aa_reg_call >= 0 || g_iap_reg_call >= 0) && now - g_reg_sent < 3000)) {
         pthread_mutex_unlock(&g_m);
@@ -672,14 +671,10 @@ static int prep_start(int kind, const char* address)
     }
     g_prep.kind = kind;
     g_prep.step = 1;
-    g_prep.call = 0;   /* taken */
     g_prep.at = now;
     snprintf(g_prep.address, sizeof(g_prep.address), "%s", address);
-    pthread_mutex_unlock(&g_m);
-    id = gcf_call("BSS_GAP_SppUuidDeregister name='%s'", kind == 1 ? IAP_SERVICE : AA_BT_SERVICE);
-    pthread_mutex_lock(&g_m);
-    if (g_prep.kind == kind && g_prep.step == 1 && g_prep.call == 0)
-        g_prep.call = id;
+    /* sent under g_m, as aa_bt_tick()'s: bt_thread may read the answer before the call returns here */
+    g_prep.call = gcf_call("BSS_GAP_SppUuidDeregister name='%s'", kind == 1 ? IAP_SERVICE : AA_BT_SERVICE);
     pthread_mutex_unlock(&g_m);
     return 1;
 }
@@ -1015,7 +1010,8 @@ void aa_bt_tick(void)
     }
     idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !g_prep.kind;
     renew = up && (waits || coming);   /* on its way, but not there yet: it may have failed to join */
-    if (idle && (renew || !coming) && now >= g_reg_next) {
+    /* not along with the list: its answer comes before theirs, and prep_start() turns the iPhone down till they are in */
+    if (idle && !do_list && (renew || !coming) && now >= g_reg_next) {
         do_reg = 1;
         g_reg_next = now + AA_BT_RENEW_MS;
     }
@@ -1040,12 +1036,10 @@ void aa_bt_tick(void)
         }
     }
     if (do_reg) {
-        const int a = gcf_call(REGISTER_IAP);
-        const int b = renew ? gcf_call("BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "'") : gcf_call(REGISTER_AA);
-        pthread_mutex_lock(&g_m);
-        g_iap_reg_call = a;
-        g_aa_dereg_call = renew ? b : -1;   /* deregister_answer() registers it */
-        g_aa_reg_call = renew ? -1 : b;
+        pthread_mutex_lock(&g_m);   /* over the calls too: an answer finds its id */
+        g_iap_reg_call = gcf_call(REGISTER_IAP);
+        g_aa_dereg_call = renew ? gcf_call("BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "'") : -1;   /* deregister_answer() registers it */
+        g_aa_reg_call = renew ? -1 : gcf_call(REGISTER_AA);
         g_reg_sent = now;
         pthread_mutex_unlock(&g_m);
     }

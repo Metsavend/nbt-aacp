@@ -78,10 +78,23 @@ Inside `nbt_decoder`:
   keep-alive does (`CP_ALIVE`: nbt_carplay writes one into the FIFO at each of its empty screen messages, one a second). Hiding waits 400 ms so short page changes do not
   blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
   assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). The plugin takes the hidden flag away
-  first thing when its page is back, and leaves it away over iDrive's drive-mode popup (`drivePopup`, `pdc_state.hpp`): the
-  popup is behind the picture for its 8 s and has the controller, so a push reaches it as well as the phone (in Sport it
-  opens BMW's "Configure Sport"; car 2026-12-22). Any other popup (Check Control) hides the picture as before. Position, size, z-order and
-  visibility are set again every 2 s.
+  first thing when its page is back. Position, size, z-order and visibility are set again every 2 s.
+- **Under iDrive's popups:** in front of iDrive's window (z 64; iDrive's is 256, the lower one is in front) the picture
+  would cover them, so until 2026-12-22 it was hidden for their time, and a Comfort / Sport popup stood on an empty page for
+  8 s. BMW's own video (1052, TV and camera) is always behind iDrive's window: the page has a see-through layer
+  (`layerrectangle2d`, painted with alpha 0) and iDrive draws its popups over the video. iDrive's page type for a phone's
+  screen (`<terminalUI>`, our page 13) has that layer too, over the whole page. Its property 49
+  (`TERMINALUI_VIDEMODEVISIBLE`) switches it on, and the plugin does so while a session shows its picture
+  (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so the plugin's copy of
+  the car's rules has it unblocked from the start, from the left edge on, and the page's two side pictures ("press MENU
+  to exit"), which would lie over the phone's, off the display (`rules_patch.hpp`, `seeThroughPage`). While
+  the page is on the screen without the focus (a popup, the option panel, or iDrive changing pages) the plugin sets
+  `/fs/ram3/nbt-aa-behind` (`behind()`) and the picture goes to z 300: behind iDrive's window, before its map and camera
+  windows (511 on). The phone keeps sending, the controller belongs to iDrive. The drive mode screen and the option panel
+  cover the whole page themselves, so the picture shows only up to their first frame and again from the page's next one.
+  Its focus back: behind for 1 s more, while iDrive moves its popup out. The page gone: hidden at once; an iDrive key
+  (MENU, MEDIA ...): 1 s later. Never behind with reverse or the parking assistant (the camera is further back). On a
+  head unit whose rules file has that page type in another form the picture is hidden for a popup as before.
 - `SIGTERM` hides the window, closes the car stream (`VideoStreamDestroy`, `VideoBufferDestroy`, `VideoClose`; also
   when hardware decoding is given up) and ends the program with `_exit()`; returning through `NvKdLaunch` crashed in
   the libraries' cleanup. Without the close the stream stayed in the window server after the process ended, as it
@@ -95,6 +108,13 @@ quickly, usually from the second reverse of a boot on (the first is slower: BMW'
 first). So the picture goes as soon as reverse is engaged, which leaves about half a second of silence before the
 camera's stream. In the system log, "missed frame mode on" should come before the camera's "NEW STREAM" at every
 reverse.
+
+The same stop comes on the way back when a picture of ours is handed over before the camera's stream is closed (the
+window server's code run as a model, 2026-12-22: a stop in 4 to 10 of 10 tries with the first picture 1 to 60 ms before
+the close, none after it; the car's one recorded exit had it after). So the decoder listens to the window server
+(`wal::WalListener`, its "window created / destroyed" events go to every client) and shows our window again only once the
+stream of window 1052 is closed, at most 3 s after our page is back. Its log says "BMW's video: stream closed" before
+"window: shown". Not tried in the car.
 
 `nbt_decoder --bench FILE` decodes a recorded stream as fast as possible and prints the rate, without the display.
 

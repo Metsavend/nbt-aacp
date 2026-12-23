@@ -91,6 +91,7 @@
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
+#define BEHIND_FILE "/fs/ram3/nbt-aa-behind"   /* the plugin's behind(): the picture behind iDrive's window */
 #define STATE_FILE "/fs/ram3/nbt-aa-state"
 #define LAYER_VIDEO 1052
 #define STREAM_ID (-28)   /* -> layer 1024, EARLYVIDEO */
@@ -132,6 +133,7 @@ typedef uint32_t (*nvva_sem_acq_fn)(void*, void*);
 typedef void (*nvva_sem_rel_fn)(void*, void*, uint32_t);
 typedef void (*nvva_kickoff_fn)(void*);
 typedef void* (*wal_create_fn)(void);
+typedef void* (*wal_listen_fn)(void* listener);
 typedef void (*wal_place_fn)(void*, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long);
 typedef void (*wal_order_fn)(void*, const void*, unsigned long);
 typedef void (*wal_visible_fn)(void*, unsigned long, int);
@@ -242,7 +244,8 @@ static struct {
     long long away_at;   /* the last moment our page was not on the screen (nbt_picture_stale.h) */
     int running, stale_said;
     long long last_alive;   /* the phone's last keep-alive (CP_ALIVE): its last picture stands */
-} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0};
+    int behind;   /* shown behind iDrive's window */
+} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 
 /* the window and the subpicture are changed by the main thread (window_policy, a new or reconfigured stream, the end
  * of a session) and by the notice thread (notice_apply): one at a time. Taken before g_box.lock, never after it.
@@ -347,6 +350,36 @@ static void on_signal(int sig)
 
 /* ---- car: video and window ---- */
 
+/* BMW's own video (window 1052: the camera, TV) has a stream open: the window server's events to every client
+ * (wal::WalListener), its close included. Our first picture has to come after that close (window_policy_locked). */
+static volatile int g_bmw_video;
+static void* g_wal_methods[16];
+static struct { void** methods; } g_wal_listener = {g_wal_methods};
+static void bmw_video(unsigned long id, int open)
+{
+    if (id != LAYER_VIDEO)
+        return;
+    g_bmw_video = open;
+    say("BMW's video: stream %s", open ? "open" : "closed");
+}
+static void wal_created(void* self, unsigned long id) { (void)self; bmw_video(id, 1); }
+static void wal_destroyed(void* self, unsigned long id) { (void)self; bmw_video(id, 0); }
+/* the listener's methods: the two at their places in the library's own table, found by name, the rest do nothing.
+ * 0: not there, no listener */
+static int wal_methods(void* const* table, const void* created, const void* destroyed)
+{
+    int found = 0;
+    for (int i = 0; i < 16; ++i)
+        g_wal_methods[i] = (void*)callback_nothing;
+    for (int i = 0; table && created && destroyed && i < 8; ++i) {   /* table[0], [1]: offset and type */
+        if (table[2 + i] == created)
+            g_wal_methods[i] = (void*)wal_created, ++found;
+        if (table[2 + i] == destroyed)
+            g_wal_methods[i] = (void*)wal_destroyed, ++found;
+    }
+    return found == 2;
+}
+
 static int car_open(void)
 {
     void* lib = dlopen("libnmsdk.so", RTLD_NOW | RTLD_GLOBAL);
@@ -375,6 +408,7 @@ static int car_open(void)
     if (!wal)
         wal = dlopen("libwal_nvidia.so", RTLD_NOW | RTLD_GLOBAL);
     wal_create_fn create = wal ? (wal_create_fn)dlsym(wal, "_ZN3wal15WalHmiInterface9createPtrEv") : 0;
+    wal_listen_fn listen = wal ? (wal_listen_fn)dlsym(wal, "_ZN3wal15WalHmiInterface9createPtrERNS_11WalListenerE") : 0;
     if (create) {
         g_car.place = (wal_place_fn)dlsym(wal, "_ZN3wal15WalHmiInterface24setWindowPositionAndSizeEmmmmm");
         g_car.order = (wal_order_fn)dlsym(wal, "_ZN3wal15WalHmiInterface9setZOrderEPKNS0_12OrderTypeDefEm");
@@ -389,7 +423,10 @@ static int car_open(void)
             }
         }
         if (g_car.place && g_car.order && g_car.visible)
-            g_car.wal = create();
+            g_car.wal = listen && wal_methods((void* const*)dlsym(wal, "_ZTVN3wal11WalListenerE"),
+                                              dlsym(wal, "_ZN3wal11WalListener16evtWindowCreatedEm"),
+                                              dlsym(wal, "_ZN3wal11WalListener18evtWindowDestroyedEm"))
+                            ? listen(&g_wal_listener) : create();
     }
     if (!g_car.wal)
         say("window: libwal_nvidia.so not usable, the picture cannot be shown");
@@ -479,6 +516,11 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
 
 static int car_stream(int w, int h) { return car_stream_with(w, h, 0, SURFACES, 0, 0, h); }
 
+/* behind iDrive's window (its z is its id, 256; the lower one is in front) and before its map and camera windows (511 on,
+ * dumpWindowIds in the car's log 2026-12-22): where BMW has its own video, seen through the page (aa_entry_plugin.cpp,
+ * behind()) */
+enum { Z_BEHIND = 300 };
+
 static void window_set(int show)
 {
     if (!g_car.wal)
@@ -486,7 +528,7 @@ static void window_set(int show)
     if (show) {
         /* OrderTypeDef (libwal_nvidia setZOrder): window id, then the z value as 16 bits; sent to WalServer. z 64, not 0:
          * another NBT project (2026-11-26) found z 0 has side effects in WalServer and uses 64 */
-        const struct { uint32_t id; uint16_t z, pad; } order = {(uint32_t)g_car.window, 64, 0};
+        const struct { uint32_t id; uint16_t z, pad; } order = {(uint32_t)g_car.window, g_win.behind ? Z_BEHIND : 64, 0};
         g_car.place(g_car.wal, g_car.window, 0, 0, (unsigned long)g_opt.width, (unsigned long)g_opt.height);
         g_car.order(g_car.wal, &order, 1);
     }
@@ -3364,7 +3406,8 @@ static void notice_apply(long long now)
 {
     notice_read(now);
     const int phone = g_win.shown == 1;
-    const int camera = g_notice.state != NOTICE_NONE && !phone ? camera_coming(now) : 0;
+    /* iDrive's camera display stays seconds longer than the parking assistant's "on": its stream counts too */
+    const int camera = g_notice.state != NOTICE_NONE && !phone ? camera_coming(now) || g_bmw_video : 0;
     const char* why = g_notice.state == NOTICE_NONE ? 0
                       : !g_car.ready || !g_panel.ok || !g_sub.frame
                           ? "no car stream yet (the boot picture or the first phone picture) or no subpicture"
@@ -3578,7 +3621,9 @@ static void* display_thread(void* arg)
             /* on the clock g_box.posted waits on (main()): the car sets its calendar clock while it runs, and a
              * wait against that one ends far too early or, after a step back, that much too late: no repeats then,
              * and the car fades a window that gets no picture */
-            const long wait_ms = phone ? g_opt.repeat_ms : NOTICE_REPEAT_MS;
+            /* behind iDrive's window: the window server draws at our stream's pace (WalServer 0x8055b34), so iDrive's
+             * popup over a still phone screen would move at 20 frames a second */
+            const long wait_ms = !phone ? NOTICE_REPEAT_MS : g_win.behind && g_opt.repeat_ms > 16 ? 16 : g_opt.repeat_ms;
             struct timespec until;
             clock_gettime(g_wait_clock, &until);
             until.tv_nsec += wait_ms % 1000 * 1000000;
@@ -3764,11 +3809,17 @@ static void window_policy_locked(void)
     const int camera = camera_coming(now);   /* 2: reverse just engaged, 1: parking assistant on */
     /* a picture of this session first: the stream still holds the previous session's last one */
     const int page = access(HIDDEN_FILE, F_OK) != 0;
-    int show = g_win.last_picture && page && session_running(now) && !debug_interaction(now) && camera != 2;
-    if (!page)
+    const int behind = !camera && access(BEHIND_FILE, F_OK) == 0, was_behind = g_win.behind;
+    int show = g_win.last_picture && (page || behind) && session_running(now) && !debug_interaction(now) && camera != 2;
+    if (!page && !behind)
         g_win.away_at = now;
     /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
     const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
+    /* back from the camera: BMW closes its stream a moment after our page is back, and a picture of ours before that
+     * close stops the window server (buffer[curr].m_bufLock, the head unit resets; DECODER.md). 3 s at most, for a
+     * video BMW leaves open */
+    if (g_win.shown != 1 && g_bmw_video && now - g_win.away_at < 3000)
+        show = 0;
     if (show && picture_stale(now, seen, g_win.away_at, g_opt.stale_ms)) {
         if (!g_win.stale_said)
             say("window: no picture for %ld ms, hidden", g_opt.stale_ms);
@@ -3780,15 +3831,17 @@ static void window_policy_locked(void)
     else {
         if (!g_win.hide_from)
             g_win.hide_from = now + 400;
-        if (g_win.shown == 1 && now < g_win.hide_from && !camera)
+        if (g_win.shown == 1 && now < g_win.hide_from && !camera && !was_behind)   /* behind: iDrive's page is over it */
             show = 1;   /* not yet */
     }
-    if (!g_car.ready || (show == g_win.shown && now < g_win.refresh_at)) {
+    if (show)
+        g_win.behind = behind;
+    if (!g_car.ready || (show == g_win.shown && g_win.behind == was_behind && now < g_win.refresh_at)) {
         panel_policy();
         return;
     }
-    if (show != g_win.shown)
-        say("window: %s%s", show ? "shown" : "hidden",
+    if (show != g_win.shown || g_win.behind != was_behind)
+        say("window: %s%s", !show ? "hidden" : g_win.behind ? "behind iDrive's" : "shown",
             show || !camera ? "" : camera == 2 ? " at once (reverse)" : " at once (parking assistant)");
     if (!g_notice_started)
         window_set(show);
