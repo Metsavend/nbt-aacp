@@ -684,24 +684,30 @@ def format_fat32(root, log=print):
     if letter == 'C':
         raise InstallError('refusing to format C:')
     info0 = volume_info(drive_root)
-    if info0 and info0.get('total', 0) > 32 * 1024 ** 3:
-        raise InstallError('%s is larger than 32 GB; Windows built-in tools only format FAT32 up to 32 GB '
-                           '(use a smaller stick or a third-party FAT32 formatter)' % drive_root)
+    total = info0.get('total', 0) if info0 else 0
+    if total > 2 * 1024 ** 4:
+        raise InstallError('%s is larger than 2 TB (the FAT32 maximum)' % drive_root)
+    over_32g = total > 32 * 1024 ** 3
+    win_build = getattr(sys.getwindowsversion(), 'build', 0) if hasattr(sys, 'getwindowsversion') else 0
+    if over_32g and win_build < 26100:
+        raise InstallError('%s is larger than 32 GB; Windows built-in tools before Windows 11 24H2 only format '
+                           'FAT32 up to 32 GB (use a smaller stick or a third-party FAT32 formatter)' % drive_root)
     log('formatting %s as FAT32 (all data on it will be erased)...' % drive_root)
     errors = []
     formatted = False
-    ps = ("$ErrorActionPreference='Stop'; "
-          "Format-Volume -DriveLetter '%s' -FileSystem FAT32 -NewFileSystemLabel 'NBT_AA' "
-          "-Confirm:$false -Force | Out-Null" % letter)
-    try:
-        r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
-        if r.returncode == 0:
-            formatted = True
-        else:
-            errors.append('Format-Volume: ' + r.stdout.decode('utf-8', 'replace').strip()[:300])
-    except (OSError, subprocess.SubprocessError) as exc:
-        errors.append('powershell: %s' % exc)
+    if not over_32g:
+        ps = ("$ErrorActionPreference='Stop'; "
+              "Format-Volume -DriveLetter '%s' -FileSystem FAT32 -NewFileSystemLabel 'NBT_AA' "
+              "-Confirm:$false -Force | Out-Null" % letter)
+        try:
+            r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+            if r.returncode == 0:
+                formatted = True
+            else:
+                errors.append('Format-Volume: ' + r.stdout.decode('utf-8', 'replace').strip()[:300])
+        except (OSError, subprocess.SubprocessError) as exc:
+            errors.append('powershell: %s' % exc)
     if not formatted:
         try:
             r = subprocess.run(['format.com', letter + ':', '/FS:FAT32', '/Q', '/Y', '/V:NBT_AA'],
@@ -713,6 +719,10 @@ def format_fat32(root, log=print):
         except (OSError, subprocess.SubprocessError) as exc:
             errors.append('format.com: %s' % exc)
     if not formatted:
+        if over_32g:
+            raise InstallError('could not format %s (>32 GB) as FAT32 (try running as administrator, or use a '
+                               'smaller stick / third-party FAT32 formatter): %s'
+                               % (drive_root, '; '.join(errors) or 'format command failed'))
         raise InstallError('could not format %s as FAT32 (run as administrator?): %s'
                            % (drive_root, '; '.join(errors) or 'format command failed'))
     info = None
