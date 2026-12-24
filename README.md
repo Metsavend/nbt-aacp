@@ -16,11 +16,15 @@ works too, with a small adapter or bridge board.
 
 <img src="docs/images/carplay-on-nbt.jpg" width="700" alt="CarPlay on the BMW NBT screen">
 
-### 5-Style 3D Windscreen HUD (Live Switchable)
+### 5-Style 3D Windscreen HUD & 6WB/6WA Cluster (Live Switchable)
+
+<img src="docs/images/hud-6wb-5styles.jpg" width="900" alt="Real BMW 6WB Cluster & Colour HUD Firmware — Classic BMW, Modern 3D, Street 3D, Sport Hollow, Minimal Bold">
+
+*Real BMW 6WB cluster & colour HUD firmware running all 5 navigation styles live (with rounded BMW/DIN speed & camera badges).*
 
 <img src="docs/images/hud-3d-styles.gif" width="700" alt="Animated 5-Style 3D Windscreen HUD — Classic BMW, Modern 3D, Street 3D, Sport Hollow, Minimal Bold">
 
-*Simulated preview rendered from `hud_modern_3d.hpp` — exact layout, colours, and proportions may vary slightly depending on your BMW cluster (6WA/6WB) and HUD hardware.*
+*Animated preview rendered from `hud_modern_3d.hpp`.*
 
 [![Install](https://img.shields.io/badge/Install-2ea44f?style=for-the-badge&logo=githubactions&logoColor=white)](#install)
 [![Usage](https://img.shields.io/badge/Usage-0969da?style=for-the-badge&logo=readme&logoColor=white)](#usage)

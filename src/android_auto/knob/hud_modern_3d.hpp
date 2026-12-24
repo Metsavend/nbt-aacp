@@ -254,29 +254,41 @@ inline void strokeSeg(double x0, double y0, double x1, double y1, double halfW) 
     polyline(q, 3);
 }
 
+inline void drawRoundedChain(const double* pts, int n, double x0, double y0, double sc, double halfW) {
+    for (int i = 0; i + 1 < n; ++i) {
+        strokeSeg(x0 + pts[i * 2] * sc,     y0 + pts[i * 2 + 1] * sc,
+                  x0 + pts[(i + 1) * 2] * sc, y0 + pts[(i + 1) * 2 + 1] * sc, halfW);
+    }
+}
+
 inline void drawFilledGlyph(char c, double x0, double y0, double sc, double halfW) {
-    static const int segs[10][7] = {
-        {1,1,1,0,1,1,1}, // 0
-        {0,0,1,0,0,1,0}, // 1
-        {1,0,1,1,1,0,1}, // 2
-        {1,0,1,1,0,1,1}, // 3
-        {0,1,1,1,0,1,0}, // 4
-        {1,1,0,1,0,1,1}, // 5
-        {1,1,0,1,1,1,1}, // 6
-        {1,0,1,0,0,1,0}, // 7
-        {1,1,1,1,1,1,1}, // 8
-        {1,1,1,1,0,1,1}  // 9
-    };
-    if (c < '0' || c > '9') return;
-    const int* s = segs[c - '0'];
-    const double w = 4.0 * sc, h = 8.0 * sc, m = 4.0 * sc;
-    if (s[0]) strokeSeg(x0,     y0,     x0 + w, y0,     halfW);
-    if (s[1]) strokeSeg(x0,     y0,     x0,     y0 + m, halfW);
-    if (s[2]) strokeSeg(x0 + w, y0,     x0 + w, y0 + m, halfW);
-    if (s[3]) strokeSeg(x0,     y0 + m, x0 + w, y0 + m, halfW);
-    if (s[4]) strokeSeg(x0,     y0 + m, x0,     y0 + h, halfW);
-    if (s[5]) strokeSeg(x0 + w, y0 + m, x0 + w, y0 + h, halfW);
-    if (s[6]) strokeSeg(x0,     y0 + h, x0 + w, y0 + h, halfW);
+    // Smooth rounded BMW/DIN-style vector digits on a 4 x 8 grid
+    static const double d0[] = { 2.0,0.0, 3.3,0.4, 4.0,1.6, 4.0,6.4, 3.3,7.6, 2.0,8.0, 0.7,7.6, 0.0,6.4, 0.0,1.6, 0.7,0.4, 2.0,0.0 };
+    static const double d1[] = { 0.8,1.5, 2.3,0.0, 2.3,8.0 };
+    static const double d2[] = { 0.2,1.9, 0.9,0.5, 2.1,0.0, 3.4,0.5, 4.0,1.6, 3.8,2.9, 2.7,4.3, 0.1,7.9, 4.0,7.9 };
+    static const double d3a[] = { 0.3,1.3, 1.1,0.3, 2.2,0.0, 3.4,0.5, 3.9,1.6, 3.5,2.9, 2.5,3.7, 1.5,3.8 };
+    static const double d3b[] = { 2.5,3.7, 3.6,4.5, 4.0,5.8, 3.5,7.3, 2.2,8.0, 0.9,7.6, 0.2,6.6 };
+    static const double d4a[] = { 3.2,8.0, 3.2,0.0, 0.0,5.4, 4.1,5.4 };
+    static const double d5[] = { 3.8,0.1, 0.7,0.1, 0.4,3.6, 1.5,3.0, 2.8,3.1, 3.8,4.1, 4.0,5.6, 3.5,7.2, 2.2,8.0, 0.9,7.6, 0.2,6.6 };
+    static const double d6[] = { 3.6,1.1, 2.6,0.1, 1.4,0.3, 0.4,1.6, 0.0,3.8, 0.1,6.2, 0.9,7.6, 2.1,8.0, 3.4,7.4, 4.0,6.0, 3.7,4.5, 2.7,3.6, 1.4,3.6, 0.3,4.5 };
+    static const double d7[] = { 0.1,0.1, 4.0,0.1, 1.4,8.0 };
+    static const double d8a[] = { 2.0,3.8, 0.9,3.3, 0.3,2.2, 0.6,0.9, 1.5,0.1, 2.5,0.1, 3.4,0.9, 3.7,2.2, 3.1,3.3, 2.0,3.8 };
+    static const double d8b[] = { 2.0,3.8, 3.3,4.4, 4.0,5.7, 3.6,7.2, 2.5,8.0, 1.5,8.0, 0.4,7.2, 0.0,5.7, 0.7,4.4, 2.0,3.8 };
+    static const double d9[] = { 0.4,6.9, 1.4,7.9, 2.6,7.7, 3.6,6.4, 4.0,4.2, 3.9,1.8, 3.1,0.4, 1.9,0.0, 0.6,0.6, 0.0,2.0, 0.3,3.5, 1.3,4.4, 2.6,4.4, 3.7,3.5 };
+
+    switch (c) {
+        case '0': drawRoundedChain(d0, 11, x0, y0, sc, halfW); break;
+        case '1': drawRoundedChain(d1,  3, x0, y0, sc, halfW); break;
+        case '2': drawRoundedChain(d2,  9, x0, y0, sc, halfW); break;
+        case '3': drawRoundedChain(d3a, 8, x0, y0, sc, halfW); drawRoundedChain(d3b, 7, x0, y0, sc, halfW); break;
+        case '4': drawRoundedChain(d4a, 4, x0, y0, sc, halfW); break;
+        case '5': drawRoundedChain(d5, 11, x0, y0, sc, halfW); break;
+        case '6': drawRoundedChain(d6, 14, x0, y0, sc, halfW); break;
+        case '7': drawRoundedChain(d7,  3, x0, y0, sc, halfW); break;
+        case '8': drawRoundedChain(d8a,10, x0, y0, sc, halfW); drawRoundedChain(d8b,10, x0, y0, sc, halfW); break;
+        case '9': drawRoundedChain(d9, 14, x0, y0, sc, halfW); break;
+        default: break;
+    }
 }
 
 inline void drawSpeedSign(double cx, double cy, double r, int limit, const Theme& th) {
@@ -522,11 +534,11 @@ inline void drawPerspectiveRoad3d(double cx, double yTop, double yBot, bool show
         }
         return;
     }
-    drawWorldQuad3d(-19.5, -16.2, 0.02, -19.5, -16.2, 0.96, cx, yTop, yBot, false);
-    drawWorldQuad3d( 16.2,  19.5, 0.02,  16.2,  19.5, 0.96, cx, yTop, yBot, false);
+    drawWorldQuad3d(-21.5, -17.5, 0.02, -20.5, -17.0, 0.96, cx, yTop, yBot, false);
+    drawWorldQuad3d( 17.5,  21.5, 0.02,  17.0,  20.5, 0.96, cx, yTop, yBot, false);
     if (showCross) {
-        drawWorldQuad3d(-50.0, -19.5, vCross - 0.055, -50.0, -19.5, vCross + 0.055, cx, yTop, yBot, false);
-        drawWorldQuad3d( 19.5,  50.0, vCross - 0.055,  19.5,  50.0, vCross + 0.055, cx, yTop, yBot, false);
+        drawWorldQuad3d(-52.0, -20.5, vCross - 0.055, -52.0, -20.5, vCross + 0.055, cx, yTop, yBot, false);
+        drawWorldQuad3d( 20.5,  52.0, vCross - 0.055,  20.5,  52.0, vCross + 0.055, cx, yTop, yBot, false);
     }
 }
 
@@ -550,8 +562,8 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
     const bool streetView = (style == 2);
     const bool hollow = (style == 3);
     const bool bold2d = (style == 4);
-    const double dxW = streetView ? 0.0 : 1.1;
-    const double dzW = streetView ? 5.5 : 4.0;
+    const double dxW = streetView ? 1.4 : 1.5;
+    const double dzW = streetView ? 6.5 : 4.5;
     const double boldBoost = bold2d ? 1.24 : 1.0;
 
     // 1. Roundabout: circular dimmed full ring + bright active entry -> arc -> exit arrow + centered exit number!
@@ -737,7 +749,7 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
 
         wpath.push_back(mkV(0.0, streetView ? 0.02 : 0.0));
         wpath.push_back(mkV(0.0, vStartCurve));
-        const int cSteps = streetView ? 5 : 4;
+        const int cSteps = streetView ? 7 : 6;
         for (int step = 1; step <= cSteps; ++step) {
             const double t = (aRad * step) / (double)cSteps;
             const double u = s * rU * (1.0 - cos(t));
@@ -760,8 +772,25 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
 
 inline void renderScene(unsigned target, int big, bool hasAngle, long long angle,
                         const std::string& curExits, int exitNum, const std::vector<Lane>& lanes,
-                        int speedLimit, bool alert, bool showBigLanes, int style = 1) {
-    const Theme th = selectTheme();
+                        int speedLimit, bool alert, bool showBigLanes, int style = 1, bool is6wb = false) {
+    Theme th = selectTheme();
+    if (is6wb) {
+        // 6WB cluster + 6WB HUD palette (verified via 20-colour NBTemu palette grid):
+        // 0x04=bright white (both), 0x0B=vivid BMW orange (BOTH cluster & HUD!),
+        // 0x03=dark slate grey (cluster) / dimmed bronze shadow (HUD), 0x09=opaque black
+        th.arrowMain    = 0x04;
+        th.arrowBevel   = 0x03;
+        th.crossRoad    = 0x03;
+        th.laneActive   = 0x0B;
+        th.laneInactive = 0x04;
+        th.laneDivider  = 0x03;
+        th.speedRing    = 0x0B;
+        th.speedDisc    = 0x04;
+        th.speedInk     = 0x09;
+        th.alertRing    = 0x0B;
+        th.alertFill    = 0x04;
+        th.alertInk     = 0x09;
+    }
     clearInst(target);
     g_inst = target;
     g_item = 0;
@@ -771,14 +800,14 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     const bool hasSpeed = speedLimit > 0;
     const bool hasBadges = hasSpeed || alert;
     const bool manyLanes = showBigLanes && lanes.size() >= 4;
-    const double arrowCx = hasBadges ? 62.0 : 84.0;
+    const double arrowCx = hasBadges ? 58.0 : 84.0;
     const double uScale = (hasBadges && (streetView || style == 4)) ? 0.78 : 1.0;
 
     if (big == -1) {
         /* Speed-limit / alert only (cruising without active route) */
     } else if (showBigLanes && !lanes.empty()) {
-        const double lLeft = 28.0;
-        const double lRight = hasBadges ? (manyLanes ? 95.0 : 94.0) : 138.0;
+        const double lLeft = 24.0;
+        const double lRight = hasBadges ? (manyLanes ? 94.0 : 92.0) : 140.0;
         drawLanes3d(lanes, lLeft, lRight, 110.0, 16.0, th);
     } else {
         drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
@@ -786,12 +815,12 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     }
 
     if (hasSpeed && alert) {
-        drawSpeedSign(123.0, 28.0, 18.5, speedLimit, th);
-        drawCameraAlert(123.0, 82.0, 18.0, th);
+        drawSpeedSign(120.0, 27.0, 21.5, speedLimit, th);
+        drawCameraAlert(120.0, 85.0, 21.0, th);
     } else if (hasSpeed) {
-        drawSpeedSign(121.0, 58.0, 21.5, speedLimit, th);
+        drawSpeedSign(120.0, 58.0, 24.5, speedLimit, th);
     } else if (alert) {
-        drawCameraAlert(121.0, 59.0, 21.0, th);
+        drawCameraAlert(120.0, 59.0, 24.0, th);
     }
 }
 
