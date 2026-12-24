@@ -280,6 +280,7 @@ T = {
                      '30 s). Then: hold BACK to open CarPlay / Android Auto.'),
     'done_uninstall': ('Deinstallation vorgemerkt. Nach dem naechsten iDrive-Neustart ist alles weg.',
                        'Uninstall queued. Everything is gone after the next iDrive restart.'),
+    'done_uninstall_now': ('Entfernt. Jetzt das iDrive neu starten.', 'Removed. Now restart iDrive.'),
     'busy': ('Bitte warten ...', 'Please wait ...'),
     'rebooting': ('Starte die Head Unit neu (nbt_reset) ...', 'Rebooting the head unit (nbt_reset) ...'),
     'reboot_no_bin': ('nbt_reset ist auf der Head Unit noch nicht installiert, versuche direkten Reset ueber ENET ...',
@@ -925,6 +926,16 @@ def install(nbt, log, root='', force=False, slot=None, srm=False):
     log(tr('done_install'))
 
 
+def reads_requests(nbt, root=''):
+    """The package on the head unit applies a queued request at its next start: the SRM guard is there, or the loader
+    is one with the boot service (it names UPDATE_DIR; the loaders before it do not). The loader is read and looked
+    through here: the head unit's own tools are not the same everywhere (the emulator's image has no grep)."""
+    if nbt.run("test -f '%s'" % (root + SRM_GUARD), check=False)[0] == 0:
+        return True
+    code, data, _ = nbt.run("cat '%s/libNbtAndroidAuto.so'" % (root + PLUGIN_DIR), check=False)
+    return code == 0 and posixpath.basename(UPDATE_DIR).encode('ascii') in data
+
+
 def uninstall(nbt, log, root=''):
     nbt.root = root
     preflight_root = root + '/var/opt/hmi/data/rw'
@@ -936,8 +947,23 @@ def uninstall(nbt, log, root=''):
         nbt.run('slay -f -Q -s TERM nbt_cluster', check=False)
         nbt.run('slay -f -Q -s TERM nbt_remote', check=False)
         time.sleep(3)
-    queue_request(nbt, log, root, 'uninstall\n')
-    log(tr('done_uninstall'))
+    if reads_requests(nbt, root):
+        queue_request(nbt, log, root, 'uninstall\n')
+        log(tr('done_uninstall'))
+        return
+    # a package from before the boot service (3e429a15, 2026-12): its loader reads no request (discussion 249: "it
+    # says queued, you restart and nothing happens"). Removed here, as the installer of that time did.
+    log('  a package from before the boot service: removed now')
+    nbt.run("test -d '%s' && touch '%s/disabled'" % (root + RT_DIR, root + RT_DIR), check=False)
+    if not root:
+        nbt.run("rm -f '%s' '%s'" % (SLOT_LINK, SLOT_INFO), check=False)   # the loader's, in RAM
+    for directory in (PLUGIN_DIR, RT_DIR, UPDATE_DIR):
+        nbt.run("rm -r '%s'" % (root + directory), check=False)
+        still = nbt.run("test -e '%s'" % (root + directory), check=False)[0] == 0
+        log('  %s %s' % ('NOT removed' if still else 'removed', directory))
+        if still:
+            raise InstallError('Could not remove ' + directory)
+    log(tr('done_uninstall_now'))
 
 def newest_logs(names, kind, count=2):
     """The count newest session logs of a kind among names: <kind>-<session>.log, the session counting up."""

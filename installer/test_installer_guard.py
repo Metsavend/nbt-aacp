@@ -87,6 +87,36 @@ m.uninstall(unit, lambda text: None)
 check(unit.files.get(m.UPDATE_DIR + '/request') == b'uninstall\n',
       'uninstall: queues the uninstall request')
 
+
+class NoGuard(StandIn):
+    """A head unit without the SRM guard, its loader as given: one from before the boot service does not name the
+    update folder."""
+
+    def __init__(self, loader):
+        StandIn.__init__(self)
+        self.files[m.PLUGIN_DIR + '/libNbtAndroidAuto.so'] = loader
+
+    def execute(self, command, stdin, timeout, check):
+        if command.startswith('test -f') and m.SRM_GUARD in command:
+            self.sent.append(command)
+            return 1, b'', b''
+        return StandIn.execute(self, command, stdin, timeout, check)
+
+
+unit = NoGuard(b'\x7fELF\0\0 /var/opt/hmi/data/rw/NbtAndroidAutoUpdate/request \0')
+m.uninstall(unit, lambda text: None)
+check(unit.files.get(m.UPDATE_DIR + '/request') == b'uninstall\n' and not any(c.startswith('rm -r') for c in unit.sent),
+      'uninstall with a loader that has the boot service: queued, nothing removed here')
+unit = NoGuard(b'\x7fELF\0\0 /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot \0')
+try:
+    m.uninstall(unit, lambda text: None)
+    check(True, 'uninstall of an old package: every command passed the check (%d sent)' % len(unit.sent))
+except m.InstallError as exc:
+    check(False, 'uninstall of an old package: %s' % exc)
+check(m.UPDATE_DIR + '/request' not in unit.files, 'uninstall of an old package: no request its loader would not read')
+check(all(("rm -r '%s'" % d) in unit.sent for d in (m.PLUGIN_DIR, m.RT_DIR)),
+      'uninstall of an old package: the plugin folder and the settings folder are removed now')
+
 # --- optional SRM support: bootstrap + staging only with srm=True
 unit = StandIn()
 try:

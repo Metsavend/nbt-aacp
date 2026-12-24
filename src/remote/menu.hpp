@@ -72,7 +72,12 @@ inline Str json(char running) {
         hudElems += Str(i ? "," : "") + "[" + (hudElemTicked(i) ? "1" : "0") + "," + web::Json::quote(kHudElements[i].title) + "," + web::Json::quote(kHudElements[i].about) + "]";
     lists += item(lists, kHudElemList, "{\"action\":" + web::num((long long)kHudElemListAction) + ",\"rows\":[" + hudElems + "]}");
     const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
-    for (int i = 0; i < 3; ++i) lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + deviceRows(deviceList[i][0]) + "]}");
+    const unsigned deviceEmpty[3] = { kUsbEmptyModel, kForgetEmptyModel, kBtEmptyModel };
+    for (int i = 0; i < 3; ++i) {
+        const Str rows = deviceRows(deviceList[i][0]);
+        lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + rows + "]}");
+        if (rows.empty()) texts += item(texts, deviceEmpty[i], web::Json::quote(kNoEntries));   // the page shows that line then
+    }
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
     values += item(values, kNavGainAction, web::num((long long)(kGainMin + choiceGet(kNavGain) * kGainStep)));
     values += item(values, kDpiAction, web::num((long long)(kDpiMin + choiceGet(dpiChoice()) * kDpiStep)));

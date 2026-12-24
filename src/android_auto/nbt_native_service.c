@@ -1539,6 +1539,7 @@ int main(int argc, char** argv)
     int kept = 0; /* nbt_decoder left running for the next service run */
     int sess_bus = -1, sess_device = -1; /* the accessory-mode device of the last Android Auto session */
     char sess_usb[NBT_USB_ID_MAX + 1] = ""; /* the session's phone on USB (its <id>): unticked in the menu ends it */
+    char sess_bt[16] = "";                  /* the wireless Android Auto session's phone (NBT_AA_PHONE's second line) */
     int unticked = 0;
     int reconnect = 0; /* the session ended for a new DPI (RECONNECT_FILE): the phone again, not a failed attempt */
     (void)argv;
@@ -1949,6 +1950,19 @@ int main(int argc, char** argv)
             const int onboard = g_onboard;
             const int wifi_aa = access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
             int aa_came = 0, waited = 0;   /* waited: nbt_carplay has said that it waits */
+            sess_bt[0] = '\0';
+            if (wifi_aa) {   /* whose phone (nbt_btlink): before oneplus_native removes the file */
+                FILE* pf = fopen(NBT_AA_PHONE, "r");
+                char first[8];
+                if (pf) {
+                    if (!fgets(first, sizeof(first), pf) || !fgets(sess_bt, sizeof(sess_bt), pf))
+                        sess_bt[0] = '\0';
+                    fclose(pf);
+                    sess_bt[strcspn(sess_bt, "\r\n")] = '\0';
+                    if (strlen(sess_bt) != 12)
+                        sess_bt[0] = '\0';
+                }
+            }
             char* args[8];
             int na = 0;
             char logname[40];
@@ -1984,6 +1998,10 @@ int main(int argc, char** argv)
                 next_poll = ms() + 2000;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
+                    if (sess_bt[0] && !nbt_bt_on(NBT_BT_DIR, sess_bt)) {
+                        printf("[native] the phone was unticked for wireless: session %u ended\n", session);
+                        break;
+                    }
                     if (aa_phone_age() > AA_PHONE_S) {   /* gone once it came */
                         printf("[native] local wireless AA: the phone did not come within %d s: session %u ended\n",
                                AA_PHONE_S, session);

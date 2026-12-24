@@ -254,6 +254,7 @@ ENGLISH = {
     300: 'Uninstall',
     301: 'Uninstall CarPlay / Android Auto support?',
     302: 'Could not queue the uninstall',
+    303: '(no entries)',
     310: 'HUD arrow style',
     311: 'HUD top line',
     312: 'HUD elements',

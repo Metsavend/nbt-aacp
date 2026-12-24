@@ -946,15 +946,16 @@ int gvKind(int type, unsigned out, int phase, long long t, long long& since) {
 int gvBar(long long dist) { return (int)(255 * dist / gv::kMainM); }
 // a near view of the manoeuvre (its big symbol or its picture) on a 6WB or its HUD, as BMW's controller splits it
 // (gv::guidingArrow): the guiding icon into kDraw, the guiding arrow into kGvArrow (none: hidden and emptied, 0x850935e),
-// each drawn while hidden (the HUD shows each polygon as it comes); the small symbol's strip emptied and hidden, as the
-// near views have none
+// each drawn while hidden (the HUD shows each polygon as it comes), the arrow first and both shown together: a
+// roundabout's ring stood without its way out for 0.23 s, in the HUD 0.27 (F10, 2026-12-23). near: the view before was a
+// near one too, hidden whole for the same reason. The small symbol's strip emptied and hidden, as the near views have none
 gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
     if (!d.ok) return gv::Items();
     if (g_6wa && !d.graphic && type == 13 && d.view % 1000 == 401)   // a plain turn: BMW's far view's turn arrow, made big
         return gv::bigTurn(g_gv[d.hud ? 1 : 0], d, outDir);
     return d.graphic ? gv::graphic(d) : gv::symbol(d, type, outDir, d3);
 }
-void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
+void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3, bool near) {
     const gv::Items v = gvNearItems(d, type, outDir, d3);
     gv::Items icon, arrow;
     // a plain turn's big symbol is the far view's, made for one area: all of it the guiding icon's, in its order. Split
@@ -962,10 +963,11 @@ void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
     // stayed in the icon's area, the disc went to the arrow's), and a HUD draws a circle of the arrow's area white
     const bool turn = !d.graphic && type == 13;
     for (size_t i = 0; i < v.size(); ++i) (!turn && gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
-    visible(kDraw, false); gvDraw(kDraw, icon); visible(kDraw, true);
-    visible(kGvArrow, false);
-    if (arrow.empty()) clearInst(kGvArrow);
-    else { gvDraw(kGvArrow, arrow); visible(kGvArrow, true); }
+    if (near) { visible(kDraw, false); visible(kGvArrow, false); }
+    gvDraw(kGvArrow, arrow);
+    if (!near) visible(kDraw, false);
+    gvDraw(kDraw, icon); visible(kDraw, true);
+    if (!arrow.empty()) visible(kGvArrow, true);
     visible(kSymbol, false); clearInst(kSymbol);
 }
 // a 6WA pair's frame as the arrow pair's below (BMW's TF1_3): the items into the hidden buffer, swapped to it, the
@@ -2495,7 +2497,7 @@ int main(int argc, char** argv) {
                         OneTerminal cluster(false);
                         if (hideArrows) {
                             visible(kSymbol, false); visible(kGvArrow, false); clearInst(kGvArrow); clearInst(kDraw);
-                        } else if (kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3);
+                        } else if (kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3, drawnKind != gv::kFar);
                         else if (!unknown) {   // under BMW's arrow (show), drawn again after a near view or an unknown icon
                             if (drawn == -1 || drawnKind != gv::kFar || drawnHideArrows) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gvCompass(g_gv[0])); }
                             gvSymbol(g_gv[0], big, n.hasAngle, n.angle);
@@ -2511,7 +2513,7 @@ int main(int argc, char** argv) {
                         OneTerminal hud(true);
                         if (hideArrows) {
                             visible(kSymbol, false); visible(kGvArrow, false); clearInst(kGvArrow); clearInst(kDraw); visible(kDraw, false);
-                        } else if (kind != gv::kFar) gvNear(g_gvNear[1][kind], btype, bout, d3);
+                        } else if (kind != gv::kFar) gvNear(g_gvNear[1][kind], btype, bout, d3, drawnKind != gv::kFar);
                         else {
                             if (drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); }
                             visible(kDraw, false);

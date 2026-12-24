@@ -11,7 +11,8 @@ struct Pad {
     nbt::Touchpad pad;
     long long t;
     int turn, pushes, left, right, repeat;
-    Pad() : t(100000), turn(0), pushes(0), left(0), right(0), repeat(1) {}
+    uint8_t counter;
+    Pad() : t(100000), turn(0), pushes(0), left(0), right(0), repeat(1), counter(0) {}
     void raw(const uint8_t* d, size_t n) {
         for (int i = 0; i < repeat; ++i) {
             const nbt::Touchpad::Out o = pad.feed(d, n, t);
@@ -27,7 +28,7 @@ struct Pad {
         s[4] = up; s[5] = up || first;
     }
     void msg(int xa, int ya, int xb, int yb, bool first) {
-        uint8_t d[13] = { 0 };
+        uint8_t d[13] = { counter = (uint8_t)((counter + 1) % 15) };
         put(d + 1, xa, ya, first); put(d + 7, xb, yb, false);
         raw(d, 13);
     }
@@ -49,25 +50,41 @@ int main() {
         Pad p; p.raw(a, 13); p.raw(b, 13); p.raw(c, 13);
         check("recorded swipe to the front: one step up", p.only(-1));
     }
-    { Pad p; p.stroke(2000, 3600, 2000, 400, 6); check("swipe down 3200: 7 steps down", p.only(7)); }
-    { Pad p; p.stroke(2000, 400, 2000, 3600, 6); check("swipe up 3200: 7 steps up", p.only(-7)); }
-    { Pad p; p.stroke(2000, 3600, 2000, 400, 1); check("a flick within one message: the same 7", p.only(7)); }
-    { Pad p; p.stroke(2000, 2000, 2000, 3000, 4); p.stroke(2000, 500, 2000, 900, 4); check("each touch starts anew: 2 steps, then none", p.only(-2)); }
+    { Pad p; p.stroke(2000, 3600, 2000, 400, 6); check("swipe down 3200: 5 steps down", p.only(5)); }
+    { Pad p; p.stroke(2000, 400, 2000, 3600, 6); check("swipe up 3200: 5 steps up", p.only(-5)); }
+    { Pad p; p.stroke(2000, 3600, 2000, 400, 1); check("a flick within one message: the same 5", p.only(5)); }
+    { Pad p; p.stroke(2000, 2000, 2000, 3000, 4); p.stroke(2000, 500, 2000, 900, 4); check("each touch starts anew: 2 steps, then 1", p.only(-3)); }
     { Pad p; p.stroke(400, 2000, 3400, 2300, 6); check("long swipe right: one tilt right", p.right == 1 && !p.turn && !p.left && !p.pushes); }
     { Pad p; p.stroke(3400, 2000, 400, 1700, 6); check("long swipe left: one tilt left", p.left == 1 && !p.turn && !p.right && !p.pushes); }
-    { Pad p; p.stroke(1000, 2000, 2800, 2100, 6); check("short swipe sideways: nothing", p.only(0)); }
+    { Pad p; p.stroke(1000, 2000, 2040, 2100, 2); check("a quick swipe right of 1040: one tilt", p.right == 1 && !p.turn && !p.left && !p.pushes); }
+    { Pad p; p.stroke(1000, 2000, 1700, 2100, 6); check("700 sideways: nothing", p.only(0)); }
 
     { Pad p; p.tap(2000, 2000); p.t += 600; check("one tap: nothing", p.only(0)); }
     { Pad p; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); check("double tap: one push", p.pushes == 1 && !p.turn); }
     { Pad p; p.stroke(2000, 2000, 2010, 2010, 1); p.stroke(2050, 1980, 2050, 1990, 1); check("a quick one, the finger off for 80 ms: one push", p.pushes == 1 && !p.turn); }
     { Pad p; p.tap(2000, 2000); p.t -= 40; p.stroke(2000, 2000, 2010, 2010, 2); p.t += 600; check("a touch bouncing as it starts: nothing", p.only(0)); }
-    { Pad p; p.repeat = 2; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); p.stroke(2000, 3600, 2000, 400, 6);
-      check("every message twice: still one push, 7 steps", p.pushes == 1 && p.turn == 7); }
+    { Pad p; p.repeat = 2; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); p.t += 120; p.stroke(2000, 3600, 2000, 400, 6);
+      check("every message twice: still one push, 5 steps", p.pushes == 1 && p.turn == 5); }
     { Pad p; p.tap(2000, 2000); p.t -= 40; p.tap(2000, 2000); p.t += 600; check("a touch split for 40 ms: one tap, nothing", p.only(0)); }
     { Pad p; p.tap(2000, 2000); p.t += 600; p.tap(2000, 2000); check("two taps 0.7 s apart: nothing", p.only(0)); }
     { Pad p; p.tap(2000, 2000); p.t += 120; p.tap(2000, 2000); p.t += 120; p.tap(2000, 2000); check("three taps: one push", p.pushes == 1); }
     { Pad p; p.stroke(2000, 2000, 2010, 2010, 10); p.t += 120; p.stroke(2000, 2000, 2010, 2010, 10); check("a resting hand, twice: nothing", p.only(0)); }
-    { Pad p; p.stroke(2000, 2000, 2000, 2400, 2); p.t += 120; p.stroke(2000, 2000, 2000, 2400, 2); check("two short strokes are not taps", p.only(0)); }
+    { Pad p; p.stroke(2000, 2000, 2000, 2400, 2); p.t += 120; p.stroke(2000, 2000, 2000, 2400, 2); check("two short strokes are not taps: a step each", p.only(-2)); }
+
+    {   // recorded in an F10 (bralex3399, discussion 207): two double taps and a tap; every second lift comes with the next touch
+        static const struct { int ms; uint8_t d[13]; } m[] = {
+            { 0, { 3, 0, 0, 0, 0, 1, 1, 6, 0xc0, 5, 0x60, 0, 1 } }, { 85, { 4, 6, 0xc0, 5, 0x68, 0, 0, 0, 0, 0, 0, 1, 1 } },
+            { 249, { 5, 6, 0xc0, 5, 0x60, 0, 1, 6, 0xc8, 5, 0x58, 0, 0 } }, { 633, { 6, 0, 0, 0, 0, 1, 1, 8, 0x70, 5, 0xc8, 0, 1 } },
+            { 712, { 7, 8, 0x60, 5, 0xe8, 0, 0, 0, 0, 0, 0, 1, 1 } }, { 892, { 8, 8, 0, 5, 0xe0, 0, 1, 7, 0xf8, 5, 0xd0, 0, 0 } },
+            { 1086, { 9, 0, 0, 0, 0, 1, 1, 7, 0xb8, 5, 0xc0, 0, 1 } }, { 1167, { 10, 7, 0xb8, 5, 0xc8, 0, 0, 0, 0, 0, 0, 1, 1 } } };
+        Pad p;
+        int after[8];
+        for (int i = 0; i < 8; ++i) { p.t = 100000 + m[i].ms; p.raw(m[i].d, 13); after[i] = p.pushes; }
+        check("recorded double taps: each pushes as its second tap lands", after[1] == 0 && after[2] == 1 && after[4] == 1 && after[5] == 2);
+        check("recorded double taps: the tap after them does nothing", p.pushes == 2 && !p.turn && !p.left && !p.right);
+    }
+    { Pad p; p.stroke(2000, 3600, 2000, 2800, 2); p.t += 60; p.tap(2000, 2000); p.t += 60; p.tap(2000, 2000); check("a swipe, then a double tap: one push", p.pushes == 1 && p.turn == 1); }
+    { Pad p; p.tap(2000, 800); p.t += 120; p.stroke(2000, 3600, 2000, 2800, 2); check("a tap, then a swipe from elsewhere: no push", p.only(1)); }
 
     {   // 0f ff 0f ff 0f 03 comes inside strokes: no position
         Pad p;

@@ -6,6 +6,9 @@
  *   - a reading counts once it has stood ALT_SETTLE_MS: while a card slides in or out the iPhone sends a picture every
  *     33 ms, each a different part of it (half a street, a distance without its icon: W1, 2026-12-19, 105 such readings
  *     of one or two pictures); a still card sends nothing more, so the time decides, not a next picture
+ *   - at each turn Waze shows the next distance under the old icon first, for 0.4 to 1.3 s (the F10, 2026-12-23, 50 turns:
+ *     the cluster went back to the far view of the roundabout just taken): the card shown with more metres counts after
+ *     ALT_DOUBT_MS, and so does an icon the reader does not know, mostly one half slid in
  *   - the iPhone's own route guidance (Apple Maps, Google Maps: cp_iap2.c, iap2_nav_active) wins (owner 2026-12-19):
  *     nothing is written while it guides, and the card again as soon as it stops
  *   - no card (an empty AltScreen: the navigation ended) is written as status=0, but only over our own card: another
@@ -23,6 +26,7 @@
 
 #define ALT_SETTLE_MS 300
 #define ALT_DIST_MS 100     /* only the distance changed: at 130 km/h Waze's 10 m are 277 ms, no reading would stand 300 */
+#define ALT_DOUBT_MS 1500   /* more metres than before on the card shown, or an icon not known */
 #define ALT_CLEAR_MS 1000   /* nothing shown: a gap between two cards is shorter; the cluster takes 0.6 s to draw again */
 #define ALT_OTHER_MS 8000   /* no card, but something Waze shows (AC_OTHER): the last card stays this long */
 #define ALT_KEEP_MS 5000
@@ -52,7 +56,9 @@ static void alt_pub_reading(struct alt_pub* p, const struct ac_result* r, long l
     if (p->have_pend && alt_same(&p->pend, r))
         return;
     if (!p->have_pend || !alt_same(&p->pend, &far))
-        p->pend_at = now;
+        p->pend_at = now + (r->type == AC_UNKNOWN ? ALT_DOUBT_MS - ALT_SETTLE_MS : 0);
+    else if (r->dist_m > p->pend.dist_m && r->type == p->shown.type && !strcmp(r->road, p->shown.road))
+        p->pend_at = now + ALT_DOUBT_MS - ALT_SETTLE_MS;
     else if (p->pend_at < now - (ALT_SETTLE_MS - ALT_DIST_MS))
         p->pend_at = now - (ALT_SETTLE_MS - ALT_DIST_MS);
     p->pend = *r;

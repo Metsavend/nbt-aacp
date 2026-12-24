@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Android Auto with the phone also on the car's Bluetooth telephone: iDrive's call screen no longer shows for a few
+  seconds when a call starts, Android Auto's picture stays in front while its page is brought back under it: host (the
+  decision only), not tried in the car.
 - Developer Options > "Enable SSH and SFTP on port 8000": SSH, `scp` and SFTP on the web interface's port, with its
   user and password, as root. `nbt_remote` tells an SSH client from a browser by the connection's first bytes and gives
   it to Dropbear 2026.95, started for that connection alone; files go through OpenSSH 10.6p2's `sftp-server`. Both are
@@ -17,8 +20,23 @@ Settings > About shows it for each slot.
 - "Always resume playback when displaying the image" is off by default (its file is now `resume-back`, there when
   ticked; a ticked box of before has to be ticked again): host.
 - A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
-- Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
-  names and values: seen on the emulator.
+- An empty device list (USB, Manage USB devices, Wireless) shows a grey "(no entries)" line in its place, on the web
+  page too: car (the line), host.
+- Wireless Android Auto ends when its phone is unticked in Settings > Connections > Wireless, as CarPlay does (it
+  went on until the phone left): host.
+- Installer: Uninstall removes a package from before the boot service at once (its loader reads no queued request:
+  it said queued, and after a restart nothing had happened; discussion 249). Over SSH only: installer test.
+- The device lists' checkboxes stand where iDrive's own checkbox rows have theirs again: the two settings for that are
+  read from the car's widget file, as the other numbers. Emulator.
+- A long BACK (or the menu entry) shows CarPlay / Android Auto at once again: the second in which the picture stays
+  behind iDrive's window is only for a popup that leaves; the 150 ms wait before a key goes to iDrive is out: emulator.
+- Settings: no widget setting of ours in the lists any more: those have other numbers on other software, and the rows
+  were unreadable on G14024I (BainHAMMER, discussion 249). A row with its value is the car's plain list, name and value
+  as two columns, no box; an option page's two-line rows are BMW's own row, by its name, where the car has it. Emulator.
+- The checkbox and the check mark of the lists are read from the car's own widget file (by the widgets' names), no
+  longer fixed numbers of one software. Emulator.
+- The see-through page (popups over the picture) takes its layer property from the car's own widget file as well: the
+  fixed number was this software's, and G14024I has another one. Emulator (the number read; no session there).
 - The Bluetooth services are not renewed in the same second the paired phones are asked for: an iPhone was turned down
   then and asked again only 3 s later: host.
 - Bluetooth: an answer that comes faster than the call returns is still taken as ours. It was lost, and Android Auto's

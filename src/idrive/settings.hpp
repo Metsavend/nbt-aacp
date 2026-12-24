@@ -131,7 +131,7 @@ const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // "Forward buttons" (page 50): a list, each row a tick of its own (its flag there: ticked), its name and what it does
 struct Forward { Flag flag; const char* title; const char* about; };
 const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music app"},
-                           {kFlagTelCp,"TEL button","Opens the phone's dialer app when no phone in iDrive"},
+                           {kFlagTelCp,"TEL button","Opens the phone's dialer app"},
                            {kFlagNavPhone,"NAV button","Opens current navigation app"},
                            {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"},
                            {kFlagTouchpad,"Controller touchpad","Swipe to turn or tilt, double tap to push"}};
@@ -165,7 +165,7 @@ const char* const kOpenValues[]={"never","startup","always"};      // nbt_knob (
 const char* const kOpenShown[]={"Never","Only at startup","Always"};
 const char* const kOpenAbout[]={"Session is never brought to front after starting",
                                 "Bring session to front only at iDrive startup",
-                                "Brings session to front as soon as it starts at all times"};
+                                "Brings session to front as it starts at all times"};
 const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0","3","6","9","12","15","18","21","24"}; // dB
 const char* const kSideValues[]={"auto","left","right"};           // native_service (drive_side)
 const char* const kSideShown[]={"Automatic","Left-hand","Right-hand"};
@@ -186,11 +186,11 @@ const char* const kVolumeAbout[]={"Displays a BMW-like overlay over the image","
 const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
 const char* const kLayoutShown[]={"Full screen","Split screen","MINI"};
 const char* const kLayoutAbout[]={"1280x480, session's image covers entire display",
-                                  "800x480, leaves room on the right for iDrive split screen",
+                                  "800x480, iDrive split screen fits on the right",
                                   "Session's image leaves the rounded edges free"};
 const char* const kBtValues[]={"auto","always"};                   // boot.sh (maintain-bt-on)
 const char* const kBtShown[]={"Automatic","Always"};
-const char* const kBtAbout[]={"Maintains connection only for Android Auto sessions","Maintains connection for both CarPlay and Android Auto"};
+const char* const kBtAbout[]={"Maintains connection only for Android Auto","Maintains connection for CarPlay and Android Auto"};
 const char* const kOverlayValues[]={"trip","vehicle","all","none"}; // nbt_decoder's box, as nbt_knob's overlaySet()
 const char* const kOverlayShown[]={"Trip","Vehicle","All","None"};
 const char* const kOverlayTitles[]={"Trip computer","Vehicle information","All of the above","None"};
@@ -244,7 +244,7 @@ const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
 // "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
 // ids as a row's from its base
 const unsigned kOverlayRow=4150, kOverlayPage=78;
-const char* const kOverlayRowName="Overlay the following info";
+const char* const kOverlayRowName="Overlay the following info:";
 static inline unsigned choiceList(const Choice& c) { return c.base+7; }
 static inline unsigned choiceListModel(const Choice& c) { return c.base+8; }
 static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
@@ -421,6 +421,9 @@ const unsigned kListenAction=703, kListenModel=791, kResetYes=731, kResetNo=732,
 const unsigned kUsbList=4420, kUsbListModel=4421, kUsbListAction=4422;
 const unsigned kForgetList=4425, kForgetListModel=4426, kForgetListAction=4427, kForgetOk=4429;
 const unsigned kBtList=4430, kBtListModel=4431, kBtListAction=4432;
+// the line under a device list that has no rows, and its text model (the web page shows it by that)
+const unsigned kUsbEmpty=5010, kForgetEmpty=5011, kBtEmpty=5012, kUsbEmptyModel=6072, kForgetEmptyModel=6073, kBtEmptyModel=6074;
+const char* const kNoEntries="(no entries)";
 const unsigned kManageBtAction=4434, kManageBtEvent=4440, kManageBtEvents=10;
 // --- what a control does, for both
 static inline bool boxTicked(int i) { return flagSet(kBoxes[i].flag)==kBoxes[i].tickedWhenSet; }

@@ -702,7 +702,7 @@ static void testMenu() {
     check("the slots", j.find("Slot A: empty") != string::npos && j.find("\"1046\":\"Reboot and use slot B\"") != string::npos && j.find("\"1098\"") == string::npos);
     check("a row with its value: what it shows and the page it opens", j.find("\"4000\":{\"opens\":46,\"rows\":[[\"Bring session to front\",\"Only at startup\"]]}") != string::npos &&
                                                                     j.find("\"4140\":{\"opens\":74,\"rows\":[[\"Overlay\",\"None\"]]}") != string::npos &&
-                                                                    j.find("\"4150\":{\"opens\":78,\"rows\":[[\"Overlay the following info\",\"None\"]]}") != string::npos);
+                                                                    j.find("\"4150\":{\"opens\":78,\"rows\":[[\"Overlay the following info:\",\"None\"]]}") != string::npos);
     check("a box whose file means off", menu::act(712, 0, false, 'a') == menu::kDone && Has::f(pkg + "/hold-back-off") && menu::act(712, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/hold-back-off"));
     // "Show speed limit" (owner 2026-12-21: one tick): decoder.speedlimit "both"; an older choice's word counts as on
     check("the speed limit", menu::act(4404, 1, false, 'a') == menu::kDone && theFile(pkg + "/decoder.speedlimit") == "both\n" && menu::json('a').find("\"4404\":1") != string::npos &&
@@ -711,8 +711,8 @@ static void testMenu() {
     check("the speed limit: an older choice is on", menu::json('a').find("\"4404\":1") != string::npos);
     menu::act(1131, 0, false, 'a');
     check("the speed limit greyed while the directions are off", menu::json('a').find(",4403") != string::npos);
-    check("a selection page: its options, each with what it does", j.find("\"4127\":{\"action\":4129,\"one\":1,\"rows\":[[1,\"Automatic\",\"Maintains connection only for Android Auto sessions\"],"
-                                                                          "[0,\"Always\",\"Maintains connection for both CarPlay and Android Auto\"]]}") != string::npos);
+    check("a selection page: its options, each with what it does", j.find("\"4127\":{\"action\":4129,\"one\":1,\"rows\":[[1,\"Automatic\",\"Maintains connection only for Android Auto\"],"
+                                                                          "[0,\"Always\",\"Maintains connection for CarPlay and Android Auto\"]]}") != string::npos);
     check("the playback methods", j.find("\"4067\":{\"action\":4069,\"one\":1,\"rows\":[[1,\"Automatic\",\"Override Online Entertainment (F3)\"],[0,\"Legacy\",\"Override Rear-seat Entertainment (F6)\"]]}") != string::npos);
     check("a selection page: no such option", menu::act(4129, 2, false, 'a') == menu::kUnknown && menu::act(4129, -1, false, 'a') == menu::kUnknown && !Has::f(pkg + "/maintain-bt-on"));
     menu::act(1131, 1, false, 'a');

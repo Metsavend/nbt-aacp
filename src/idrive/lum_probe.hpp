@@ -272,5 +272,66 @@ inline bool shouldForceHome(const SaveContext& c)
     return false;
 }
 
+// --- the MEDIA, TEL and NAV keys (aa_entry_plugin.cpp, keysEvent) -----------------------------------------------------
+// CHmiHomeApplication::controllerEvent opens iDrive's own page for them. The object adds and removes that handler in
+// iDrive's event dispatcher in one of its virtual functions, enable(bool): decodeKeys reads from that function what
+// another handler in its place needs.
+
+// code against a pattern of hex bytes in which '?' is any 32-bit value, those go to w[] in their order, and '.' any byte
+inline bool matchCode(const unsigned char* c, const char* p, unsigned int* w)
+{
+    for (; *p; ++p) {
+        if (*p == ' ')
+            continue;
+        if (*p == '?') {
+            *w++ = readU32LE(c);
+            c += 4;
+            continue;
+        }
+        if (*p == '.') {
+            ++c;
+            continue;
+        }
+        unsigned int b = 0;
+        for (int i = 0; i < 2; ++i)
+            b = b << 4 | (unsigned int)(p[i] <= '9' ? p[i] - '0' : p[i] - 'a' + 10);
+        if (*c++ != b)
+            return false;
+        ++p;
+    }
+    return true;
+}
+
+struct KeysInfo {
+    unsigned int flag;      // the object's "handler added" byte
+    unsigned int type;      // address of the event type's number (16 bits)
+    unsigned int unit;      // the function that returns the calling thread's dispatcher (its virtual 9 adds, 10 removes)
+    unsigned int handler;   // controllerEvent
+};
+const size_t kKeysCode = 119;      // bytes decodeKeys looks at
+const size_t kHandlerCode = 0x200; // bytes keysHandler looks at
+inline bool decodeKeys(const unsigned char* c, unsigned int va, KeysInfo* k)
+{
+    unsigned int w[7];   // '..': two pushes that only align the stack, of ecx or edx (003_005 has them the other way round)
+    if (!matchCode(c, "5589e5575653 83ec1c 8b5d08 8a550c 3893? 7460 84d2 0fb705? 8945e4 7424 "
+                      "8855e0 e8? 31ff be? .. 8b08 68ffff0000 ff75e4 57565350 ff5124 eb22 "
+                      "8855e0 e8? 31ff be? .. 8b08 68ffff0000 ff75e4 57565350 ff5128 83c420 8a55e0 8893?", w))
+        return false;
+    k->flag = w[0];
+    k->type = w[1];
+    k->unit = va + 45 + w[2];
+    k->handler = w[3];
+    return w[0] == w[6] && w[3] == w[5] && k->unit == va + 81 + w[4];
+}
+// controllerEvent takes the event as keysEvent does: +0x14 pressed, +0x1c held long, +0x10 the key
+inline bool keysHandler(const unsigned char* c)
+{
+    unsigned int w[1];
+    for (size_t i = 0; i + 26 <= kHandlerCode; ++i)
+        if (matchCode(c + i, "807b1400 7419 807b1c00 7513 5656 ff7310 ff7508 e8?", w))
+            return true;
+    return false;
+}
+
 }   // namespace lumprobe
 #endif

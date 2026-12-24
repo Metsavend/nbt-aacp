@@ -8,8 +8,8 @@
      by the entry and by the plugin's actionEvent 785. OPTION there: Settings, page 40.
      The menu (owner 2026-12-21): Settings opens Connections (65), Display (66), Sound (67), Interaction (68),
      Navigation (58) and System (42). What each control writes: settings.hpp, devices.hpp. A row that shows its value
-     ("Layout [Full screen]") is a list of one row whose model has modelType "Language": with the plugin's rule
-     (rules_patch.hpp) iDrive draws it as Settings > Time/date draws "Time zone", the value in a box; its push (the
+     ("Layout [Full screen]") is a list of one row whose model has modelType "Language": no rule has that, so iDrive
+     draws it with its plain list, the name and the value as two columns; its push (the
      list's raAction, 4000 + 20 k + 2) has the plugin open the selection page by the action event 4000 + 20 k + 3.
      The selection page's list (4000 + 20 k + 7, its model + 8, its raAction + 9; modelType "Choice", the plugin's
      third rule): per option a row of two lines as Time/date > Time zone's, column 1 the check mark, 2 its name, 3
@@ -311,6 +311,9 @@
       <textIdModel id="6069" textId="299" preinst="false"/>
       <textIdModel id="6070" textId="300" preinst="false"/>
       <textIdModel id="6071" textId="301" preinst="false"/>
+      <textIdModel id="6072" textId="303" preinst="false"/>
+      <textIdModel id="6073" textId="303" preinst="false"/>
+      <textIdModel id="6074" textId="303" preinst="false"/>
       <raBoolModel id="3302"/>
       <raBoolModel id="3305"/>
       <raBoolModel id="789"/>
@@ -405,6 +408,8 @@
         <components>
           <label id="5000" model="6008" text="Use CarPlay / Android Auto over USB with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4420" model="4421" action="4422"><properties><property id="6" value="41,*"/></properties></list>
+          <!-- an empty list: this line instead, grey and selectable as iDrive's own "(empty)" rows; shown by the plugin (property 3) -->
+          <label id="5010" model="6072" text="(no entries)"><properties><property id="1" value="false"/><property id="3" value="false"/></properties></label>
           <!-- carplay.500ma: the iPhone is offered 500 mA instead of 1000 (cp_iap2.c), from the next connection -->
           <checkbox id="2600" action="2601" model="2602" text="Limit supplied power for connected device"/>
           <button id="4423" action="4424" model="6010" text="Manage USB devices"/>
@@ -415,6 +420,7 @@
         <components>
           <label id="5002" model="6011" text="Forget the following USB devices:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4425" model="4426" action="4427"><properties><property id="6" value="41,*"/></properties></list>
+          <label id="5011" model="6073" text="(no entries)"><properties><property id="1" value="false"/><property id="3" value="false"/></properties></label>
           <button id="4428" action="4429" model="6012" text="OK"/>
         </components>
       </hmiState>
@@ -423,6 +429,7 @@
         <components>
           <label id="5003" model="6013" text="Use CarPlay / Android Auto wirelessly with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4430" model="4431" action="4432"><properties><property id="6" value="41,*"/></properties></list>
+          <label id="5012" model="6074" text="(no entries)"><properties><property id="1" value="false"/><property id="3" value="false"/></properties></label>
           <button id="4433" action="4434" model="6015" text="Manage Bluetooth devices"/>
           <checkbox id="4525" action="4526" model="4527" text="Turn off Wi-Fi 30 s after car locks"/>
         </components>

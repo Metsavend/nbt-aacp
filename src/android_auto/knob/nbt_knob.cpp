@@ -1659,13 +1659,17 @@ const char* const kTelToCp = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/tel-to-carpl
 //   - CarPlay: TEL the Phone app (/fs/ram3/nbt-cp-ui, cp_tel.c), NAV and MEDIA by the same keys, which nbt_carplay
 //     turns into requestUI maps: / music: (cp_input.c; carplay.nav-url / carplay.media-url replace them).
 // iDrive gets its own copy of the key and jumps to its own screen (emulator 2026-12-06: 0.06 .. 0.21 s for all three;
-// NAV in the car ~1.3 s, 2026-11-18). That jump is undone with BACK, so it does not stay in iDrive's history:
+// NAV in the car ~1.3 s, 2026-11-18), unless the plugin keeps the key from it (kKeysHeld). That jump is undone with
+// BACK, so it does not stay in iDrive's history:
 //   - our page on screen: the plugin sends BACK as soon as our page loses the focus (kRedirect, at most 3 s old);
 //   - our page not on screen: redirectIfNeeded (main thread) waits up to 0.4 s for iDrive's screen to change (its
 //     HMIControl GraphicalContext, see g_scr), then BACK (back to where the driver was) and the show request; no change
 //     by then (a slow jump, or no screen information): the show request at once, and a later jump is the first case.
 // Replaces the 1.2 s wait (TEL with our page hidden) and the 4 s re-take of the focus (NAV). Not car-tested.
 const char* const kRedirect = "/fs/ram3/nbt-aa-redirect";   // "<key> front|hidden": for the plugin
+// the plugin's: it keeps a forwarded key from iDrive (aa_entry_plugin.cpp, keysEvent), so there is no jump
+const char* const kKeysHeld = "/fs/ram3/nbt-aa-keys-held";
+const char* const kTelIdrive = "/fs/ram3/nbt-aa-tel-idrive";   // for the plugin: a telephone in iDrive, TEL is iDrive's
 struct RedirectState { bool active; const char* key; long long t0, backAt; unsigned changes0, s0; bool backSent; };
 RedirectState g_rd = {false, "", 0, 0, 0, 0, false};   // under g_scrMx
 pthread_mutex_t g_scrMx = PTHREAD_MUTEX_INITIALIZER;
@@ -1735,6 +1739,12 @@ bool redirectKey(const char* key, unsigned aaKey) {
         wheelKeyLine(aaKey, 0, "REDIRECT");
     }
     if (FILE* f = fopen(kRedirect, "w")) { fprintf(f, "%s %s\n", key, hidden ? "hidden" : "front"); fclose(f); }
+    if (access(kKeysHeld, F_OK) == 0) {   // iDrive does not get the key: no jump to wait for
+        if (hidden) if (FILE* f = fopen("/fs/ram3/nbt-aa-show", "w")) { fputs("redirect", f); fclose(f); }
+        printf("[Redirect] %s: %s's own app, %s\n", key, cp ? "CarPlay" : "Android Auto",
+               hidden ? "to the front (show request)" : "our page on screen");
+        return true;
+    }
     pthread_mutex_lock(&g_scrMx);
     if (hidden) {
         g_rd.active = true; g_rd.key = key; g_rd.t0 = nowMs(); g_rd.backSent = false;
@@ -2262,7 +2272,8 @@ void telIfNeeded() {
 // A short press of the steering-wheel voice button starts the car's own voice dialog, which mutes the music; the phone
 // would keep playing into the mute. While Android Auto's source plays and the phone plays, the short press pauses the
 // phone (PLAY_PAUSE), and it plays again when the dialog is over: when Android Auto's source, muted by the dialog's
-// interrupting connection (state 04 in the 100E table), plays again (state 00). If the source is not muted within 4 s
+// interrupting connection (036; the source's state in the 100E table 01 in the car 2026-12-22, 04 before: iDrive takes
+// anything but 00 as muted, HmiMain3D 0x899d0b8), plays again (state 00). If the source is not muted within 4 s
 // of the press, the dialog did not take the sound and the phone plays again then. Leaving Android Auto's source in the
 // meantime drops the resume. A long press is the Google Assistant (CcsInput, NBT_PTT_ASSISTANT): nothing here.
 // Calls (user 2026-11-20: pause on a call made / answered in iDrive, play again after it). Car 2026-11-20: a call
@@ -2278,7 +2289,7 @@ bool g_voiceHeld = false;
 long long g_voiceDownMs = 0;
 bool g_voicePaused = false, g_voiceMuted = false;
 long long g_voicePausedMs = 0;
-int g_auxState = -1;            // Android Auto's source in the 100E table: 0 playing, 4 muted, -1 not in it
+int g_auxState = -1;            // Android Auto's source in the 100E table: 0 playing, above muted, -1 not in it
 pthread_mutex_t g_voiceMx = PTHREAD_MUTEX_INITIALIZER;   // the button and the table come on the MOST thread, the timer on main
 
 void voiceResume(const char* why) {
@@ -2310,7 +2321,7 @@ void onVoiceButton(const nbt::most::View& m) {
         wheelKeyLine(85, 1, "VOICE_PAUSE");
         wheelKeyLine(85, 0, "VOICE_PAUSE");
         g_voicePaused = true;
-        g_voiceMuted = g_auxState == 4;
+        g_voiceMuted = g_auxState > 0;
         g_voicePausedMs = t;
     }
     pthread_mutex_unlock(&g_voiceMx);
@@ -2445,9 +2456,20 @@ bool telToCpSet(long long now) {   // main thread
     if (now - at >= 1000) { at = now; set = access(kTelToCp, F_OK) == 0; }
     return set;
 }
+// For aa_entry_plugin (keysEvent): leave TEL to iDrive only during CarPlay when a telephone is connected in iDrive.
+// On Android Auto the phone stays on BMW's Bluetooth HFP, so Forward buttons -> TEL still opens Android Auto's dialer.
+void syncTelIdrive() {
+    static int last = -1;
+    const int want = (carPlaySession() && idriveTelephoneConnected()) ? 1 : 0;
+    if (want == last) return;
+    last = want;
+    if (!want) unlink(kTelIdrive);
+    else if (FILE* f = fopen(kTelIdrive, "w")) fclose(f);
+}
 // main thread: subscribe to 50/01..02 PhoneConnectionStatus on link up (and poll every 10 s while TEL forwarding is on
 // during a session as a fallback if 50/xx does not push notifications), keeping g_telLive fresh without touching g_telConn
 void telStatusIfNeeded(nbt::most::Client& most) {
+    syncTelIdrive();
     if (most.state() != nbt::most::kUp) { g_telNotifyAsk = true; return; }
     const unsigned unit = g_telUnit;
     const uint16_t me = (uint16_t)most.deviceId();
@@ -2594,14 +2616,14 @@ void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
     if (auxState == g_auxState) { pthread_mutex_unlock(&g_voiceMx); return; }
     printf("[Voice] Android Auto source %02X: %s", g_auxSource,
-           auxState == 0 ? "playing" : auxState == 4 ? "muted (interrupting connection)" : auxState < 0 ? "not in the table" : "other state");
+           auxState == 0 ? "playing" : auxState > 0 ? "muted (interrupting connection)" : "not in the table");
     if (other >= 0) printf(", other connection %03X", other);
     printf(" (table:");
     for (size_t i = 2; i < m.len && i < 26; ++i) printf(" %02x", m.data[i]);
     printf(")\n");
     g_auxState = auxState;
     if (g_voicePaused) {
-        if (auxState == 4) g_voiceMuted = true;
+        if (auxState > 0) g_voiceMuted = true;
         else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog over");
         else if (auxState < 0) { g_voicePaused = false; printf("[Voice] Android Auto source left: no resume\n"); }
     }
@@ -3496,7 +3518,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
         if (!strcmp(ev.what, "MEDIA") && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/media-to-phone", F_OK) == 0 &&
             redirectKey("MEDIA", nbt::AAK_MEDIA)) return;
         if (!strcmp(ev.what, "MAP") && access(kTelToCp, F_OK) == 0) {
-            if (idriveTelephoneConnected()) {
+            if (carPlaySession() && idriveTelephoneConnected()) {
                 printf("[Forward] TEL: telephone connected in iDrive (%d/%d), leaving TEL to iDrive\n",
                        (int)g_telLive[1], (int)g_telLive[2]);
             } else if (redirectKey("TEL", nbt::AAK_TEL)) {
@@ -3510,7 +3532,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     // screen: tell the HMI page (aa_entry_plugin) that the driver wants iDrive, so it does not pull the page back
     if (!ev.keycode && ev.kind == 1 && ev.down && !ev.cancel && access("/fs/ram3/nbt-aa-hidden", F_OK) != 0) {
         int fd = open("/fs/ram3/nbt-aa-leave", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
+        if (fd >= 0) { if (write(fd, ev.what, strlen(ev.what)) < 0) {} close(fd); }   // OPTIONS: its panel opens over our page
         // and hide the picture at once: the plugin only reacts to a focus CHANGE of its hold state, which does not come
         // when the state had already lost the focus (car 2026-11-07: MENU without effect after a while)
         fd = open("/fs/ram3/nbt-aa-hidden", O_WRONLY | O_CREAT | O_TRUNC, 0644);

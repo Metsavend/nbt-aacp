@@ -133,8 +133,6 @@ static void* wicome(void* arg)
         } else if (strstr(m, "BSS_USPP_Connect")) {
             snprintf(g_aa_call_text, sizeof(g_aa_call_text), "%.250s", m);
             g_crashes += !g_tab[1];
-            g_stale += !g_fresh[1];
-            g_fresh[1] = 0;
             ++g_aa_accepted;
             what = "BSS_USPP_Connect error=BSS_USPP_OK handle=7 ;";
         } else if (strstr(m, "BSS_USPP_Disconnect handle=7")) {
@@ -286,6 +284,16 @@ static int runs(const struct wl_up* up)
     phone_asks("02:1A:2B:3C:4D:5F");
     ok &= check(until(&g_aa_accepted, 1, 1000) && g_aa_accepted == 1 && strstr(g_aa_call_text, "address='02:1A:2B:3C:4D:5F'") &&
                 !access(AA_BT_PHONE_FILE, F_OK), "Android: accepted while nbt_carplay waits, native_service told");
+    {
+        char text[64] = "";
+        FILE* pf = fopen(AA_BT_PHONE_FILE, "r");
+        if (pf) {
+            if (!fread(text, 1, sizeof(text) - 1, pf))
+                text[0] = '\0';
+            fclose(pf);
+        }
+        ok &= check(!strcmp(text, "1\n021a2b3c4d5f\n"), "Android: native_service told whose phone, as its tick's file has it");
+    }
     unlink(NBT_BT_WAIT);   /* native_service ended nbt_carplay */
     aa_bt_update(up);      /* the access point comes only now */
     n = g_phone_fd >= 0 ? read(g_phone_fd, b, sizeof(b)) : -1;
@@ -368,13 +376,14 @@ static int runs(const struct wl_up* up)
     }
     g_iap_opens = g_link_stays = 0;
 
-    /* the port table lost both UUIDs, the names stayed: a register alone says "there already" */
+    /* the port table lost iAP's UUID while its name stayed: a register alone says "there already".
+     * AAW connects directly on incoming SERVICE_REQUEST (deregistering AAW while a request is pending fails on real WICOME). */
     begin(up, 0, 0);
-    g_tab[0] = g_tab[1] = 0;
+    g_tab[0] = 0;
     touch(NBT_BT_WAIT);
     ok &= check(until(&g_iap_asked, 1, 8000) && g_tab[0], "iPhone: asked with its service registered anew");
     phone_asks("02:1A:2B:3C:4D:5F");
-    ok &= check(until(&g_aa_accepted, 1, 3000) && g_tab[1], "Android: accepted with its service registered anew");
+    ok &= check(until(&g_aa_accepted, 1, 3000) && g_tab[1], "Android: accepted directly on incoming SERVICE_REQUEST");
     finish();
     unlink(AA_BT_PHONE_FILE);
 
@@ -382,12 +391,10 @@ static int runs(const struct wl_up* up)
     g_busy = 1;
     touch(NBT_BT_WAIT);
     until(&g_iap_asked, 1, 6000);
-    phone_asks("02:1A:2B:3C:4D:5F");
-    until(&g_aa_accepted, 1, 1500);
-    ok &= check(g_lists && !g_iap_asked && !g_aa_accepted, "a register that is refused: no connect");
+    ok &= check(g_lists && !g_iap_asked, "a register that is refused: no iAP connect");
     finish();
     unlink(AA_BT_PHONE_FILE);
-    ok &= check(!g_crashes && !g_stale, "no connect for a UUID that is not there, each right after its register");
+    ok &= check(!g_crashes && !g_stale, "no connect for a UUID that is not there, iAP right after its register");
 
     begin(up, 1, 0);
     touch(NBT_BT_WAIT);

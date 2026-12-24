@@ -262,6 +262,24 @@ static void test_drawn(void)
     snprintf(what, sizeof(what), "an icon not known: type %d dist %s %ld m road '%s'", r.type, r.dist_text, r.dist_m, r.road);
     check(what, r.type == AC_UNKNOWN && !r.has_angle && !r.exit_no && r.dist_m == 3600 && !strcmp(r.road, "DC36"));
 
+    for (int k = 0; k < 2; ++k) {   /* Waze's destination flag beside the distance (the F10, 2026-12-23: no symbol for the
+                                     * last 790 m), 1: on a black card, where its dark squares are ink too */
+        blank(0);
+        if (k)
+            memset(g_y, 0, sizeof(g_y));
+        for (int yy = -24; k && yy <= 24; ++yy)
+            for (int xx = -24; xx <= 24; ++xx)
+                if (xx * xx + yy * yy <= 24 * 24)
+                    g_y[(77 + yy) * AC_W + 59 + xx] = 48;
+        draw(find(ACT_ICON, "T39"), 34, 52, 255);
+        text(ACT_DIST, "220", 112, 92, 255);
+        text(ACT_DIST, "m", 189, 92, 255);
+        text(ACT_STREET, "Bd. Theodor Pallady", 27, 149, 202);
+        const int one = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "the destination's flag, case %d: read %d type %d %ld m '%s'", k, one, r.type, r.dist_m, r.road);
+        check(what, one == 1 && r.type == 39 && !r.has_angle && r.dist_m == 220 && !strcmp(r.road, "Bd. Theodor Pallady"));
+    }
+
     blank(0);   /* Waze computing its route (W1, 2026-12-19): no card, the route coming (the last card stays) */
     text(ACT_STREET, "Proceed to route", 521, 111, 255);
     check("Proceed to route: no card, waiting for the route", !ac_read(g_y, AC_W, &r) && r.status == AC_WAITING);
@@ -399,6 +417,31 @@ static void test_publish(void)
     alt_pub_reading(&p, &half, 600);
     alt_pub_reading(&p, &a, 677);
     check("motorway: another street and back, 300 ms", !alt_pub_tick(&p, 900, 0) && alt_pub_tick(&p, 977, 0));
+
+    memset(&p, 0, sizeof(p));   /* a turn taken: Waze shows the next one's distance under the old icon first */
+    struct ac_result ring = card(34, "0", "Str. Fetesti"), jump = card(34, "660", "Str. Fetesti"),
+                     jump2 = card(34, "650", "Str. Fetesti"), next = card(7, "650", "Str. Brazi"), icon = card(AC_UNKNOWN, "90", "");
+    alt_pub_reading(&p, &ring, 0);
+    check("a turn taken: its card", alt_pub_tick(&p, 300, 0));
+    alt_pub_reading(&p, &jump, 1000);
+    alt_pub_reading(&p, &jump2, 1277);
+    check("a turn taken: not the next distance under its icon", !alt_pub_tick(&p, 2299, 0) && alt_same(&p.shown, &ring));
+    alt_pub_reading(&p, &next, 2300);
+    check("a turn taken: the next card", !alt_pub_tick(&p, 2599, 0) && alt_pub_tick(&p, 2600, 0) && alt_same(&p.shown, &next));
+    struct ac_result part = card(8, "50", "Str. Fetesti"), whole = card(8, "650", "Str. Fetesti");
+    alt_pub_reading(&p, &part, 3000);
+    alt_pub_reading(&p, &whole, 3033);
+    check("a new card, first with a part of its distance: no longer than any", alt_pub_tick(&p, 3300, 0) && alt_same(&p.shown, &whole));
+    alt_pub_reading(&p, &jump, 4000);
+    alt_pub_tick(&p, 4300, 0);
+    alt_pub_reading(&p, &ring, 4500);
+    alt_pub_tick(&p, 4600, 0);
+    alt_pub_reading(&p, &jump, 5000);
+    alt_pub_reading(&p, &jump2, 6000);
+    check("the same turn again, farther on: after 1.5 s", !alt_pub_tick(&p, 6499, 0) && alt_pub_tick(&p, 6500, 0) && alt_same(&p.shown, &jump2));
+    alt_pub_reading(&p, &icon, 8000);
+    check("an icon not known, a card half slid in: not shown", !alt_pub_tick(&p, 9000, 0) && alt_same(&p.shown, &jump2));
+    check("an icon not known that stays: shown", alt_pub_tick(&p, 9500, 0) && alt_same(&p.shown, &icon));
 
     memset(&p, 0, sizeof(p));   /* no card first: another source's nav.state is not touched */
     alt_pub_reading(&p, &none, 0);
