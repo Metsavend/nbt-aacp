@@ -4,7 +4,42 @@ Versions are named after the build date of the installer payload. Since 2026-12-
 GitHub build's name (`2026.12.07.17-b345a1ff`: UTC date, run number, commit) with `+CLEAN` or `+DIRTY`; iDrive's
 Settings > About shows it for each slot.
 
-## Unreleased (fork valinet/nbt-android-auto)
+## 2026.12.25.154
+
+The build before the last three changes (fc1b5bbd) was driven in an F10 for 24 minutes on wireless CarPlay without a fault.
+"car" below means the thing itself was seen in a car.
+
+- Waze with Ukrainian (Cyrillic) units: м and км were not read, so the whole card was dropped, arrow included. A street in
+  Cyrillic letters is still left out (found by mmsa-tech, discussion 231): car (X3 F25, 2026-12-25).
+- Wireless CarPlay counted as running while it was still waiting for the iPhone: at every retry music on Bluetooth jumped to
+  F3 and MEDIA went to CarPlay. Both stay the car's until CarPlay is really up (found by BugTan, issue 249): host.
+- Settings > Connections: an iPhone unticked for wireless while another phone is ticked kept its Bluetooth link, and CarPlay
+  went on trying it for the rest of the drive. It is let go now (BugTan, issue 249): host. A session already running with it
+  goes on until it ends.
+- Wireless CarPlay: 2026.12.24.150 sends a lost answer again sooner, but the gap still doubled every time, so after a few bad
+  seconds the next try could come after the 10 s the iPhone waits. The gap is 2 s at most now, on the cable too: host.
+- Siri and the navigation voice went into one queue packet by packet, so Siri stuttered while the other was open and stayed
+  1.3 s late after it. Each has its own now (found by dontpannic88, discussion 235): host.
+- Audio gain: about 30 s after the gauge had gone from above 0 dB back to 0, the limiter got about 30 times slower to compute,
+  and on Android Auto the music stuttered for good. Its state comes to rest now, on CarPlay too, and the sound is the same
+  sample for sample (zikson, #239): Android Auto car (zikson's F10), CarPlay host.
+- CarPlay on a cable that only gets a slow USB link (12 Mbit/s): it ended about 10 s after the pairing, before the picture. A
+  block that filled its last packet exactly had no end mark, so the iPhone never got it (found by joshparker0, discussion
+  228): host.
+- Reverse on a car without a camera, rear view or parking display: the picture went away for 1 s every time. It stays now, by
+  the car's own coding (found by kaiserdj, discussion 266): emulator.
+- Side view and night vision opened over CarPlay or Android Auto did not close again by their button; they do, and the phone's
+  picture is back (found by harryberlin, discussion 230): emulator.
+- 6WB cluster in a CarPlay call: turning the roller brings the call list back, as a push did; it was iDrive's music list (found
+  by dontpannic88, discussion 40): host.
+- The connecting page has BMW's blue sides again, black since 2026.12.24.150: emulator.
+- Start by SRM on an NBT with software of 2012: it mounts its RAM disk after iDrive has started, the start guard could not
+  write its mark there and gave up without a word (found by lorent8, discussion 278): emulator, not tried on such a car. A
+  start without the RAM disk no longer counts as a crash: host.
+- "Save logs" takes BMW's own media tables too (`media.txt`), to see why some cars refuse F3 or F6: host.
+- Every CI build has the Python installer for macOS and Linux as an artifact, not only the releases.
+
+## 2026.12.24.150
 
 - Wireless CarPlay on an NBT with software of 2012 (NBT_C12341I): its Bluetooth refuses the empty field the iPhone's
   service was registered with (`ERROR_INVALID_PARAM`); the car's own iAP UUID goes in there then (found by alexwafer,
@@ -74,9 +109,9 @@ Settings > About shows it for each slot.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 
-### In short: what test/next has that the release 2026.12.14.48 does not
+### In short: what is new since 2026.12.14.48
 
-For testers. One line per change; the entries below this list have the details. After each line: **car** = seen
+One line per change; the entries below this list have the details. After each line: **car** = seen
 working in a car, **host** = tested on a PC only, **simulated** = drawn by the cluster simulator, which is fitted to
 photos of an F10's 6WB and HUD; neither was driven. Everything marked "off by default" changes nothing until it is
 switched on.

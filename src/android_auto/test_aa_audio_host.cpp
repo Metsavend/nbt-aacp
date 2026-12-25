@@ -8,7 +8,8 @@
 // 0 dB what f3 gets must be the music through the converter of hq_resample.h and nothing else, bit for bit: from the
 // start (after the 4 ms fade-in), after a guidance prompt (once the duck is back) and after the level went to +3 dB and
 // back. Tones keep their level with the rest at the 16-bit floor; 16 kHz guidance is converted as cleanly; the phone's
-// bytes are reported played exactly (flow control).
+// bytes are reported played exactly (flow control). After +21 dB the limiter's state ends as a fresh one's, never
+// subnormal, and a mix that takes 5 ms does not slow the writer down (a model input freeing a buffer every 21.3 ms).
 #include "aa_media_out.cpp"
 #include "../carplay/hq_resample.h"   // (aa_media_out.cpp has it since 2026-12-13; here for the ideal output)
 
@@ -138,6 +139,62 @@ static void gainUpAndBack(unsigned k) {   // +3 dB from 0.5 s to 1 s
     else g_gainQ12 = 4096;
 }
 
+static long long usNow() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+// any of the limiter's state in the double's subnormal range (each operation on it a microcode assist)
+static bool subnormal(const GainLimiter& g) {
+    const double v[] = {g.ll1, g.ll2, g.lh1, g.lh2, g.rl1, g.rl2, g.rh1, g.rh2, g.envL, g.envH, g.gainSmooth};
+    for (unsigned i = 0; i < sizeof(v) / sizeof(v[0]); ++i)
+        if (fpclassify(v[i]) == FP_SUBNORMAL) return true;
+    return false;
+}
+static bool atRest(const GainLimiter& g) {
+    return g.ll1 == 0.0 && g.ll2 == 0.0 && g.lh1 == 0.0 && g.lh2 == 0.0 && g.rl1 == 0.0 && g.rl2 == 0.0 &&
+           g.rh1 == 0.0 && g.rh2 == 0.0 && g.envL == 0.0 && g.envH == 0.0 && g.warm == 0;
+}
+// ns per frame of noise at `q`
+static double nsPerFrame(GainLimiter& g, int q, unsigned n) {
+    const long long t = usNow();
+    for (unsigned i = 0; i < n; ++i) { int l = noise() / 2, r = noise() / 2; g.process(l, r, q); }
+    return (usNow() - t) * 1000.0 / n;
+}
+
+// a model input of 3 buffers of 1024 frames that plays one every 21.33 ms from g_devT0 (GetNotification waits for a
+// free one); the mix takes g_fillUs
+static long long g_devT0;
+static unsigned g_devGot, g_fillUs;
+static unsigned devPlayed() { return (unsigned)((usNow() - g_devT0) * 48 / 1024000); }
+static int devNotify(void*) { while (g_devGot >= 3 + devPlayed()) usleep(100); return 0; }
+static int devGetbuf(void*, void** b, size_t* n) {
+    static int16_t pkg[2 * 1024];
+    if (g_devGot >= 3 + devPlayed()) return kNoBuffer;
+    ++g_devGot;
+    *b = pkg; *n = sizeof(pkg);
+    return 0;
+}
+static int devWrite(void*, const void*, size_t, uint32_t) { return 0; }
+static void slowFill(int16_t* o, size_t frames) {
+    memset(o, 0, frames * 4);
+    const long long t = usNow();
+    while (usNow() - t < g_fillUs) {}
+}
+// 2 s of the writer's pump: packages written and the buffers the input played (+3 in reserve)
+static void paced(unsigned fillUs, unsigned* written, unsigned* slots) {
+    a_notify = devNotify; a_getbuf = devGetbuf; a_write = devWrite;
+    Out o;
+    memset(&o, 0, sizeof(o));
+    o.name = "test"; o.h = &o; o.rate = kRate; o.frameBytes = 4; o.pkgBytes = 4096; o.pkgs = 3;
+    o.pkgMs = (long long)o.pkgBytes / o.frameBytes * 1000 / o.rate;   // as openWith
+    g_fillUs = fillUs; g_devGot = 0; g_devT0 = usNow();
+    while (usNow() - g_devT0 < 2000000) pump(o, slowFill);
+    *written = (unsigned)o.writes;
+    *slots = 3 + devPlayed();
+}
+
 int main() {
     const unsigned frames = 48000 * 3;
     std::vector<int16_t> in(2 * frames), out;
@@ -248,6 +305,56 @@ int main() {
         }
         check(scaled && low.gainSmooth == 2053.0 / 4096.0, "AA limiter at -6 dB: every sample x 0.50122, rounded (after "
               "the glide)");
+    }
+
+    // 7. +21 dB, then 0 dB and -6 dB (2026-12-21: the envelopes decayed into the subnormal range ~30 s after a + dB
+    // setting and stayed there, slow on every frame for good): the state ends as a fresh one's and is never subnormal;
+    // above 0 dB in silence (paused music: the mix still runs) the crossover rests at 0 as well
+    {
+        GainLimiter lim, ref;
+        lim.reset(1.0);
+        ref.reset(1.0);
+        g_seed = 99;
+        unsigned firstSub = 0;
+        bool sub = false;
+        for (unsigned i = 0; i < 48000 * 41; ++i) {   // +21 dB 1 s, 0 dB 20 s, -6 dB 20 s
+            const int q = i < 48000 ? 45958 : i < 48000 * 21 ? 4096 : 2053;
+            int l = noise() / 2, r = noise() / 2;
+            lim.process(l, r, q);
+            if (!sub && subnormal(lim)) { sub = true; firstSub = i; }
+        }
+        const bool rest = atRest(lim) && lim.gainSmooth == 2053.0 / 4096.0;
+        const double envL = lim.envL, envH = lim.envH;
+        const double nsAfter = nsPerFrame(lim, 2053, 480000), nsFresh = nsPerFrame(ref, 2053, 480000);
+        snprintf(what, sizeof(what), "AA limiter after +21 dB, 40 s at 0 / -6 dB: state as fresh (%s), never subnormal "
+                 "(%s, frame %u); envelopes %g / %g; %.1f ns a frame, fresh %.1f", rest ? "yes" : "NO",
+                 sub ? "WAS" : "ok", firstSub, envL, envH, nsAfter, nsFresh);
+        check(rest && !sub, what);
+
+        GainLimiter quiet;
+        quiet.reset(1.0);
+        g_seed = 7;
+        sub = false; firstSub = 0;
+        for (unsigned i = 0; i < 48000 * 5; ++i) {   // music 1 s, then 4 s of zeros, all at +21 dB
+            int l = i < 48000 ? noise() / 2 : 0, r = i < 48000 ? noise() / 2 : 0;
+            quiet.process(l, r, 45958);
+            if (!sub && subnormal(quiet)) { sub = true; firstSub = i; }
+        }
+        snprintf(what, sizeof(what), "AA limiter at +21 dB in silence: crossover and envelopes rest at 0 (%s), never "
+                 "subnormal (%s, frame %u)", quiet.ll1 == 0.0 && quiet.rh2 == 0.0 && quiet.envL == 0.0 &&
+                 quiet.envH == 0.0 ? "yes" : "NO", sub ? "WAS" : "ok", firstSub);
+        check(!sub && quiet.ll1 == 0.0 && quiet.ll2 == 0.0 && quiet.lh1 == 0.0 && quiet.lh2 == 0.0 && quiet.rl1 == 0.0 &&
+              quiet.rl2 == 0.0 && quiet.rh1 == 0.0 && quiet.rh2 == 0.0 && quiet.envL == 0.0 && quiet.envH == 0.0, what);
+    }
+
+    // 8. the writer's pace: the next package is due a package time after the last one was asked for, so the mix's
+    // time does not add to the period (until 2026-12-21 it did: with 5 ms of mix the input ran short of packages)
+    for (unsigned q = 0; q < 2; ++q) {
+        unsigned written = 0, slots = 0;
+        paced(q ? 5000 : 0, &written, &slots);
+        snprintf(what, sizeof(what), "AA writer with %u ms of mix: %u packages for the input's %u in 2 s", q ? 5 : 0,
+                 written, slots);
+        check(written + 1 >= slots && written <= slots, what);
     }
 
     printf("%d checks, %d failed\n", g_checks, g_failed);

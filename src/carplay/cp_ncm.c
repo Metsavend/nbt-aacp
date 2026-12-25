@@ -34,7 +34,7 @@ static struct netif g_netif;
 static unsigned char g_mac[6];
 static ncm_send_fn g_send;
 static void* g_ctx;
-static unsigned g_seq;
+static unsigned g_seq, g_packet;
 
 /* the send queue: link_output fills slot (head + count) % TXQ, the sender empties slot head */
 #define NTB_HEAD 28u          /* NTH16 (12) + NDP16 with one datagram and its terminator (16) */
@@ -124,7 +124,7 @@ static err_t link_output(struct netif* netif, struct pbuf* p)
     put16le(block + 22, n);
     put16le(block + 24, 0);
     put16le(block + 26, 0);
-    if (len % 512 == 0)
+    if (len % g_packet == 0)   /* the iPhone's read ends with a packet that is not full */
         block[len++] = 0;
     g_txq[(g_tx_head + g_tx_count) % TXQ].n = len;
     ++g_tx_count;
@@ -180,10 +180,12 @@ static err_t netif_setup(struct netif* netif)
     return ERR_OK;
 }
 
-int ncm_start(const unsigned char mac[6], ncm_send_fn send, void* ctx)
+/* packet: the largest packet of the pipe send() writes to (512, or 64 on a full-speed link) */
+int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, void* ctx)
 {
     pthread_t t;
     memcpy(g_mac, mac, 6);
+    g_packet = packet;
     g_send = send;
     g_ctx = ctx;
     cond_init_mono(&g_tx_c);

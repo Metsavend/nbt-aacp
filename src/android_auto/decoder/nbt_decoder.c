@@ -90,6 +90,7 @@
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
+#define NO_REVERSE_VIEW "/fs/ram3/nbt-aa-no-reverse-view"   /* the plugin: coded without a camera and a parking display */
 #define BEHIND_FILE "/fs/ram3/nbt-aa-behind"   /* the plugin's behind(): the picture behind iDrive's window */
 #define STATE_FILE "/fs/ram3/nbt-aa-state"
 #define LAYER_VIDEO 1052
@@ -3776,7 +3777,7 @@ static int camera_coming(long long now)
         /* the plugin empties the file before writing: no number keeps the last value */
         const int g = car_value(GEAR_FILE), p = car_value(PDC_FILE);
         if (g >= 0) {
-            if (g == GEAR_REVERSE && gear != GEAR_REVERSE)
+            if (g == GEAR_REVERSE && gear != GEAR_REVERSE && access(NO_REVERSE_VIEW, F_OK) != 0)
                 reverse_until = now + 1000;
             gear = g;
         }

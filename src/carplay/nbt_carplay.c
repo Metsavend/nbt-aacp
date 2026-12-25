@@ -789,7 +789,7 @@ int main(int argc, char** argv)
             return 1;
         if (g_opt.pcap)
             ncm_pcap(g_opt.pcap);
-        if (net_init() || ncm_start(g_usb.mac, ncm_send, 0) || pthread_create(&t, 0, ncm_rx, 0))
+        if (net_init() || ncm_start(g_usb.mac, g_usb.ncm_out.packet, ncm_send, 0) || pthread_create(&t, 0, ncm_rx, 0))
             return 1;
         if (g_usb.have_int)
             pthread_create(&t, 0, ncm_notify, 0);

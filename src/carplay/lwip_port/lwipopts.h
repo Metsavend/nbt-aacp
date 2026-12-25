@@ -58,8 +58,9 @@
 #define TCP_SND_BUF 65535
 #define TCP_SND_QUEUELEN 128
 #define TCP_QUEUE_OOSEQ 1
-/* 50 ms: a lost segment goes out again after 0.3, 0.9, 2.1, 4.5 and 9.3 s. With lwIP's 250 it was 1.5, 4.5 and 10.5 s,
- * and the iPhone ends a session whose keep-alive had no answer for 10 s (car 2026-12-24, over Wi-Fi). */
+/* 50 ms: a lost segment goes out again after 0.3, 0.9, 2.1 and 4.1 s, then every 2 s (cp_net_lwip.c, resend_soon).
+ * With lwIP's 250 it was 1.5, 4.5 and 10.5 s, and the iPhone ends a session whose keep-alive had no answer for 10 s
+ * (car 2026-12-24, over Wi-Fi). */
 #define TCP_TMR_INTERVAL 50
 #define LWIP_TCP_KEEPALIVE 1
 #define MEMP_NUM_TCP_PCB 16

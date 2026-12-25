@@ -379,7 +379,28 @@ static int runs(const struct wl_up* up)
         ok &= n ? check(!g_got_dereg && t < 4500, "stop: a link that does not close: the services stay, in time")
                 : check(g_closed && g_got_dereg && !g_early && t < 2000, "stop: the link closed, then the services");
     }
-    g_iap_opens = g_link_stays = 0;
+    g_link_stays = 0;
+
+    /* BugTan's car 2026-12-25: the iPhone unticked while nbt_carplay has its channel, another phone still ticked */
+    g_closed = 0;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 1, 8000);
+    touch(IAP_DEV_PATH);
+    unlink(NBT_BT_WAIT);
+    until(&g_closed, 1, 1000);
+    ok &= check(g_iap_handle == 8 && !g_closed, "iPhone: its link stays while it is ticked");
+    unlink(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+    ok &= check(until(&g_closed, 1, 2000), "iPhone: unticked: its link is closed");
+    unlink(IAP_DEV_PATH);
+    n = g_iap_asked;
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 99, 5000);
+    ok &= check(g_iap_asked == n, "iPhone: not asked again");
+    touch(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+    ok &= check(until(&g_iap_asked, n + 1, 8000), "iPhone: asked once it is ticked again");
+    finish();
+    g_iap_opens = 0;
 
     /* the port table lost iAP's UUID while its name stayed: a register alone says "there already".
      * AAW connects directly on incoming SERVICE_REQUEST (deregistering AAW while a request is pending fails on real WICOME). */

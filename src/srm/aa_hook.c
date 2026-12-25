@@ -31,7 +31,7 @@
  *
  * The mode is read from /var/opt/hmi/data/rw/NbtAndroidAutoRT/srm-mode ("1"/"coding" or "2"/"direct"); without
  * that file mode 2 is used. All findings and errors go to NbtAndroidAutoRT/logs/srm-hook.log (also
- * /fs/ram3/nbt-aa-srm-hook.log when the first cannot be opened).
+ * /dev/shmem/nbt-aa-srm-hook.log when the first cannot be opened).
  *
  * No HmiMain3D file on disk is changed: the overrides live in HmiMain3D's process memory only and end at the
  * next boot. Built with qcc (scripts/build_qnx.py); links only libc.
@@ -58,8 +58,9 @@
 #define RT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
 #define SLOT_LINK "/fs/ram3/nbt-aa-slot"
 #define SLOT_INFO "/fs/ram3/nbt-aa-slot-info"
+#define MARK "/fs/ram3/nbt-aa-srm"
 #define LOG1 RT "logs/srm-hook.log"
-#define LOG2 "/fs/ram3/nbt-aa-srm-hook.log"
+#define LOG2 "/dev/shmem/nbt-aa-srm-hook.log"   /* not /fs/ram3: it may not be mounted yet (worker()) */
 
 /* raw coding feature names resolved dynamically from HmiMain3D's .data coding table */
 static const char *const kCodingNames[] = {
@@ -827,16 +828,18 @@ static int install_variant_override(void)
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* avenue 2: direct attach (no coding change) */
 
-static void write_file(const char *path, const char *data)
+static int write_file(const char *path, const char *data)
 {
     char tmp[200];
     int fd, n = length(data), ok;
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) return;
+    if (fd < 0) return 0;
     ok = write(fd, data, (unsigned)n) == n;
     close(fd);
-    if (ok) rename(tmp, path); else unlink(tmp);
+    if (ok && rename(tmp, path) == 0) return 1;
+    unlink(tmp);
+    return 0;
 }
 
 static char read_selected_slot(void)
@@ -863,13 +866,27 @@ static void make_slot_ram_state(void)
     write_file(SLOT_INFO, info);
 }
 
-static void *direct_worker(void *unused)
+static void *worker(void *mode)
 {
-    char path[192];
+    char path[192], mark[] = "slot=a\n";
     void *lib;
     void (*attach)(const char *);
-    (void)unused;
-    hlog("direct: worker started (pid %d)", (int)getpid());
+    int i;
+    /* The guard's marker again: an early 2012 unit mounts /fs/ram3 3 s after HmiMain3D's start. Nothing of ours goes
+     * under that name before: srm waits for it to appear in the path space. */
+    mark[5] = g_slot;
+    for (i = 0; !write_file(MARK, mark); ++i) {
+        if (i == 300) {
+            hlog("hook: no /fs/ram3 after 30 s");
+            /* no crash: the guard's mark of this start would keep the slot off at the next one */
+            snprintf(path, sizeof(path), "%sunproven", g_slotDir);
+            unlink(path);
+            return 0;
+        }
+        usleep(100000);
+    }
+    hlog("hook: worker started (pid %d), /fs/ram3 there after %d.%d s", (int)getpid(), i / 10, i % 10);
+    if (!mode) return 0;
     make_slot_ram_state();
     /* Let ldqnx finish its pre-main constructor phase before calling dlopen() on another thread, avoiding
      * loader-lock deadlocks or running plugin constructors before libAppFramework/libCoreFramework init. */
@@ -892,7 +909,7 @@ static void *direct_worker(void *unused)
     return 0;
 }
 
-static int start_direct(void)
+static int start_worker(void *mode)
 {
     pthread_t th;
     pthread_attr_t at;
@@ -907,13 +924,13 @@ static int start_direct(void)
     (void)pthread_attr_setinheritsched(&at, PTHREAD_EXPLICIT_SCHED);
     (void)pthread_attr_setschedpolicy(&at, SCHED_RR);
     (void)pthread_attr_setschedparam(&at, &sp);
-    rc = pthread_create(&th, &at, direct_worker, 0);
+    rc = pthread_create(&th, &at, worker, mode);
     if (rc != 0) {
         hlog("direct: pthread_create (priority 11) failed rc=%d; trying default priority", rc);
         pthread_attr_destroy(&at);
         pthread_attr_init(&at);
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&th, &at, direct_worker, 0) != 0) {
+        if (pthread_create(&th, &at, worker, mode) != 0) {
             hlog("direct: pthread_create failed errno=%d", errno);
             pthread_attr_destroy(&at);
             return 0;
@@ -948,13 +965,12 @@ int nbt_aa_hook_start(char slot, const char *slot_dir)
             hlog("variant: override failed; direct attach skipped");
             return 0;
         }
-        if (!start_direct()) return 0;
     } else {
         if (!install_coding_override()) {
             hlog("hook: coding override failed; HmiMain3D keeps its real coding");
             return 0;
         }
     }
-    return 1;
+    return start_worker(mode == 2 ? &g_slot : 0);
 }
 #endif /* !NBT_AA_HOOK_HOST_TEST */

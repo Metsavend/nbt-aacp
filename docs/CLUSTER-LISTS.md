@@ -18,7 +18,7 @@ on, iDrive's own lists stay.
 | PHONE without a call | the iPhone's recent calls, names where the iPhone has them ("Favourites before Recent calls" ticked: the favourites first) | roller: move; push or PHONE: call the one in focus; long push: the other list |
 | A call rings | name or number, Accept, Reject (as long as it rings) | push: Accept (the hook key) or Reject (iAP2 EndCall) |
 | A call dials | name or number, "Dialling number…", Hang up | push: hang up |
-| In a call | name, number, Hang up: for 5 s after the call starts, again after a push | push on Hang up: hang up |
+| In a call | name, number, Hang up: for 5 s after the call starts, again after a push or a turn | push on Hang up: hang up |
 | A call ended | name or number, "Call ended", for 3 s | |
 
 The phone's signal bars come from the iPhone's signal strength. With CarPlay in front, iDrive's jump to its

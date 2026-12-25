@@ -333,5 +333,28 @@ inline bool keysHandler(const unsigned char* c)
     return false;
 }
 
+// --- iDrive's active application (aa_entry_plugin.cpp, setActiveApp) --------------------------------------------------
+// Event -5 to another virtual function of the object: the type of the page on screen has changed. It asks the state
+// manager for it and makes that application the active one.
+struct PageInfo {
+    unsigned int manager;   // the function that returns the state manager, from the object + 12
+    unsigned int type;      // where the state manager's vtable has type()
+};
+const size_t kPageCode = 41;       // bytes decodePage looks at
+inline bool decodePage(const unsigned char* c, unsigned int va, PageInfo* p)
+{
+    unsigned int w[2];
+    if (!matchCode(c, "5589e5575653 83ec0c 8b5d08 837d0cfb 75. 83ec0c 8d430c 50 e8? 8b10 890424 ff92?", w))
+        return false;
+    p->manager = va + 30 + w[0];
+    p->type = w[1];
+    return true;
+}
+// type() returns one field: where that is in the state manager, -1 if it is another function
+inline int typeField(const unsigned char* c)
+{
+    return matchCode(c, "5589e5 8b4508 8b40. 5dc3", 0) ? c[8] : -1;
+}
+
 }   // namespace lumprobe
 #endif

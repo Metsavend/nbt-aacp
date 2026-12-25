@@ -12,7 +12,7 @@ set CAR=ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa -oM
 ```
 
 The default root password is `ts&SK412`. SSH has to be enabled once first: see
-[Getting SSH access](../README.md#getting-ssh-access) or the free serial method in
+[Requirements](../README.md#requirements-before-you-start) or the free serial method in
 [SSH-ACCESS-SERIAL.md](SSH-ACCESS-SERIAL.md).
 
 The head unit's shell has no `head`: use `sed 3q` instead (`tail` exists). Its `grep` has no `-A` / `-B`.

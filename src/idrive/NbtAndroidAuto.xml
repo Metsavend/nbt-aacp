@@ -209,6 +209,9 @@
       <!-- page 13's session stage, two lines (plugin) -->
       <raDataModel id="1086"/>
       <raDataModel id="1087"/>
+      <!-- page 13's blue sides, iDrive's own pictures (plugin) -->
+      <imageIdModel id="6100" preinst="true"/>
+      <imageIdModel id="6101" preinst="true"/>
       <!-- Logging (page 56): the row and the title, the checkbox, four grey lines (free text, English only; plugin) and
            the note on the * -->
       <textIdModel id="1090" textId="162" preinst="false"/>
@@ -376,6 +379,10 @@
           <label id="849" model="763" text="                              Settings."/>
           <label id="987" model="988" text="                              Hold BACK to go to"/>
           <label id="989" model="990" text="                              previous screen in iDrive."/>
+          <!-- BMW's blue sides of this page type, left ("press MENU to exit") and right; off with the lines while the
+               phone's picture is up (plugin, holdLines). Position 0, 0 is at 22, 68 of the display -->
+          <image id="5100" model="6100"><properties><property id="9" value="320"/><property id="10" value="480"/><property id="20" value="-22"/><property id="21" value="-68"/></properties></image>
+          <image id="5101" model="6101"><properties><property id="9" value="320"/><property id="10" value="480"/><property id="20" value="938"/><property id="21" value="-68"/></properties></image>
         </components>
         <!-- OPTION in Android Auto / CarPlay (user 2026-11-28): iDrive's option panel of this state (as hmiStates'
              optionComponents in BMW's RHMI layouts), only Settings: page 40, BACK there goes back to this page -->

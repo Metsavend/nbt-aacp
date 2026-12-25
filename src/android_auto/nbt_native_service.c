@@ -51,6 +51,7 @@
 #define HMI_STATE_FILE "/fs/ram3/nbt-aa-state"
 #define HMI_STEP_FILE "/fs/ram3/nbt-aa-step"
 #define NBT_CP_BT_WAIT "/fs/ram3/nbt-cp-bt-wait"   /* BT_WAIT_FLAG (cp.h): there while nbt_carplay waits for a phone */
+#define NBT_CP_SESSION "/fs/ram3/nbt-cp-session"   /* SESSION_FLAG (cp.h): there once the iPhone's session has opened */
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
 #define CINEMO_LIBRARY_PATH "/opt/mm/lib/cinemo:/opt/mm/lib:/lib:/usr/lib"
 #define SYSTEM_LIBRARY_PATH "/opt/sys/lib:/lib:/usr/lib"
@@ -307,6 +308,16 @@ static void keep_reported(unsigned session)
 {
     if (ms() - g_last_report >= 2000)
         report(g_last_state, session);
+}
+
+/* nbt_carplay over Wi-Fi waits for the iPhone, for minutes or for ever: a session only once the iPhone's has opened
+ * (car 2026-12-25: each wait took the audio source and MEDIA from the car) */
+static void keep_wireless(unsigned session)
+{
+    const char* state = access(NBT_CP_SESSION, F_OK) ? "connecting" : "running";
+    if (strcmp(state, g_last_state))
+        report(state, session);
+    keep_reported(session);
 }
 
 /* ---- phone detection --------------------------------------------------------------------------------------------- */
@@ -1699,6 +1710,7 @@ int main(int argc, char** argv)
      * with the Cinemo library path), so it gets its own library path for the fork. */
     unlink("/fs/ram3/nbt-aa-bt-off");   /* no CarPlay session yet (see nbt_knob's Bluetooth audio) */
     unlink("/fs/ram3/nbt-cp-bt-wait");   /* nbt_carplay waits for no iPhone yet (nbt_knob connects it) */
+    unlink(NBT_CP_SESSION);
     unlink("/fs/ram3/nbt-aa-phonecall");   /* no call on the iPhone yet (cp_iap2.c, nbt_knob) */
     if (!access("nbt_knob", X_OK) && (!mkfifo("input.fifo", 0600) || errno == EEXIST)) {
         char* args[] = {"./nbt_knob", 0};
@@ -1878,7 +1890,6 @@ int main(int argc, char** argv)
             step("Wireless: starting CarPlay");
             carplay = spawn(args, 0, logname);
             setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
-            report("running", session);
             next_poll = ms() + 2000;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
@@ -1913,12 +1924,13 @@ int main(int argc, char** argv)
                         report(g_last_state, session);
                     }
                 }
-                keep_reported(session);
+                keep_wireless(session);
             }
             report("draining", session);
             end(&carplay);
             unlink("/fs/ram3/nbt-aa-bt-off");
             unlink("/fs/ram3/nbt-cp-bt-wait");
+            unlink(NBT_CP_SESSION);
             unlink("/fs/ram3/nbt-aa-phonecall");
             if (!stopping && !aa_came)   /* the phone is already on its way to our Wi-Fi */
                 sleep(2);
@@ -1977,13 +1989,17 @@ int main(int argc, char** argv)
                 logt("the held CarPlay start goes on\n");
             } else
                 carplay = carplay_spawn(type == PHONE_BRIDGE, g_dmode_sharp, dmode_want60, session, 0);
-            report("running", session);
+            if (type == PHONE_CARPLAY)
+                report("running", session);
             began = ms();
             snprintf(sess_usb, sizeof(sess_usb), "%s", type == PHONE_CARPLAY ? found_id : "");
             unticked = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
-                keep_reported(session);
+                if (type == PHONE_BRIDGE)
+                    keep_wireless(session);
+                else
+                    keep_reported(session);
                 if (sess_usb[0] && !nbt_usb_on(NBT_USB_DIR, sess_usb)) {
                     unticked = 1;
                     break;
@@ -1993,6 +2009,7 @@ int main(int argc, char** argv)
             end(&carplay);
             unlink("/fs/ram3/nbt-aa-bt-off");   /* nbt_knob: the NBT's Bluetooth audio for this iPhone back on */
             unlink("/fs/ram3/nbt-cp-bt-wait");
+            unlink(NBT_CP_SESSION);
             unlink("/fs/ram3/nbt-aa-phonecall");
             if (type == PHONE_BRIDGE) {
                 if (!stopping)

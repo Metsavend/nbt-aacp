@@ -12,7 +12,8 @@
  *     stays proven);
  *   - first it applies a pending install/uninstall request through the shared aa_service.h (the same service
  *     aa_loader.c runs in normal coded mode);
- *   - it writes /fs/ram3/nbt-aa-srm (slot=<x>, tells the loader and the plugin that SRM is running),
+ *   - it writes /fs/ram3/nbt-aa-srm (slot=<x>, tells the loader and the plugin that SRM is running; an early 2012
+ *     unit, NBT_C12341I, mounts /fs/ram3 only 3 s after HmiMain3D's start: the hook writes it then),
  *     dlopens the slot's own libnbt_aa_hook.so and calls its nbt_aa_hook_start(slot, slot_dir) entry.
  * If the hook cannot be loaded or its entry fails, the SRM marker is removed; an unproven mark made here
  * stays. The real plugin's 2-minute proof removes unproven and writes proven (aa_entry_plugin.cpp).
@@ -70,21 +71,20 @@ static int valid(char slot)
     return !exists(path);
 }
 
-static int write_marker(char slot)
+static void write_marker(char slot)
 {
     char text[24], tmp[64];
     int fd, n, ok;
     snprintf(text, sizeof(text), "slot=%c\n", slot);
     snprintf(tmp, sizeof(tmp), MARK ".tmp");
     fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) return 0;
+    if (fd < 0) return;
     n = (int)strlen(text);
     ok = write(fd, text, (unsigned)n) == n;
     close(fd);
-    if (ok && rename(tmp, MARK) == 0) return 1;
+    if (ok && rename(tmp, MARK) == 0) return;
     unlink(tmp);
     unlink(MARK);
-    return 0;
 }
 
 __attribute__((constructor)) static void nbt_aa_srm_guard_init(void)
@@ -120,7 +120,7 @@ __attribute__((constructor)) static void nbt_aa_srm_guard_init(void)
         close(fd);
         sync();
     }
-    if (!write_marker(run)) { if (!had_proven) unlink(unproven); return; }
+    write_marker(run);
 
     snprintf(hookpath, sizeof(hookpath), "%s%s", slotdir, HOOK_NAME);
     hook = dlopen(hookpath, RTLD_NOW | RTLD_LOCAL);

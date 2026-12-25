@@ -206,6 +206,9 @@ for command in ['reboot', 'dd if=/dev/zero of=/dev/hd0', "rm -rf '%s/x';reboot;'
                 "(cd '%s');rm -rf /opt" % m.RT_DIR, 'true&&(rm -rf /opt)', 'echo x >| /etc/passwd',
                 'echo x &> /etc/passwd', 'echo x >&/etc/passwd', 'cat "$(rm -rf /opt)"', 'test -e "`reboot`"',
                 "rm -rf '%s/x' '&&' cat /opt" % S, 'slay natp native_service', 'slay -f -Q -s TERM natp native_service',
+                'qdbc -dmme "DELETE FROM slots"', 'qdbc -dmme "SELECT 1; DELETE FROM slots"',
+                'qdbc -dmme -f x.sql', 'qdbc -dother "SELECT 1"', 'qdbc -dmme "SELECT 1" "DELETE FROM slots"',
+                "cd '%s' && A=b; rm -f 'x'" % m.RT_DIR,
                 "cd '%s' || rm -f 'x'" % m.RT_DIR, "(cd '%s') && rm -f 'x'" % m.RT_DIR, "cd '%s'; rm -f 'x'" % m.RT_DIR]:
     problem = m.refused(command)
     check(problem is not None, 'refused %-60s %s' % (command, problem))

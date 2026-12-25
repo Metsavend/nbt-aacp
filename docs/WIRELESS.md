@@ -5,55 +5,72 @@
 CarPlay and Android Auto without a cable, over Wi-Fi made in the car. This page is the guide: what to buy, how to set it
 up, what to do when it doesn't connect. How it works inside is in [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md).
 
-## Which way
+**In short:** buy one of the [four adapters that work](#what-to-buy), plug it into the car's USB port, pair the phone over
+Bluetooth, tick it in Settings > Connections > Wireless.
 
-| Way | CarPlay | Android Auto | You need |
-|---|---|---|---|
-| **USB Wi-Fi stick** in the car's USB port (recommended) | ✅ | ✅ | one of the four sticks below |
-| **The head unit's own Wi-Fi module** | ✅ | 🟡 stuttered on the one car tried, which had no antenna | the car's Wi-Fi antenna |
-| Bridge board: Radxa ZERO 3W or Raspberry Pi 3 A+ | ✅ | – | the board and some Linux ([WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md)) |
-| Wired-to-wireless adapter (E-Boda and similar) | ❌ | ✅ | an Android Auto adapter ([below](#wired-to-wireless-adapters)) |
+- [What to buy](#what-to-buy): the adapters that work, and those that don't
+- [Setting it up](#setting-it-up)
+- [If it doesn't connect](#if-it-doesnt-connect)
+- [Without an adapter: the head unit's own Wi-Fi](#without-an-adapter-the-head-units-own-wi-fi)
+- [Wired-to-wireless adapters](#wired-to-wireless-adapters) (Carlinkit, Ottocast, E-Boda, …)
 
 ## What to buy
 
-Only these four sticks work. The plug-in brings its own driver for them and knows them by their USB ID.
+### ✅ These four work
 
-| Stick | USB ID | Chip | Wi-Fi speed here | Used in a car with |
+The plug-in brings its own driver for them and knows them by their USB ID, not by their name.
+
+| Adapter | USB ID | Chip | Wi-Fi speed here | Used in cars for |
 |---|---|---|---|---|
-| **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | wireless CarPlay, F10 (2026-12-18 and 2026-12-22) |
-| **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | wireless CarPlay, X5 F15 |
-| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | wireless Android Auto, F11 |
-| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | wireless CarPlay, F30 |
+| **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F22 |
+| **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25 |
+| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F11, F34 |
+| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11 |
 
-- Buying new: take one with the RTL8812BU. The picture and sound need about 5 Mbit/s, so the T2U Nano is enough too, with
-  less in reserve.
-- **The name has to match exactly.** A "Plus" model or another stick with a similar name has another USB ID and is not
-  recognised, even with the same chip. Makers also change the chip inside a model without changing its name.
-- To check a stick, plug it into a Windows PC: Device Manager → the stick → Properties → Details → **Hardware Ids**. It has
-  to show one of the IDs above, written like `USB\VID_2357&PID_012D`.
-- You have another stick with an RTL8812BU? Post its USB ID in [Discussions](https://github.com/valinet/nbt-aacp/discussions):
-  it may only need its ID added.
+- **Which one?** Buying new, take one of the first three: more speed in reserve. The picture and sound need about 5 Mbit/s, so
+  the T2U Nano is enough too, and most people here use it. A Nano hardly sticks out of the port.
+- All four are for CarPlay and Android Auto alike, on 5 GHz.
+
+### ❌ These don't
+
+| Adapter | USB ID | Why |
+|---|---|---|
+| TP-Link Archer **T2U v3** | `2357:011f` | Not recognised yet. One owner runs it with the ID added by hand ([#242](https://github.com/valinet/nbt-aacp/pull/242)) |
+| TP-Link Archer **T2U**, **T2U Plus**, **T3U Plus** and others with a similar name | others | Not recognised, even when the chip is the same |
+| TP-Link **TX10UB Nano** | | RTL8851BU: no driver |
+| TP-Link **Archer T600UB Nano** | | RTL8821CU: no driver |
+| TP-Link **TL-WN823N** v2 / v3 | `2357:0109` | RTL8192EU, 2.4 GHz: being tried in [#237](https://github.com/valinet/nbt-aacp/pull/237), in no release |
+| TP-Link **TX1U**, cheap 2.4 GHz "b/g/n" sticks | | No driver |
+| No-name sticks with an RTL8812BU | `0bda:b812` | Not recognised yet ([asked for](https://github.com/valinet/nbt-aacp/discussions/260)) |
+
+A wrong adapter does no harm, it just isn't used.
+
+### Check yours first
+
+Plug it into a Windows PC: Device Manager → the adapter → Properties → Details → **Hardware Ids**. It has to show one of the four
+IDs, written like `USB\VID_2357&PID_012D`. The name on the box isn't enough: makers change the chip inside a model without
+changing its name.
+
+You have another one with an RTL8812BU or RTL8821AU? Post its USB ID in
+[Discussions](https://github.com/valinet/nbt-aacp/discussions): it may only need its ID added.
 
 ## Setting it up
 
-You need the plug-in installed ([README](../README.md#install)). The head unit needs no coding for this
-(`BTAS_IAP` is no longer needed).
+You need the plug-in installed ([README](../README.md#install)). The head unit needs no coding for this (`BTAS_IAP` is no
+longer needed).
 
-1. Plug the stick into the car's USB port, the one you'd use for the phone. Without a stick the head unit's own Wi-Fi
-   module is used by itself.
-2. Pair the phone with the car's Bluetooth in iDrive, as for calls. Leave Bluetooth and Wi-Fi on in the phone.
-3. Open CarPlay / Android Auto (hold <kbd>BACK</kbd>), press <kbd>OPTION</kbd>, then **Settings** → **Connections** →
-   **Wireless (uses Bluetooth and Wi-Fi)**, and tick the phone. A phone that isn't ticked is left alone.
-4. Wait. The phone gets the network's name and password over Bluetooth and joins by itself; you don't choose the
-   network by hand. If it asks whether to use CarPlay or Android Auto with the car, say yes. On an F10 with the T3U it
-   took about 25 seconds from the tick to the picture.
+1. **Plug the adapter into the car's USB port**, the one you'd use for the phone, and leave it there.
+2. **Pair the phone** with the car's Bluetooth in iDrive, as for calls. Leave Bluetooth and Wi-Fi on in the phone.
+3. **Tick the phone.** Hold <kbd>BACK</kbd>, press <kbd>OPTION</kbd>, then **Settings** → **Connections** → **Wireless (uses
+   Bluetooth and Wi-Fi)**. A phone that isn't ticked is left alone.
+4. **Wait** about half a minute. The phone gets the network's name and password over Bluetooth and joins by itself; you don't choose
+   the network by hand. If it asks whether to use CarPlay or Android Auto with the car, say yes.
 
 From then on it connects by itself when you start the car. Several phones can be ticked, iPhones and Android phones
 together: the one that comes first is used.
 
 Good to know:
-- The stick stays in the USB port. A phone on a cable always goes first: with a USB hub you can plug one in and it
-  takes over.
+- A phone on a cable always goes first: with a USB hub you can plug one in and it takes over.
 - The network is called `BMW` and five characters, like the car's Bluetooth name. It has no internet: the phone keeps
   using its mobile data.
 - To stop using wireless, untick the phone in the same place.
@@ -64,25 +81,40 @@ Hold <kbd>BACK</kbd> without a session running: the page says what it's waiting 
 
 | It says | Do this |
 |---|---|
-| Wireless: waiting for the Wi-Fi stick | The stick isn't recognised, or is still starting (a few seconds). Check its USB ID ([What to buy](#what-to-buy)), then unplug it and plug it in again. |
+| Wireless: waiting for the Wi-Fi stick | The adapter isn't recognised, or is still starting (a few seconds). Check its USB ID ([What to buy](#what-to-buy)), then unplug it and plug it in again. |
 | Wireless: waiting for a phone over Bluetooth | The Wi-Fi is up. Check that the phone is connected to the car's Bluetooth and ticked in Connections → Wireless. |
 | Nothing about wireless | No phone is ticked in Connections → Wireless, or a phone is on the cable. |
 
 - **Your phone isn't in the Wireless list:** pair it with the car in iDrive first, then open the list again.
-- **It connects but stutters, and there is no stick:** the car probably has no Wi-Fi antenna. Use a stick.
+- **It connects but stutters, and there is no adapter:** the car probably has no Wi-Fi antenna. Use an adapter.
 - **It drops when you walk away:** that's normal. The session ends about 14 seconds after the phone is out of range and
   starts again when you're back.
-- Still stuck: click **Save diagnostic logs** in the installer before you switch the car off, and attach the zip to a
-  [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports). `wifi.log` in it names the stick
+- **Still stuck?** Click **Save diagnostic logs** in the installer before you switch the car off, and attach the zip to a
+  [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports). `wifi.log` in it names the adapter
   (`RTL8812BU found, started in ... s`), `btlink.log` has the Bluetooth part.
+
+## Without an adapter: the head unit's own Wi-Fi
+
+With no adapter plugged in, the NBT's own Wi-Fi module is used by itself. It is slower (2.4 GHz) and needs a Wi-Fi antenna on the
+head unit: without one the signal at the seat is too weak. Not every NBT has the socket for it. With an antenna, wireless
+CarPlay and wireless Android Auto have both worked this way.
+
+A third way, for CarPlay only, is a bridge board with some Linux on it, a Radxa ZERO 3W or a Raspberry Pi 3 A+:
+[WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md).
 
 ## Wired-to-wireless adapters
 
-Tried on 2026-11-24 in the developer's car (F30).
+Boxes such as Carlinkit "wired to wireless", Ottocast, Keetec or E-Boda plug into the car's USB port and pretend to be a phone on
+the cable.
 
-These adapters (E-Boda, Carlinkit "wired to wireless", Ottocast and similar) plug into the car's USB port and pretend
-to be the phone; towards the phone they are a wireless head unit (Bluetooth, own 5 GHz Wi-Fi access point). They do
-not pass the session through unchanged: each side has its own encryption.
+| | On the NBT | Reported |
+|---|---|---|
+| **CarPlay** | ❌ None of them | They need a USB role switch the NBT can't do ([why](#carplay-does-not-work)) |
+| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe. Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+
+The rest of this section is for the curious. Tried on 2026-11-24 in the developer's car (F30). Towards the phone these boxes are a
+wireless head unit (Bluetooth, own 5 GHz Wi-Fi access point). They do not pass the session through unchanged: each side
+has its own encryption.
 
 ### Android Auto: works
 

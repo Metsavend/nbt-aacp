@@ -1140,6 +1140,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
         pthread_mutex_lock(&g_m);
         g_cur = s;             /* the current session from now on (see g_cur) */
         pthread_mutex_unlock(&g_m);
+        flag_set(SESSION_FLAG, 0);
         tlv_byte(out, &at, T_STATE, 4);
         say("airplay: pair-verify done: iPhone %s, control connection encrypted from now on", id);
     } else {

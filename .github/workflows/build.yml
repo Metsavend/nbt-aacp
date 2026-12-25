@@ -106,10 +106,9 @@ jobs:
             build/qnx-build-*/build.log
           if-no-files-found: error
 
-      - name: Python installer for the release
-        if: steps.version.outputs.version
+      - name: Python installer
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version || format('{0}-{1}', github.run_number, steps.short.outputs.sha) }}
         run: |
           # as "Without the app" in installer/README.md: script, requirements, README, payload/ (made by build_all.py)
           name="NBT-AndroidAuto-Installer-$VERSION-python"
@@ -117,6 +116,13 @@ jobs:
           cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md "release/$name/"
           cp -r installer/payload "release/$name/payload"
           (cd release && python -m zipfile -c "$name.zip" "$name" && rm -rf "$name")
+
+      - name: Upload the Python installer   # of every build: macOS and Linux testers
+        uses: actions/upload-artifact@v6
+        with:
+          name: NBT-AndroidAuto-Installer-${{ github.run_number }}-${{ steps.short.outputs.sha }}-python
+          path: release/*.zip
+          if-no-files-found: error
 
       # the one-file Windows installer (installer/build_windows.ps1: PyInstaller, the payload inside the .exe), of every
       # build; the release's has the release's version in its name

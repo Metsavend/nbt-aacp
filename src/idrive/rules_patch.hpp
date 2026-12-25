@@ -22,9 +22,11 @@
 //   window behind iDrive's shows there and iDrive draws its popups over it. The state's property 49
 //   (TERMINALUI_VIDEMODEVISIBLE) switches it. BMW's video service also "unblocks" it (LayerUnblocked, else it is
 //   black): on from the start here; its number is this software's own, read from the car's widget file
-//   (layerUnblocked; G14024I has it 33 lower than H14163B going by the two rules files, 2026-12-23). The container "Mask" has two pictures over the page's sides ("press MENU to exit"):
-//   moved out of the display, they would lie over the phone's picture.
-//   BMW's own page of this type is its MirrorLink plugin's (TerminalUIApp): it loses the two pictures as well.
+//   (layerUnblocked; G14024I has it 33 lower than H14163B going by the two rules files, 2026-12-23). The container "Mask" has the blue pictures
+//   of the page's sides ("press MENU to exit"), drawn over the layer whatever the slot (emulator 2026-12-25): moved out of
+//   the display, they would lie over the phone's picture. Our page shows the same two itself while it waits for a phone
+//   (sidePictures, holdLines()).
+//   BMW's own page of this type is its MirrorLink plugin's (TerminalUIApp): it loses the two pictures.
 // Ours go right after the HeaderAndDetail rule, every other byte of the file as it was. Without the rules the same lists
 // draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
@@ -292,6 +294,19 @@ inline bool seeThroughPage(const unsigned char* p,size_t n,Buf& out,int level,in
         const bool bad=b.bad;bufFree(b);
         if(!ok||bad)return false;
     }
+    return true;
+}
+// the pictures of the page's sides on this display, 320 wide, out of "Mask" (BMW's or ours): its four, 0x17 << 24 | the
+// picture, are the left ones (narrow display, this one) and the right ones. false: not so
+inline bool sidePictures(const unsigned char* p,size_t n,unsigned* side) {
+    unsigned pics[4];int k=0;size_t i=0;
+    while(i+11<=n&&memcmp(p+i,"maskOverlay",11))++i;
+    for(;k<4&&i<n;++i){
+        const unsigned char* q=p+i+1;unsigned long long v;
+        if(p[i]==(4<<3)&&varint(q,p+n,v)&&v>>24==0x17)pics[k++]=(unsigned)(v&0xffffff);
+    }
+    if(k<4)return false;
+    side[0]=pics[1];side[1]=pics[3];
     return true;
 }
 // a rules file with that change (BMW's has the property nowhere)

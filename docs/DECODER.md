@@ -21,7 +21,7 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | `split800` | The 800x480 picture 1:1 at the left edge (`--size 800x480`), iDrive's split screen stays visible; otherwise stretched to 1280x480 |
 | `decoder.stale` | Milliseconds without a new picture before the window is hidden (default 5000, `0` = never) |
 | `decoder.800` | Full screen: the old 800x480 picture stretched to 1280x480. Default (without it): sharp, the phone draws 1280x720 with its interface in the top 480 rows, shown 1:1 (`--rows 480`); 2.4x the pixels to decode on the CPU |
-| `decoder.sw` | Software decoding (FFmpeg on the CPU) instead of the car's own H.264 decoder (`--hw`, see below; the default since 2026-11-27). "Use software decoder *" in iDrive's Advanced settings; applies after a reboot. (`decoder.hw` is no longer read) |
+| `decoder.sw` | Software decoding (FFmpeg on the CPU) instead of the car's own H.264 decoder (`--hw`, see below; the default since 2026-11-27). "Decode picture in software *" in Settings > System > Developer Options; applies after a reboot. (`decoder.hw` is no longer read) |
 | `decoder.snreadback-off` | Present: readback off (on by default since 2026-12-19, owner: it works; until then opt-in with `decoder.snreadback`, now ignored). Readback (read every second): on the hardware decoder, read Waze's turn card (`decoder.screennav`) and speed-limit sign (`decoder.speedlimit`) directly from the car's decoded NVVA surface (`NVVAVideoSurfaceGetBits`, mode 0 NV12) instead of requesting key frames every second and CPU-decoding them. Automatic fallback to key frames (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if the symbol is missing or readback fails 3 times in a row |
 | `decoder.panelx`, `decoder.panely` | The box's position in Android Auto's window (default: right edge at 1259, y 96; see [Overlay placement](#overlay-placement)) |
 | `decoder.altoverlay` | "Alternative overlay position" in Advanced: the trip computer box next to the phone's navigation bar, lower (the volume popup and the frame rate box stay) (read every second, see [Overlay placement](#overlay-placement)) |
@@ -86,8 +86,9 @@ Inside `nbt_decoder`:
   screen (`<terminalUI>`, our page 13) has that layer too, over the whole page. Its property 49
   (`TERMINALUI_VIDEMODEVISIBLE`) switches it on, and the plugin does so while a session shows its picture
   (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so the plugin's copy of
-  the car's rules has it unblocked from the start, from the left edge on, and the page's two side pictures ("press MENU
-  to exit"), which would lie over the phone's, off the display (`rules_patch.hpp`, `seeThroughPage`). While
+  the car's rules has it unblocked from the start, from the left edge on, and BMW's blue pictures of the page's
+  sides ("press MENU to exit") off the display: BMW draws them over the layer. Our page shows the same two itself while
+  it waits for a phone (`rules_patch.hpp`, `seeThroughPage`, `sidePictures`). While
   the page is on the screen without the focus (a popup, the option panel, or iDrive changing pages) the plugin sets
   `/fs/ram3/nbt-aa-behind` (`behind()`) and the picture goes to z 300: behind iDrive's window, before its map and camera
   windows (511 on). The phone keeps sending, the controller belongs to iDrive. The drive mode screen and the option panel
@@ -111,6 +112,9 @@ quickly, usually from the second reverse of a boot on (the first is slower: BMW'
 first). So the picture goes as soon as reverse is engaged, which leaves about half a second of silence before the
 camera's stream. In the system log, "missed frame mode on" should come before the camera's "NEW STREAM" at every
 reverse.
+A car coded without a camera, without the rear view and without the parking display shows nothing in reverse, so there
+the picture stays: the plugin reads BMW's own coding table (`coding_row.hpp`) and sets
+`/fs/ram3/nbt-aa-no-reverse-view`. The parking assistant's flag still hides it.
 
 The same stop comes on the way back when a picture of ours is handed over before the camera's stream is closed (the
 window server's code run as a model, 2026-12-22: a stop in 4 to 10 of 10 tries with the first picture 1 to 60 ms before

@@ -460,7 +460,8 @@ full-speed link, a read that times out staying with the stack, odd completion st
   its wiring, a hub) is the first thing to check when it keeps happening.
 - The iPhone 15 Pro Max offers 4 USB configurations normally and 6 after the vendor request; 5 and 6 are the CarPlay
   ones.
-- No AAC is offered to the iPhone (audio type 102 is left out): the sound comes as LPCM.
+- Over the cable the sound comes as LPCM. Over Wi-Fi the iPhone set up no stream with only LPCM offered (2026-11-24), so
+  the music is AAC-LC there (audio type 102).
 - `primaryInputDevice` is 3 (knob); xcertplay uses 1 (touch).
 - Corners: unticked "Prefer rounded corners" (the default) sends `cornerMasks` true in the display's description and
   no safe area in its view area (the screen masks its own corners, the iPhone draws none: square corners); ticked,

@@ -78,7 +78,8 @@ head unit coded `BTAS_IAP` = `aktiv`. A car that is coded so keeps working: the 
    tunnel (stream 130).
 7. The session ends as with the board (the AirPlay session over, 10 s without the screen stream), or when the access
    point goes down (stick unplugged). native_service starts the next nbt_carplay; nbt_wifi keeps the access point up
-   in between.
+   in between. Until the iPhone's session opens (`/fs/ram3/nbt-cp-session`, at pair-verify) the state is `connecting`, not
+   `running`: the audio source and the forwarded buttons stay the car's while it waits.
 8. While nbt_carplay waits for the iPhone on the car's Bluetooth it writes `/fs/ram3/nbt-cp-bt-wait`, and nbt_knob
    asks the car to connect the driver's phone (BTDConnectAs, as after every session): 10 s after it appeared at a
    start (the car connects the phone itself first), 15 s after it once a session has ended, then every 15 s, unless

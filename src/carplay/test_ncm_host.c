@@ -1,6 +1,7 @@
 /* nbt_carplay host test: the NCM link (NTB16) and lwIP. Two processes, each with its own lwIP, joined by two pipes that carries NTB16 blocks in random pieces (as USB transfers may cut them): the "car" (as nbt_carplay) and
  * the "phone", which finds the car by its link-local address (neighbour discovery), sends 2 MB over TCP and gets them
- * back, and a UDP datagram.
+ * back, and UDP datagrams of 1 to 256 bytes. The link is a full-speed one (64-byte packets): a block of whole packets
+ * never ends for the reader, so it does not arrive.
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  */
@@ -18,11 +19,16 @@ struct cp_options g_opt;
 volatile int g_stop;
 void cp_reached(int step) { (void)step; }
 
+#ifndef PAD
+#define PAD 64   /* what ncm_start is told; 512: before 2026-12-25, on every link */
+#endif
 static int g_fd, g_rd;
 
 static int send_block(void* ctx, const unsigned char* b, unsigned n)
 {
     (void)ctx;
+    if (n % 64 == 0)
+        return 0;
     while (n) {   /* in random pieces */
         unsigned k = 1 + (unsigned)rand() % n;
         if (write(g_fd, b, k) != (ssize_t)k)
@@ -49,7 +55,7 @@ static void up(const unsigned char mac[6])
 {
     pthread_t t;
     net_init();
-    ncm_start(mac, send_block, 0);
+    ncm_start(mac, PAD, send_block, 0);
     pthread_create(&t, 0, rx, 0);
 }
 
@@ -75,12 +81,12 @@ static int car(void)
         total += n;
     }
     say("car: echoed %d bytes", total);
-    {
-        const int n = net_recvfrom(u, b, sizeof(b), 10000, &from);
-        if (n > 0)
-            net_sendto(u, b, n, &from);
+    for (;;) {
+        const int n = net_recvfrom(u, b, sizeof(b), 3000, &from);
+        if (n <= 0)
+            break;
+        net_sendto(u, b, n, &from);
     }
-    sleep(1);
     return 0;
 }
 
@@ -127,14 +133,18 @@ static int phone(void)
     say("phone: 2 MB echoed over TCP, identical");
     {
         int u = lwip_socket(AF_INET6, SOCK_DGRAM, 0);
-        char b[64];
-        struct timeval tv = {5, 0};
+        char b[512];
+        int k, lost = 0;
+        struct timeval tv = {0, 300000};
         a.sin6_port = lwip_htons(7001);
         lwip_setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        lwip_sendto(u, "datagram", 8, 0, (struct sockaddr*)&a, sizeof(a));
-        if (lwip_recv(u, b, sizeof(b), 0) != 8 || memcmp(b, "datagram", 8))
-            return say("phone: no UDP echo"), 1;
-        say("phone: UDP echoed");
+        for (k = 1; k <= 256; ++k) {
+            lwip_sendto(u, out, (size_t)k, 0, (struct sockaddr*)&a, sizeof(a));
+            if (lwip_recv(u, b, sizeof(b), 0) != k || memcmp(b, out, (size_t)k))
+                ++lost;
+        }
+        say("phone: %d of 256 UDP datagrams not echoed", lost);
+        return lost != 0;
     }
     return 0;
 }

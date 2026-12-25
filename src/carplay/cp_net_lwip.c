@@ -10,6 +10,8 @@
 #include "lwip/api.h"
 #include "lwip/tcp.h"
 #include "lwip/priv/sockets_priv.h"
+#include "lwip/priv/tcp_priv.h"
+#include "lwip/timeouts.h"
 #include "cp.h"
 
 #define MAX_SOCKETS 64
@@ -54,8 +56,20 @@ static void to_sockaddr(const struct net_addr* a, struct sockaddr_in6* out)
     memcpy(&out->sin6_addr, a->ip, 16);
 }
 
+/* lwIP doubles the time to the next resend without a limit: after 5.5 s without Wi-Fi the answer to the iPhone's
+ * keep-alive could wait until 10.5 s, and the iPhone ends the session at 10 (host test). Here 2 s at most. */
+static void resend_soon(void* arg)
+{
+    struct tcp_pcb* p;
+    for (p = tcp_active_pcbs; p; p = p->next)
+        if (p->state != SYN_SENT && p->rto > 2000 / TCP_SLOW_INTERVAL)
+            p->rto = 2000 / TCP_SLOW_INTERVAL;
+    sys_timeout(200, resend_soon, arg);
+}
+
 static void done(void* arg)
 {
+    resend_soon(0);
     *(volatile int*)arg = 1;
 }
 

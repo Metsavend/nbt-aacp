@@ -121,6 +121,9 @@ static int tcp_send(struct tcpc* c, unsigned flags, const unsigned char* payload
     static unsigned char t[20 + 16000];
     if (n > 16000)
         return -1;
+    /* the iPhone's read ends with a packet that is not full: a frame of whole packets goes as two */
+    if (n && (16 + 20 + n) % g_mux.u->mux_out.packet == 0)
+        return tcp_send(c, flags, payload, n - 1) || tcp_send(c, flags, payload + n - 1, 1) ? -1 : 0;
     memset(t, 0, 20);
     put16(t, c->sport);
     put16(t + 2, c->dport);

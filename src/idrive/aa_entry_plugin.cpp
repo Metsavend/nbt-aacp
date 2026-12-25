@@ -31,6 +31,7 @@
 #include "oe_probe.hpp"
 #include "oe_audio_probe.hpp"
 #include "lum_probe.hpp"
+#include "coding_row.hpp"
 #include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include "settings.hpp"
@@ -76,6 +77,7 @@ public:
 private:
     uint32_t storage_[4];           // 8 bytes used, extra room is harmless
 };
+struct ImageID { uint32_t id, type; };   // type 0x57: one of iDrive's own pictures (PreinstImageID)
 class PluginApp {
 public:
     PluginApp(IDispatcher&,BasicString<char>,const Bundle&,const Bundle&);
@@ -83,6 +85,7 @@ public:
     void post(Runnable*,unsigned);
     void triggerEvent(unsigned);
     void updateModel(unsigned,const TextID&);
+    void updateModel(unsigned,const ImageID&);   // imageIdModel
     void updateModel(unsigned,int);   // _ZN3bmw9PluginApp11updateModelEji (in this car's libAppFramework.A.so)
     void addHandler(unsigned,unsigned,const ActionDelegate&);
     // _ZN3bmw9PluginApp10addHandlerEjRKNS_8DelegateIbRKNS_6ParcelEvvvEE: an raAction's handler (the command map that
@@ -276,6 +279,7 @@ const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=k
 // (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
 unsigned g_tickOn=0, g_tickOff=0;
 unsigned g_markOn=0, g_markOff=0;
+unsigned g_side[2]={0,0};   // the main page's blue sides, iDrive's own pictures (rulespatch::sidePictures); 0: none
 bool g_seeThrough=false;  // rulesLink(): our page's rule is ours, kTuiSeeThrough shows a window behind iDrive's
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
@@ -684,7 +688,12 @@ bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
+int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
+volatile int g_appOver=0;     // side view or night vision: 1 open over our page, 2 our page is back (setActiveApp)
 const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
+const char* const kKeysHeld="/fs/ram3/nbt-aa-keys-held";    // for nbt_knob: iDrive does not get a forwarded key (keysEvent)
+const char* const kTelIdrive="/fs/ram3/nbt-aa-tel-idrive";  // nbt_knob: a telephone is connected in iDrive, TEL is iDrive's
+static long long g_keyHeldMs=0;                           // when keysEvent last kept one from iDrive: no jump of its own then
 // the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
 void pdcOn(const char* why){
     if(!g_pdcActive){
@@ -1317,14 +1326,14 @@ public:
         const int n=read(fd,b,sizeof(b)-1);close(fd);
         return n>=5&&!strncmp(b,"ready",5);
     }
-    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
+    // the hold page's lines and sides, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
     // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
     void holdLines(bool session) {
         if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return;
         linesOff=!linesOff;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
-        static const unsigned lines[]={kStatusLabel,848,849,987,989};
+        static const unsigned lines[]={kStatusLabel,848,849,987,989,5100,5101};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
         if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff&&decoderMode()?*yes:*no);
@@ -1778,6 +1787,7 @@ public:
         if(focused){
             if(g_covering){g_covering=false;plog("call: our page back under the picture, ms after it lost the focus",(int)(now_ms()-g_lostSinceMs));}
             g_lostSinceMs=0;
+            if(g_appOver)g_appOver=2;
             // back on CarPlay / Android Auto during a call (user 2026-12-01: the driver's own way back, the menu entry or a
             // long BACK, after an iDrive key had ended it for this call, or a call that began in iDrive): iDrive's call
             // screens are sent back again from now on, as for a call that began over CarPlay / Android Auto
@@ -1988,6 +1998,7 @@ void TargetPoll::run() {
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
         if(title!=e->shownTitle){
+            if(!e->shownTitle&&g_side[0])for(unsigned i=0;i<2;++i){const bmw::ImageID side={g_side[i],0x57};e->app->updateModel(6100+i,side);}
             bmw::TextID tt(title);app->updateModel(kTitleModel,tt);e->shownTitle=title;
         }
     }
@@ -2900,7 +2911,6 @@ static long long g_oeNextTryMs=0;
 static volatile int g_oeLeaveBack=0;
 static long long g_oeLeaveBackAtMs=0;
 static long long g_oeSrcChangeMs=0;   // last onAudioSourceConnected/Disconnected on tHMI_Main (guards oeHookRequestBestState)
-static int g_oeMacroSavedHold=0;
 static int g_oeAudioCmdSlot=-1;
 static unsigned long g_oeGetAudioCmdFn=0;
 static unsigned long g_oeGetAudioDevFn=0,g_oeGetActiveSrcFn=0,g_oeIsMmSrcFn=0;
@@ -3308,8 +3318,36 @@ static bool g_pdcManual=false;
 static long long g_pdcManualMs=0;
 static const char* const kPdcToggle="/fs/ram3/nbt-aa-pdc-toggle";
 
+// The side view and night vision over our page (issue 230). iDrive closes one at its button's or the speed's "off" only
+// while it is the active application, and makes a page's application the active one only when the page before it is in the
+// same container. Ours is in one of its own, so the display stayed. Its application is set here as it opens, and the one
+// from before when it closes. After a BACK out of it: at iDrive's next question for the active application, for that
+// comes on iDrive's own thread and our focus does not.
+static lumprobe::PageInfo g_page;
+static unsigned long g_pageEvent=0;       // the home application's function for event -5, 0: not found
+static unsigned long g_lumObj=0;          // iDrive's home application
+static int g_appBefore=-1;
+static pthread_t g_appThread;
+
+static void setActiveApp(int app){
+    char* const sm=((char*(*)(unsigned long))(unsigned long)g_page.manager)(g_lumObj+12);
+    const int field=lumprobe::typeField(*(const unsigned char**)(*(unsigned long*)sm+g_page.type));
+    plog(field<0?"oe hook: the state manager's type() not known, active application left":"oe hook: active application set",app);
+    if(field<0)return;
+    *(int*)(sm+field)=app;
+    ((void(*)(unsigned long,int))g_pageEvent)(g_lumObj,-5);
+}
+static int oeHookGetActiveApp(void* self){
+    int (*const get)(void*)=(int(*)(void*))g_oeOrigGetActiveApp;
+    if(g_appOver==2&&pthread_equal(pthread_self(),g_appThread)){
+        g_appOver=0;
+        if(oeIsMacroApp(get(self),g_oeMacroApps))setActiveApp(g_appBefore);
+    }
+    return get(self);
+}
+
 static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
-    const int curApp=g_oeOrigGetActiveApp?((int(*)(void*))g_oeOrigGetActiveApp)(self):-1;
+    const int curApp=g_oeOrigGetActiveApp?oeHookGetActiveApp(self):-1;
     const bool inMacro=oeIsMacroApp(curApp,g_oeMacroApps);
     const bool isPark=(macroApp==g_oeMacroApps[0]);
     const bool fromWeb=(isPark&&unlink(kPdcToggle)==0);
@@ -3352,8 +3390,12 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
+        const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
+        if(!inMacro)g_appBefore=curApp;
+        if(overOurs){g_appThread=pthread_self();g_appOver=1;}
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
+        if(overOurs)setActiveApp(macroApp);
         return;
     }
     const bool returnToHold=(g_oeMacroSavedHold!=0);
@@ -3385,6 +3427,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(sm){
                 const unsigned long smVt=*(unsigned int*)sm;
                 ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,holdId);
+                if(g_appOver){g_appOver=0;setActiveApp(g_appBefore);}
                 plog("oe hook: PDC close -> switched directly to hold HmiId",(int)holdId);
                 return;
             }
@@ -3582,6 +3625,7 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
     g_oeOrigActivateMacroApp=g_oeAppMgrVtNew[2+6];
     if(oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp,1)&&oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp+143,1))
         oeDecodeMacroAppIds((const unsigned char*)g_oeOrigActivateMacroApp,144,g_oeMacroApps);
+    g_oeAppMgrVtNew[2+3]=(unsigned long)&oeHookGetActiveApp;
     g_oeAppMgrVtNew[2+6]=(unsigned long)&oeHookActivateMacroApplication;
     g_oeAppMgrObj=mgrObj;
     g_oeAppMgrVtOrig=g_oeAppMgrVt;
@@ -3608,7 +3652,7 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
 //     cleanly in oeRestoreVtables() on destroy().
 static unsigned long g_lumVtNew[2+64];     // our copy (save slot -> lumHookSave)
 static unsigned long g_lumVtForce[2+64];   // during a forced save: ONLY app slot answers our non-storable stub
-static unsigned long g_lumOrigSave=0,g_lumObj=0,g_lumVtOrig=0;
+static unsigned long g_lumOrigSave=0,g_lumVtOrig=0;
 static int g_lumSaveSlot=-1,g_lumAppSlot=-1,g_lumAppTypeSlot=-1,g_lumNonStorableAt=-1,g_lumHomeAt=-1;
 static bool g_lumDone=false;               // stop retrying LumStart (hooked or permanently gave up)
 static int lumFakeNonStorableAt(void*){ return g_lumNonStorableAt; }
@@ -3677,6 +3721,89 @@ static void lumHookSave(void* self,int a,unsigned key){
     ((void(*)(void*,int,unsigned))g_lumOrigSave)(self,a,key);
     *vp=(unsigned int)(unsigned long)&g_lumVtNew[2];
 }
+// --- forwarded keys (owner 2026-12-23: iDrive's own page flashed for 0.26 .. 1.85 s) -----------------------------------
+// While MEDIA, TEL or NAV is ticked under "Forward buttons", keysEvent stands in iDrive's event dispatcher where
+// CHmiHomeApplication::controllerEvent was: a key that is forwarded now ends here, everything else goes on to it.
+// iDrive then opens no page of its own (kKeysHeld). If one opens all the same, without a tick or on software where
+// lumprobe does not know the code: redirectJump, as before.
+static lumprobe::KeysInfo g_keys;
+static int g_keysSlot=-1;            // enable(bool) in g_lumVtNew
+static unsigned long g_keysEnable=0,g_keysApp=0;
+static void* g_keysUnit=0;           // the dispatcher of iDrive's own thread (ours have none)
+static bool g_keysOurs=false,g_keysRunning=false;
+static pthread_mutex_t g_keysMu=PTHREAD_MUTEX_INITIALIZER;
+// aligned: the dispatcher takes an odd address for a virtual function's number
+static void keysEvent(void* self,const unsigned char* event) __attribute__((aligned(16)));
+static void keysEvent(void* self,const unsigned char* event){
+    static unsigned held=0;          // its release and its long press end here too
+    const unsigned key=*(const unsigned*)(event+0x10);
+    if(event[0x14]&&!event[0x1c]){
+        const int row=key==4?0:key==6?1:key==7?2:-1;   // iDrive's MEDIA, TEL, NAV; the rows of kForwards
+        held=row>=0&&g_keysRunning&&forwardTicked(row)&&(row!=1||access(kTelIdrive,F_OK)!=0)?key:0;
+        if(held){g_keyHeldMs=now_ms();plog("forwarded key kept from iDrive: Forward buttons' row",row);}
+    }
+    if(key!=held)((void(*)(void*,const unsigned char*))(unsigned long)g_keys.handler)(self,event);
+}
+// under g_keysMu. The dispatcher locks its list and calls from a copy of it; ours in before BMW's goes, so that the
+// event type never has no handler
+static void keysSwap(bool ours){
+    if(!g_keysUnit||ours==g_keysOurs||!*((const unsigned char*)g_lumObj+g_keys.flag))return;
+    const unsigned long bmwFn=g_keys.handler,ourFn=(unsigned long)&keysEvent;
+    typedef void (*Change)(void*,unsigned long,unsigned long,int,unsigned,unsigned);
+    const unsigned type=*(const unsigned short*)(unsigned long)g_keys.type;
+    ((Change)(*(unsigned int**)g_keysUnit)[9])(g_keysUnit,g_lumObj,ours?ourFn:bmwFn,0,type,0xffff);
+    ((Change)(*(unsigned int**)g_keysUnit)[10])(g_keysUnit,g_lumObj,ours?bmwFn:ourFn,0,type,0xffff);
+    g_keysOurs=ours;
+    if(ours)touch(kKeysHeld);else unlink(kKeysHeld);
+    plog(ours?"forwarded keys: iDrive no longer gets them":"forwarded keys: all back to iDrive",0);
+}
+static void keysEnableHook(void* self,int on){   // iDrive adds or removes its own handler: that one, then
+    pthread_mutex_lock(&g_keysMu);
+    keysSwap(false);
+    g_keysUnit=((void*(*)())(unsigned long)g_keys.unit)();
+    ((void(*)(void*,int))g_keysEnable)(self,on);
+    pthread_mutex_unlock(&g_keysMu);
+}
+// iDrive's thread too, at every page change: it may have added its handler before we came
+static void* keysAppHook(void* self){
+    if(!g_keysUnit)g_keysUnit=((void*(*)())(unsigned long)g_keys.unit)();
+    return ((void*(*)(void*))g_keysApp)(self);
+}
+static void keysPoll(bool running){   // every 250 ms; the ticks every 2 s
+    static long long next=0;
+    g_keysRunning=running;
+    if(g_keysSlot<0||now_ms()<next)return;
+    next=now_ms()+2000;
+    pthread_mutex_lock(&g_keysMu);
+    keysSwap(forwardTicked(0)||forwardTicked(1)||forwardTicked(2));
+    pthread_mutex_unlock(&g_keysMu);
+}
+// g_lumVtNew: n slots, before it goes into the object
+static void keysFind(const OeMap* maps,int nmaps,int n){
+    for(int s=0;s<n;++s){
+        const unsigned long f=g_lumVtNew[2+s];
+        if(!oeInMaps(maps,nmaps,f+lumprobe::kKeysCode-1,1)||!lumprobe::decodeKeys((const unsigned char*)f,(unsigned int)f,&g_keys))continue;
+        if(!oeInMaps(maps,nmaps,g_keys.handler,1)||!oeInMaps(maps,nmaps,g_keys.handler+lumprobe::kHandlerCode-1,1)||
+           !oeInMaps(maps,nmaps,g_keys.unit,1)||!oeInMaps(maps,nmaps,g_keys.type,0)||
+           !lumprobe::keysHandler((const unsigned char*)(unsigned long)g_keys.handler))break;
+        g_keysSlot=s;
+        g_keysEnable=f;
+        g_lumVtNew[2+s]=(unsigned long)&keysEnableHook;
+        g_keysApp=g_lumVtNew[2+g_lumAppSlot];
+        g_lumVtNew[2+g_lumAppSlot]=(unsigned long)&keysAppHook;
+        break;
+    }
+    plog(g_keysSlot<0?"forwarded keys: not this software, undone with BACK":"forwarded keys: iDrive's handler found, slot",g_keysSlot);
+}
+static void pageFind(const OeMap* maps,int nmaps,int n){
+    for(int s=0;s<n&&!g_pageEvent;++s){
+        const unsigned long f=g_lumVtNew[2+s];
+        if(oeInMaps(maps,nmaps,f+lumprobe::kPageCode-1,1)&&lumprobe::decodePage((const unsigned char*)f,(unsigned int)f,&g_page)&&
+           oeInMaps(maps,nmaps,g_page.manager,1))g_pageEvent=f;
+    }
+    plog(g_pageEvent?"active application: iDrive's function found":"active application: not this software, side view and night vision stay as they are",0);
+}
+
 // under g_oeMu and the SIGSEGV guard
 static void lumHookLocked(const OeMap* maps,int nmaps){
     if(g_lumDone)return;
@@ -3762,6 +3889,8 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
         if(hits>1||n<=g_lumSaveSlot||g_lumAppSlot<0||n<=g_lumAppSlot)g_lumDone=true;   // ambiguous: leave iDrive alone
         return;
     }
+    keysFind(maps,nmaps,n);
+    pageFind(maps,nmaps,n);
     memcpy(g_lumVtForce,g_lumVtNew,sizeof g_lumVtNew);
     for(int i=0;i<64;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
     g_lumFakeAppVt[g_lumAppTypeSlot]=(unsigned long)&lumFakeNonStorableAt;
@@ -3807,6 +3936,32 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
              obj,vt,n,g_lumSaveSlot,g_lumOrigSave,g_lumAppSlot,g_lumAppTypeSlot,g_lumNonStorableAt,g_lumHomeAt,g_lumSubCount);
     plog(msg,0);
 }
+// is the car coded so (BMW's name of a parameter's value)? 1 yes, 0 no, -1 not known
+static int oeCoded(const OeMap* m,int n,const char* value){
+    const unsigned int name=(unsigned int)oeFindStr(m,n,value);
+    for(int i=0;name&&i<n;++i){
+        if(!m[i].w||m[i].start>=0x10000000ULL)continue;
+        for(unsigned long p=(unsigned long)m[i].start;p+sizeof(CodingRow)<=(unsigned long)m[i].end;p+=4){
+            const CodingRow& r=*(const CodingRow*)p;
+            if(r.name!=name||!r.data||!oeInMaps(m,n,r.data,0)||!oeInMaps(m,n,r.data+r.len-1,0))continue;
+            const int c=codingRow(r,(const unsigned char*)(unsigned long)r.data);
+            if(c>=0)return c;
+        }
+    }
+    return -1;
+}
+// A car coded without a camera and without a parking display shows nothing in reverse: nbt_decoder then leaves the
+// picture on (discussion 266, a MINI F56: black for 1 s at every R). Not known: as in a car that has them.
+static void reverseViewLocked(const OeMap* m,int n){
+    static bool known=false;   // the search for iDrive's home application is repeated until it is there
+    if(known)return;
+    const int cam=oeCoded(m,n,"va_CAMERA_SYSTEM_none"),rv=oeCoded(m,n,"va_MACRO_RV_C_nicht_aktiv"),pdc=oeCoded(m,n,"va_MACRO_PDC_nicht_aktiv");
+    known=cam>=0&&rv>=0&&pdc>=0;
+    char msg[120];
+    snprintf(msg,sizeof msg,"coding: no camera %d, no rear view %d, no parking display %d",cam,rv,pdc);
+    plog(msg,0);
+    if(cam==1&&rv==1&&pdc==1)touch("/fs/ram3/nbt-aa-no-reverse-view");
+}
 static void lumTryHook(){
     pthread_mutex_lock(&g_oeMu);
     if(g_lumDone){pthread_mutex_unlock(&g_oeMu);return;}
@@ -3814,7 +3969,7 @@ static void lumTryHook(){
     const int nmaps=oeMaps(maps,1024);
     if(nmaps){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
-        if(sigsetjmp(g_oeJump,1)==0) lumHookLocked(maps,nmaps);
+        if(sigsetjmp(g_oeJump,1)==0){ lumHookLocked(maps,nmaps); reverseViewLocked(maps,nmaps); }
         else { plog("lum: memory fault while looking, left alone",0); g_lumDone=true; }
         sigaction(SIGSEGV,&old,0);
     }
@@ -4208,6 +4363,7 @@ void rulesLink() {
     const unsigned unblocked=rulespatch::layerUnblocked(views,vn);
     plog("rules: the layer's unblocked property in the car's widget file (0: not found, our page not see-through)",(int)unblocked);
     unsigned char* in=wholeFile(kRulesFile,&n);
+    plog("rules: the page's side pictures",in&&rulespatch::sidePictures(in,n,g_side)?(int)g_side[0]:0);
     if(!in){free(views);plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);

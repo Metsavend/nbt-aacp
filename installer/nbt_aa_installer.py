@@ -69,7 +69,7 @@ SRM_GUARD = SRM_DIR + '/libnbt_aa_guard.so'
 SRM_FILES = (SRM_GUARD, SRM_CFG)                # global; the hook lives in each slot (slot-<x>/libnbt_aa_hook.so)
 SRM_HOOK_LEGACY = SRM_DIR + '/libnbt_aa_hook.so'  # old global location, removed if still present
 SRM_MARK = '/fs/ram3/nbt-aa-srm'                # the guard's marker of this boot, in RAM
-SRM_LOG = '/fs/ram3/nbt-aa-srm-hook.log'        # the hook's fallback log, in RAM
+SRM_LOG = '/dev/shmem/nbt-aa-srm-hook.log'      # the hook's fallback log, in RAM
 UPDATE_DIR = '/var/opt/hmi/data/rw/NbtAndroidAutoUpdate'   # staged package + request for the boot service
 USB_BIN = 'UPD12345.BIN'                        # BMW NBT Settings > Software update looks for UPD*.BIN
 USB_BIN_LEGACY = ('NBT_AACP.BIN', 'NBT_AACP_SRM.BIN', 'NBT_AACP_UNINSTALL.BIN')
@@ -94,7 +94,7 @@ SIZE_MIN = 1024 * 1024
 # among the words before them; '>|' and '&>' write to a file), a slay naming any program not ours (only the last name
 # was looked at); a cd counts only for what follows it with && (cd x || rm y, (cd x); rm y run rm elsewhere).
 CHANGES = {'rm', 'rmdir', 'mv', 'cp', 'touch', 'mkdir', 'chmod', 'ln'}
-READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail'}
+READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail', 'qdbc'}
 OTHERS = {'cd', 'echo', 'slay'}                 # the only other programs the installer runs (checked below)
 OUR_PROGRAMS = {'native_service', 'nbt_cluster', 'nbt_remote'}
 SEPARATORS = {'&&', '||', ';', '(', ')', '|', '&'}
@@ -110,6 +110,8 @@ def simple_commands(command):
     for token in list(lex) + [';']:
         if token in SEPARATORS:
             if words or targets:
+                while words and '=' in words[0] and not words[0].startswith('/'):
+                    words = words[1:]              # VAR=value before the program
                 result.append((words, targets, token))
             words, targets = [], []
         elif token in ('>', '>>', '>&'):
@@ -182,8 +184,6 @@ def refused(command, root=''):
         if last != '&&':
             cwd = None                             # a cd holds only for what follows it with &&
         last = after
-        while words and '=' in words[0] and not words[0].startswith('/'):
-            words = words[1:]                      # VAR=value before the program
         for target in targets:
             if target == '/dev/null':
                 continue
@@ -195,6 +195,9 @@ def refused(command, root=''):
         verb, args = posixpath.basename(words[0]), [w for w in words[1:] if not w.startswith('-')]
         if verb not in CHANGES | READS | OTHERS:
             return 'a program the installer does not run: %s' % verb
+        if verb == 'qdbc' and not (words[1:2] == ['-dmme'] and len(words) == 3 and words[2].startswith('SELECT ')
+                                   and ';' not in words[2]):
+            return 'not one SELECT on the media database: %s' % ' '.join(words)
         if verb == 'cd':
             problem = outside(args[0]) if args else 'cd without a folder'
             if problem:
@@ -1047,6 +1050,19 @@ def save_logs(nbt, log, target_zip, root=''):
         # never in a ZIP
         _, data, _ = nbt.run('sloginfo 2>/dev/null | tail -3000', check=False)
         archive.writestr('slog.txt', data)
+        if not root:
+            # why BMW's audio manager refuses F3 and F6 (ERROR 42): they are the online music sources, ready only when
+            # the media database has the OnlineEntertainment slot; and which io-amp input each zone plays into
+            try:
+                _, data, err = nbt.run(
+                    '; '.join('LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme "%s"' % q for q in (
+                        'SELECT * FROM slots', 'SELECT * FROM outputdevices', 'SELECT * FROM zoneoutputs',
+                        'SELECT * FROM _custom_info_', "SELECT slotid, available, active FROM mediastores WHERE slotid "
+                        "IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')"))
+                    + '; ls -l /mnt/quota/mm/OnlineEntertainment', timeout=20, check=False)
+            except InstallError as exc:            # the database busy: the other logs are still worth saving
+                data, err = b'', str(exc).encode()
+            archive.writestr('media.txt', data + err)
     os.replace(target_zip + '.part', target_zip)
     log('%d files saved: %s' % (count, target_zip))
     if pending:

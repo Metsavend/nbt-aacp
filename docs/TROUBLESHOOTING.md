@@ -1,0 +1,105 @@
+# Troubleshooting
+
+- [The phone is there, but nothing starts](#the-phone-is-there-but-nothing-starts)
+- [CarPlay keeps dropping](#carplay-keeps-dropping)
+- [No music](#no-music)
+- [The controller does nothing (NBT of 2012)](#the-controller-does-nothing-nbt-of-2012)
+- [It isn't there at all](#it-isnt-there-at-all)
+- [Holding BACK does nothing](#holding-back-does-nothing)
+- [No turn arrows](#no-turn-arrows)
+- [ConnectedDrive stopped working](#connecteddrive-stopped-working)
+- [Installer messages](#installer-messages)
+
+Not in here, or it didn't help? [Report it with the logs](../README.md#reporting-problems).
+
+## The phone is there, but nothing starts
+
+**The phone is plugged in or paired, but nothing starts.**
+
+Tick it in [Settings](SETTINGS.md) > Connections, under Wired or
+Wireless. For wireless see [docs/WIRELESS.md](WIRELESS.md#if-it-doesnt-connect).
+
+## CarPlay keeps dropping
+
+**CarPlay keeps connecting and disconnecting, or the Trust prompt disappears.**
+
+Nearly always the cable: use a short, good
+data cable straight into the car's USB port, and clean the phone's port. Then tick **Limit supplied power for connected
+device** in Connections > Wired. On one 2016 F10 it took both that and a USB hub in between.
+
+## No music
+
+**No music, but calls and navigation voice work.**
+
+Set Sound > **Playback method** to **Legacy (F6)** and restart the head
+unit. Software NBT\_B13185A and NBT\_B13322A needs it, and one X3 F25. If it stays silent, your car refuses both ways.
+That's every NBT with 2012 software so far and one X5 F15 of 2014, and it's [being worked on](https://github.com/valinet/nbt-aacp/discussions/238).
+
+## The controller does nothing (NBT of 2012)
+
+**The iDrive controller does nothing in CarPlay, on NBT software of 2012.**
+
+These units speak an older version of the car's
+network. One line in the slot's `boot.sh` fixes it, again after every update:
+[how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203).
+
+## It isn't there at all
+
+**There's no CarPlay / Android Auto in Multimedia, and holding <kbd>BACK</kbd> does nothing.**
+
+It isn't running at all:
+- REMOTE_HMI and TERMINAL_UI have to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. Some
+  units only showed it after 6NR was added to the vehicle order.
+- Restart the head unit after installing, and don't cut the 2-minute check short.
+- It stopped after a crash or a coding change? Run **Install / Update** again.
+
+## Holding BACK does nothing
+
+**It is in Multimedia, but holding <kbd>BACK</kbd> does nothing.**
+
+Tick **Hold BACK button to open CarPlay / Android Auto** in
+[Settings](SETTINGS.md) > Interaction.
+
+## No turn arrows
+
+**No turn arrows in the instrument cluster or the HUD.**
+
+Navigation > **Show directions in cluster / HUD** has to be ticked, and
+a route running. The plug-in finds out by itself whether the cluster is a 6WA or a 6WB. Some 6WA cars with a HUD need
+one more file: [docs/CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md#options) lists them.
+
+## ConnectedDrive stopped working
+
+**ConnectedDrive or the car's online services stopped working.**
+
+Seen after unlocking SSH with a HU Tool USB file: what it
+leaves behind switches the head unit's firewall off every 15 seconds. It isn't CarPlay.
+[The fix, found by PCichowczyc](https://github.com/JayJay3071/nbt-android-auto/issues/195#issuecomment-7911097129): make sure SSH
+answers on port 22 first, then rename `/var/opt/sys/srm.cfg`. Not if you installed with SRM: then that file is ours.
+
+## Installer messages
+
+When the installer stops with a line starting with **Error:**, nothing breaks: the version you already had keeps
+running and the half-copied one is never started. Fix what the table says and click **Install / Update** again.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `No connection to …` | The laptop can't reach the NBT at that address. | Check the ENET cable and that the ignition is on. If the address is right, try again: after a restart the NBT sometimes uses another `169.254.x.x` address for a while. |
+| `Login failed` | The NBT answered but didn't accept the user or password. | Check the root password. If you never unlocked SSH on this unit, do that first (see [Requirements](../README.md#requirements-before-you-start)). |
+| `This is not a QNX head unit` | Something answered at that address, but it isn't a head unit. | Check the IP address. |
+| `Unsupported head unit: … not found` | It's a head unit, but parts of the original NBT software are missing. | This isn't an original NBT (for example an NBT Evo), so it can't be installed. |
+| `The HMI data directory is read-only` | The folder the installer writes to can't be written right now. | Restart the head unit and try again. If it stays, send a bug report. |
+| `warning DSI library` or `warning DisplayManager` | A part that the controller or the picture uses wasn't found. The install carries on. | Nothing yet. If the controller or the picture doesn't work afterwards, send a bug report. |
+| `warning another Android Auto solution (NbtAad) is installed` | Another Android Auto add-on is already on the unit. | Don't use both at once. |
+| `Payload missing` | The installer can't find its own files. | Unzip the whole download again. For the Python version, keep the `payload` folder next to the script. |
+| `Payload damaged` | A file in the download doesn't match its checksum. | Download the installer again. |
+| `The package is from before the slots` | An old package. | Download the current release. |
+| `Read-back mismatch` | A copied file read back from the NBT doesn't match what was sent. | Click **Install / Update** again. It carries on where it stopped and skips the files that are already fine. |
+| `Command failed` | A command on the NBT returned an error. | Click **Install / Update** again. |
+| `Timeout` | A command on the NBT didn't finish within 2 minutes. | Click **Install / Update** again. |
+| `Refused, nothing of it sent to the head unit` | The installer's own safety check stopped a command that would have touched something outside its two folders. Nothing was sent. | Send a bug report; trying again won't help. |
+| `paramiko is missing` | Python version only: a library it needs isn't installed. | Run `pip3 install "paramiko>=3.4,<4"`. |
+| `only offers ssh-rsa host keys` | Python version only: paramiko 4 can't talk to the NBT's older SSH keys. | Run `pip3 install "paramiko>=3.4,<4"`. |
+
+If the same error keeps coming back, click **Save diagnostic logs** and attach the zip to a
+[bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports).

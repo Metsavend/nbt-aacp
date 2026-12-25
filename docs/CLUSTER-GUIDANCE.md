@@ -1,6 +1,6 @@
 # Turn-by-turn in the instrument cluster and the head-up display
 
-What the phone's navigation shows outside the main screen, per display, as of release 2026.12.14.44. The research
+What the phone's navigation shows outside the main screen, per display, as of release 2026.12.24.150. The research
 behind the 6WB is in [CLUSTER-HUDTERMINAL.md](CLUSTER-HUDTERMINAL.md) (German); the cluster's lists (calls, tracks) are
 in [CLUSTER-LISTS.md](CLUSTER-LISTS.md).
 
@@ -29,10 +29,10 @@ our own arrows was drawn then.
 
 ## Which apps send turns
 
-| Phone | Sends turns | Does not |
+| Phone | Sends turns | Read off its picture |
 |---|---|---|
-| iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
-| Android (Android Auto) | Google Maps | |
+| iPhone (CarPlay) | Apple Maps, Google Maps, Yandex | Waze (below) |
+| Android (Android Auto) | Google Maps, Waze | |
 
 Waze on the iPhone (always on since 2026-12-21, an option until then): nbt_carplay gives the iPhone a second screen,
 CarPlay's instrument-cluster screen (the "AltScreen", 1280 x 200), and
@@ -74,7 +74,7 @@ ours did so until 2026-12-22, and showed another street than the cluster.
 
 ### Trying a plain 6WA's layout parked
 
-The web page's Cluster tab (System > Developer Options > Enable web interface, `nbt_remote`):
+The web page's Cluster tab (System > Developer Options > Enable web interface on port 8000, `nbt_remote`):
 
 - What the cluster shows: the phone's guidance; Demo (our scenes, 6 s each: a right turn with lanes, a left turn, two
   roundabouts with their numbers, a U-turn, straight on, speed signs, the alert, long streets with " • " and »); or

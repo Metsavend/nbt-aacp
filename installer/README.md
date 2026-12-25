@@ -1,15 +1,25 @@
 # NBT CarPlay / Android Auto installer
 
-Installs CarPlay and Android Auto on an original BMW NBT (QNX, coded with REMOTE_HMI and TERMINALUI active).
-Afterwards **holding BACK** on any iDrive screen opens **CarPlay / Android Auto** (there is no menu entry). The installer only needs SSH access to the NBT: IP address and root password. The password
-is not stored anywhere. Its window is in German or English, following the computer's language.
+Installs CarPlay and Android Auto on an original BMW NBT, over the network cable (SSH) or with a USB stick. Step by step for
+both ways: [the main README](../README.md#install). This page has the details behind it.
 
-## First: SSH access
+Afterwards hold <kbd>BACK</kbd> on any iDrive screen, or open <kbd>MENU</kbd> → **Multimedia** → **CarPlay / Android Auto**. The
+installer's window is in German or English, following the computer's language. The SSH password is not stored anywhere.
 
-The stock NBT does not accept SSH logins, so SSH has to be unlocked once:
+| | Needs SSH on the NBT | Needs REMOTE_HMI and TERMINAL_UI coded |
+|---|---|---|
+| **SSH (head unit)** | yes | yes, or tick **Install with SRM** |
+| **USB stick** | no | yes, or tick **Install with SRM** |
+
+## SSH access
+
+Only for the SSH way. The stock NBT does not accept SSH logins, so SSH has to be unlocked once:
 
 - with **FeatureInstaller**. It can take several attempts, and the last step sometimes reports errors although SSH
   works: test the connection afterwards, e.g. `ssh root@169.254.199.99`;
+- with a USB file made by HU Tool: SSH then answers on port `31`. What it leaves in `/var/opt/sys/srm.cfg` switches the head unit's
+  firewall off every 15 seconds and breaks ConnectedDrive ([found by PCichowczyc](https://github.com/JayJay3071/nbt-android-auto/issues/195#issuecomment-7911097129)):
+  get SSH on port 22 working, then rename that file;
 - or yourself through the debug serial port: [../docs/SSH-ACCESS-SERIAL.md](../docs/SSH-ACCESS-SERIAL.md).
 
 The root password is given in this forum thread (about the NBT Evo in the Toyota Supra):
@@ -19,22 +29,24 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
 
 ## Use
 
-1. Connect the laptop to the car with the ENET cable, ignition on. The NBT usually answers at `169.254.199.99`.
+1. SSH only: connect the laptop to the car with the ENET cable, ignition on. The NBT usually answers at `169.254.199.99`.
 2. Start the installer:
-   - Windows: `NBT-AndroidAuto-Installer.exe`
-   - macOS: `NBT-AndroidAuto-Installer.app`; the first time open it with right-click → Open (the app is not signed).
+   - Windows: the `.exe` from [Releases](https://github.com/valinet/nbt-aacp/releases/latest)
+   - macOS, Linux: the `-python.zip` from there, [run with Python](#without-the-app-windows-macos-linux)
 3. Choose **Method** **SSH (head unit)** or **USB stick**.
    - SSH: enter the IP address and password, optionally choose a slot, click **Install / Update**.
    - USB: choose the slot (the one not in use by default, or A/B), select the USB drive or folder (or browse to it), optionally tick **Install with SRM**
      and/or **Format the drive as FAT32 first**, click **Write USB update** (writes `UPD12345.BIN`), then plug the stick into the car and
-     start **Settings > Software update** in iDrive. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
+     start **Settings > Software update** in iDrive. The error it reports is expected: the file isn't signed by BMW, and iDrive only
+     checks that after unpacking it. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
    - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
      rebooting the head unit (removed on the next start).
    Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` / `TERMINAL_UI` coded; the installer then
    also writes `/var/opt/sys/srm.cfg` and `libnbt_aa_guard.so` so SRM preloads the guard into `HmiMain3D` before
    iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`).
 4. Restart iDrive — click **Reboot head unit** or hold the power button for about 30 s.
-5. Plug in the phone: it comes up by itself at the first connection after the car starts; later hold BACK.
+5. Plug in the phone and tick it once: hold <kbd>BACK</kbd>, <kbd>OPTION</kbd>, **Settings > Connections**. From then on it comes up by itself at
+   the first connection after the car starts.
 
 **Update:** run the installer of the new release the same way; settings are kept. The installer stages the update
 and the boot service applies it before the plugin loads on the next start. **Uninstall** (SSH or USB) queues the same
@@ -77,8 +89,8 @@ staged under `NbtAndroidAutoUpdate/` and the `request` file is written last, so 
 extraction is never applied; on the next start, the boot service swaps the target slot as a whole, leaving the other
 slot untouched as fallback, and swaps the loader and manifest together. No other system file is changed. In memory only,
 gone at the next reboot: the loader's link `/fs/ram3/nbt-aa-slot` to the running slot; at every boot `boot.sh` links the CarPlay call library as the car's
-hands-free engine's `/opt/speech/lib/liba2i_client.so` (process manager link, docs/CARPLAY.md; only with "Maintain
-Bluetooth" ticked in iDrive's Advanced settings, unticked by default since 2026-12-03), and the service keeps
+hands-free engine's `/opt/speech/lib/liba2i_client.so` (process manager link, docs/CARPLAY.md; only with Settings > Connections > "Keep phone
+connected" on Always), and the service keeps
 its state in `/fs/ram3` and `/dev/shmem`. After **Uninstall**, reboot the head unit: the hands-free engine keeps the
 library loaded until then (it only passes the car's audio through while no CarPlay call runs).
 

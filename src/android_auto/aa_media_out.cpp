@@ -203,6 +203,15 @@ volatile int g_promptGainQ12 = 4096;
 pthread_t g_gainThread;
 bool g_gainThreadOn = false;
 int gainOfDb(int db) { if (db < -24) db = -24; if (db > 24) db = 24; return kGainQ12[(db + 25) / 3]; }
+// The limiter's state that only decays (both envelopes after the gain was above 0 dB, the crossover in silence above
+// 0 dB) went on into the double's subnormal range and stayed there: x (1 - 1/1920) rounds a value of under 960 of its
+// steps back to itself. Every operation on such a value is a microcode assist on x87, and it was paid in every frame:
+// about 30 s after a + dB setting went back to 0 dB the main writer fell behind for good (fewer packages than the
+// input plays: stutter). A state below kTiny is 0 (an envelope below 16000 does nothing); a filter's two states only
+// together (one alone set to 0 rings the other up again, and it never comes to rest).
+const double kTiny = 1e-20;
+void tiny(double& v) { if (v < kTiny && v > -kTiny) v = 0.0; }
+void tiny(double& a, double& b) { if (a < kTiny && a > -kTiny && b < kTiny && b > -kTiny) a = b = 0.0; }
 
 struct GainLimiter {
     bool inited;
@@ -256,6 +265,7 @@ struct GainLimiter {
             if (warm) { ll1 = ll2 = lh1 = lh2 = rl1 = rl2 = rh1 = rh2 = 0.0; warm = 0; }
             envL *= (1.0 - 1.0 / 1920.0);
             envH *= (1.0 - 1.0 / 1920.0);
+            tiny(envL); tiny(envH);
             if (gainSmooth == 1.0) return;   // x 1: as they are (no float to int: two x87 control word switches each)
             fl = inL * gainSmooth;   // no all-pass (it turned the highs over, -180 degrees towards 20 kHz)
             fr = inR * gainSmooth;
@@ -279,9 +289,11 @@ struct GainLimiter {
         const double rHp = -(kB0H * inR + rh1);
         rh1 = kB1H * inR + kA1 * rHp + rh2;
         rh2 = kB2H * inR + kA2 * rHp;
+        tiny(ll1, ll2); tiny(lh1, lh2); tiny(rl1, rl2); tiny(rh1, rh2);
         if (gainSmooth <= 1.0) {
             envL *= (1.0 - 1.0 / 1920.0);
             envH *= (1.0 - 1.0 / 1920.0);
+            tiny(envL); tiny(envH);
             fl = inL * gainSmooth;   // only scaled: no all-pass (it turned the highs over, -180 degrees towards 20 kHz)
             fr = inR * gainSmooth;
         } else {
@@ -296,6 +308,7 @@ struct GainLimiter {
             else envL += (al - envL) * (1.0 / 1920.0);   // 40 ms release at 48 kHz
             if (ah > envH) envH = ah;
             else envH += (ah - envH) * (1.0 / 1920.0);
+            tiny(envL); tiny(envH);
             const double gl = envL > 16000.0 ? sqrt(16000.0 / envL) : 1.0;
             const double gh = envH > 16000.0 ? sqrt(16000.0 / envH) : 1.0;
             const double blL = softclip(xlL * gl, 20000.0, 0.60);
@@ -343,6 +356,7 @@ void* gainPoll(void*) {
             have = true;
         }
         if (have) {
+            b[strcspn(b, "\r\n")] = 0;   // the dB without the file's line end in the log line
             int db = got ? atoi(b) : 0;
             if (db < -24) db = -24;
             if (db > 24) db = 24;
@@ -495,7 +509,7 @@ struct Out {
     unsigned rate, frameBytes;     // what the input was opened with
     unsigned pkgBytes, pkgs;
     long long pkgMs;               // play time of one package
-    long long lastWrite;           // ms of the last Out_Write
+    long long lastWrite;           // ms of the last written package's GetBuffer (before its mix)
     unsigned long long polls, writes;   // GetNotification calls / packages written (stats)
 };
 Out g_main = {"main", "", 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0}, g_prompt = {"prompt", "", 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -558,7 +572,7 @@ bool pump(Out& o, void (*fill)(int16_t*, size_t)) {
     void* buf = 0;
     size_t size = 0;
     if (o.primed >= primeCount(o)) {
-        // the next package is due about one package time after the last write; sleep until 2 ms before, then poll
+        // the next package is due about one package time after the last one; sleep until 2 ms before, then poll
         const long long due = o.lastWrite + o.pkgMs - 2, now = nowMs();
         if (due - now > 1) { usleep((useconds_t)(due - now) * 1000); return false; }
         ++o.polls;
@@ -567,6 +581,9 @@ bool pump(Out& o, void (*fill)(int16_t*, size_t)) {
     int rc = a_getbuf(o.h, &buf, &size);
     if (rc == kNoBuffer && o.primed < primeCount(o)) { usleep(2000); return false; }
     if (rc || !buf || !size) { usleep(2000); return false; }
+    // the next package is due one package time after this one was asked for, not after it was filled: the time the
+    // mix takes came on top of every period, and a slower mix (gain above 0 dB) could make the writer fall behind
+    const long long asked = nowMs();
     fill((int16_t*)buf, size / o.frameBytes);
     // the web page's copy, only while somebody listens there (sound_tap.h)
     nbt_sound_put(&o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)buf, (unsigned)(size / o.frameBytes), o.frameBytes / 2, o.rate);
@@ -579,7 +596,7 @@ bool pump(Out& o, void (*fill)(int16_t*, size_t)) {
     }
     ++o.primed;
     ++o.writes;
-    o.lastWrite = nowMs();
+    o.lastWrite = asked;
     return true;
 }
 

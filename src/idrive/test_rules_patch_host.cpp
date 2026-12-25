@@ -31,12 +31,12 @@ static std::string rule(const char* tag,const char* hint,const char* widgetName,
 }
 // BMW's rule for <terminalUI>, cut down: the container before the two of interest, theirs, the one after
 static std::string box(const char* name,unsigned x,unsigned w) { return field(2,field(1,name)+num(3,x)+num(4,0)+num(5,w)+num(6,480)); }
-static std::string part(const char* widget,const std::string& boxes,const std::string& after) {
-    return field(8,num(1,7)+field(5,field(1,widget)+field(5,field(1,"static")+boxes)+after)+field(8,num(2,0)));
+static std::string part(const char* widget,const std::string& boxes,const std::string& after,unsigned long long pic=0) {
+    return field(8,num(1,7)+field(5,field(1,widget)+field(5,field(1,"static")+boxes)+after)+field(8,num(2,0))+(pic?field(9,field(1,field(4,field(1,num(4,pic))))):""));
 }
 static std::string page(unsigned layerX,const std::string& layerProps,const unsigned* maskX,const char* layer) {
     std::string mask;
-    for(int i=0;i<4;++i)mask+=part("image2d",box("default",maskX[i],320),field(11,num(1,4)+num(2,5)));
+    for(int i=0;i<4;++i)mask+=part("image2d",box("default",maskX[i],320),field(11,num(1,4)+num(2,5)),0x17000000u+61250-i);
     const std::string a=field(7,field(1,"Main")+field(2,"main")+part("label2d",box("default",68,900),""));
     return field(1,field(1,"")+field(2,field(1,"state")+a+field(7,field(1,layer)+field(2,"layerProjection")+part("layerrectangle2d",box("default",layerX,1280)+box("narrow",layerX,800),layerProps))
         +field(7,field(1,"Mask")+field(2,"maskOverlay")+mask)+field(7,field(1,"controller")))+field(4,"terminalUI")+field(5,"")+field(8,"")+num(9,0));
@@ -75,6 +75,11 @@ int main(int argc,char** argv) {
     // ours: the base rule under the other widget's name, its sizes without their properties, nothing added
     const std::string choice=field(1,rule("list","Choice",kChoiceWidget,false));
     check("one rule after the base rule, our page's with the layer at 0 and unblocked, the side pictures off, the rest byte for byte",out==file(plain+button+base+choice+ourPage+plain));
+    unsigned side[2]={0,0};
+    check("the side pictures out of BMW's rule: the second and the fourth",sidePictures((const unsigned char*)in.data(),in.size(),side)&&side[0]==61249&&side[1]==61247);
+    side[0]=side[1]=0;
+    check("the side pictures out of ours: the same",sidePictures((const unsigned char*)out.data(),out.size(),side)&&side[0]==61249&&side[1]==61247);
+    check("no such rule: no side pictures",!sidePictures((const unsigned char*)plain.data(),plain.size(),side));
     check("the page's rule is known: ours",hasSeeThrough((const unsigned char*)out.data(),out.size(),g_unblocked));
     check("the page's rule is known: BMW's",!hasSeeThrough((const unsigned char*)in.data(),in.size(),g_unblocked));
     check("patched again (read back through the link): already there, the same two",run(out,again)==kAlready&&g_made==6);

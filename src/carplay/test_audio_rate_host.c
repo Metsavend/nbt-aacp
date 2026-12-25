@@ -43,7 +43,7 @@ int aead_open(const unsigned char key[32], const unsigned char nonce[12], const 
     (void)key; (void)nonce; (void)aad; (void)aadn; (void)in; (void)n; (void)out;
     return -1;
 }
-int audio_format(unsigned long long format, int* codec, int* rate, int* channels) { (void)format; (void)codec; (void)rate; (void)channels; return -1; }
+int audio_format(unsigned long long format, int* codec, int* rate, int* channels) { (void)format; *codec = CODEC_LPCM; *rate = 44100; *channels = 2; return 0; }
 struct bp* bp_add(struct bp* array, struct bp* v) { (void)array; return v; }
 struct bp* bp_dict(void) { return 0; }
 struct bp* bp_int(long long v) { (void)v; return 0; }
@@ -272,6 +272,29 @@ static void exact_checks(void)
         if (k < N / 2 || k > N)   /* (the prompt itself is on both channels) */
             bad += g_big[MULTI_CHANNELS * k + 1] != 0;
     check(!bad, "left-only noise: the right channel stays digital silence (outside the prompt)");
+}
+
+/* 10b. discussion 235 (car 2026-12-22): Siri (stream 100) starts while the navigation stream (101) is still open. Both
+ * used to go packet by packet into one queue: heard in alternating pieces, and Siri late by the time of the overlap */
+static void two_prompts_check(void)
+{
+    const unsigned out = N / 2, pack = 330;
+    const unsigned char key[32] = {0};
+    unsigned short port;
+    unsigned i, k, bad = 0;
+    char what[160];
+    fresh(MULTI_RATE);
+    (void)audio_stream_open(100, "speechRecognition", 0, 0, key, &port, &port);   /* (no sockets here: only set up) */
+    (void)audio_stream_open(101, "default", 0, 0, key, &port, &port);
+    for (i = 0; i < out / pack + 2; ++i)
+        for (k = 0; k < 2 * pack; ++k)
+            resample(&g_s[k / pack], &g_q[g_s[k / pack].queue], k < pack ? 5000 : 300, k < pack ? -5000 : 40);
+    fill_multi(g_big, out);
+    for (k = 256; k < out; ++k)
+        bad += g_big[MULTI_CHANNELS * k] != 5300 || g_big[MULTI_CHANNELS * k + 1] != -4960;
+    snprintf(what, sizeof(what), "Siri over an open navigation stream: added, not in turns (%u of %u frames wrong)", bad,
+             out - 256);
+    check(!bad, what);
 }
 
 static void no_click_check(void)
@@ -555,6 +578,7 @@ int main(void)
     }
 
     exact_checks();
+    two_prompts_check();
     no_click_check();
     crossover_checks();
     converted_checks();
