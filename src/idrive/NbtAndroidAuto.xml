@@ -130,6 +130,7 @@
       <raAction id="4512"/>
       <raAction id="4526"/>
       <raAction id="4531"/>
+      <raAction id="4541"/>
       <raAction id="3001"/>
       <hmiAction id="3101" target="61"/>
       <hmiAction id="4461" target="77"/>
@@ -312,6 +313,7 @@
       <textIdModel id="6083" textId="313" preinst="false"/>
       <raBoolModel id="4527"/>
       <raBoolModel id="4532"/>
+      <raDataModel id="4542"/>
       <raBoolModel id="3002"/>
       <textIdModel id="6069" textId="299" preinst="false"/>
       <textIdModel id="6070" textId="300" preinst="false"/>
@@ -635,6 +637,7 @@
           <checkbox id="845" action="739" model="782" text="Phone button shows Favourites first"/>
           <!-- speedlock-exempt: register PluginApp as SecurityMenu (CSpecialAppsHelper::getPreventSpeedLock) for AU/HK/TW units -->
           <checkbox id="4530" action="4531" model="4532" text="Bypass AU/HK app speed-lock *"/>
+          <button id="4540" action="4541" model="4542" text="Clear iDrive menu cache *"/>
           <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
           <gauge action="1105" id="1104" model="1107" textModel="1106"/>
         </components>

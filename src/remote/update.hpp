@@ -300,6 +300,8 @@ inline Str install(const Package& p, const Str& root, const Str& info, char want
     request += wanted ? Str(1, wanted) : Str("auto");
     request += "\n";
     if (!(err = put(base + "/request", request, 0644)).empty()) return err;
+    removeTree(rwDir + "/RHMI-Cache");
+    folder(rwDir + "/RHMI-Cache");
     sync();
     snprintf(b, sizeof(b), "Staged %lu files; the boot service installs them on the next start.", (unsigned long)staged);
     log->line(b);

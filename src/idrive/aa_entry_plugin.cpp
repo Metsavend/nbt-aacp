@@ -1559,6 +1559,17 @@ public:
         e->showModels(false);
         return true;
     }
+    static bool clearCacheAction(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        const long long tm=now_ms();
+        if(tm-e->lastBoxMs<500)return true;
+        e->lastBoxMs=tm;
+        const int rc=system("rm -rf /var/opt/hmi/data/rw/RHMI-Cache/*");
+        sync();
+        plog("rhmi cache cleared, rc",rc);
+        if(e->app)e->app->updateModel(4542,"Menu cache cleared - reboot NBT");
+        return true;
+    }
     static bool hudElemListAction(void* self,const bmw::Parcel& p) {
         Entry* e=static_cast<Entry*>(self);
         const long long tm=now_ms();
@@ -4472,6 +4483,9 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     app->addHandler(kForgetOk,onForgetOk);
     app->addHandler(kBtListAction,onBtList);
     app->addHandler(kManageBtAction,onManageBt);
+    bmw::ActionDelegate onClearCache={&entry,&Entry::clearCacheAction};
+    app->addHandler(4541,onClearCache);
+    app->updateModel(4542,"Clear iDrive menu cache *");
     bmw::ActionDelegate onRebootNo={&entry,&Entry::rebootNo};
     app->addHandler(kRebootNo,onRebootNo);
     bmw::ActionDelegate onGain={&entry,&Entry::gainAction};
