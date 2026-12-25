@@ -79,21 +79,14 @@ nav.navbar {
     color: #fff !important;
 }
 
-/* Scrollable pill-style tabs */
+/* Responsive wrapping pill-style tabs */
 .nav-tabs {
     border-bottom: 1px solid var(--bmw-border) !important;
     gap: 6px;
     padding-bottom: 8px;
     margin-bottom: 14px !important;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-}
-
-.nav-tabs::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap !important;
+    overflow: visible !important;
 }
 
 .nav-tabs .nav-link {

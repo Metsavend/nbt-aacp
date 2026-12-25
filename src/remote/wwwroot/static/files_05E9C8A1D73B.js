@@ -240,8 +240,9 @@ cbSocketOnMessage.push((event) => {
     const btn = document.getElementById("ghCheckBtn"), sel = document.getElementById("ghRepoSelect");
     const status = document.getElementById("ghStatus"), out = document.getElementById("ghResult");
     if (!btn || !sel || !status || !out) return;
-    const installedCommit = "[[_proj_commit]]".replace(/\+.*$/, "").trim();
-    const installedDate = "[[_proj_commit_dt]]".trim();
+    const runningSlot = "[[_slotRunning]]".trim();
+    const installedVer = (runningSlot === "a" ? "[[_slota]]" : runningSlot === "b" ? "[[_slotb]]" : "").trim();
+    const installedCommit = (installedVer.match(/[0-9a-f]{7,8}/i) || [""])[0];
 
     async function loadOtaZip(url, filename, progFill, progWrap, loadBtn, msgEl) {
         loadBtn.disabled = true;
@@ -307,7 +308,7 @@ cbSocketOnMessage.push((event) => {
         const repo = sel.value;
         btn.disabled = true;
         out.replaceChildren();
-        const curLabel = installedCommit && installedCommit != "-" ? "Installed: " + installedDate + " (" + installedCommit + ")" : "";
+        const curLabel = installedVer && !installedVer.startsWith("[") ? "Installed: " + installedVer : "";
         status.textContent = "Checking GitHub (" + repo + ") ..." + (curLabel ? " · " + curLabel : "");
         try {
             if (repo === "Metsavend/nbt-aacp") {
