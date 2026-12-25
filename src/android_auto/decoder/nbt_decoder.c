@@ -2885,9 +2885,9 @@ static void* sn_thread(void* arg)
             continue;
         }
         const long long t0 = now_us();
-        /* the sign only while Waze guides (its AltScreen card in nav.state): not for Apple or Google Maps, and not
-         * without a route (before: whenever the Waze arrows were on) */
-        const int other = 0, need = sign && sn_waze_guiding();
+        /* Read speed-limit signs on both Android Auto (Waze / Google Maps, bottom half) and CarPlay (Waze, top half),
+         * including cruising without an active route (nbt_cluster displays speed-only when nav is idle). */
+        const int other = 0, need = sign;
         if (!need)
             prev_sig.valid = 0;
         int pic = 0, got_chroma = 0;
@@ -2918,6 +2918,8 @@ static void* sn_thread(void* arg)
         if (pic && got_chroma && g_sn.uv) {
             int alert = 0;
             const int x_aspect_q8 = (!g_carplay && g_opt.width > g_sn.w && g_sn.w > 0) ? (g_opt.width * 256) / g_sn.w : 256;
+            /* CarPlay Waze puts its sign in the top half; Android Auto Waze & Google Maps put it in the bottom half */
+            sli_y1_pct = g_carplay ? 50 : 96;
             const int speed = sli_analyze_yuv_aspect(g_sn.y, g_sn.w, g_sn.uv,
                                                      g_sn.uv + (size_t)(g_sn.w / 2) * (size_t)(g_sn.h / 2), g_sn.w / 2,
                                                      g_sn.w & ~1, g_sn.h & ~1, x_aspect_q8, &alert);
@@ -3158,7 +3160,7 @@ static void settings_poll(long long now)
         say("screen-nav %s", sn_on ? "on" : "off");
     static int said;
     const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
-    const int sign = sign_flag && sn_on;   /* Waze's only: Apple and Google Maps keep their own guidance */
+    const int sign = sign_flag;   /* Both Android Auto and CarPlay (Waze / Google Maps) */
     if (sign_flag && !sign && !said) {
         said = 1;
         say("speed sign: only for Waze, with \"Show Waze arrows from the CarPlay picture\"");
