@@ -52,11 +52,23 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 
 | Option | What it does | Default |
 |---|---|---|
-| Show directions in cluster / HUD | Turn arrow, distance and street in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md)). | On |
-| Show speed limit | Waze only: the speed limit sign on Waze's map next to the arrow, while the map is on screen. It's the map's limit, not the car's own sign. | Off |
+| Cluster | Opens the cluster and head-up display settings below ([docs/CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md)). | |
 | Mute audio when announcing navigation | The same option as in Sound. | Off |
 | Offer CarPlay / Android Auto data from vehicle's GPS \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](CARPLAY.md#the-cars-gps)). | Off |
 | Dead reckoning | What was learned of your car's wheels and turns for tunnels. **Reset dead reckoning learning** starts again. Greyed out without the option above. | |
+
+### Cluster
+
+All options below are greyed out while **Show directions in cluster / HUD** is off.
+
+| Option | What it does | Default |
+|---|---|---|
+| Show directions in cluster / HUD | Turn arrow, distance and street in the instrument cluster and the head-up display. | On |
+| Show speed limit | Waze only: the speed limit sign on Waze's map next to the arrow, while the map is on screen. It's the map's limit, not the car's own sign. | Off |
+| Arrow style | Visual style for turn arrows and lane guidance on 6WA and 6WB: Classic BMW (factory graphics), Modern 3D, Street 3D, Sport Hollow or Minimal Bold. | Classic BMW |
+| Top line | What shows on the top line above the arrow: Street name, ETA + dist, Remaining, ETA + time or Hidden. Falls back to street name when ETA data isn't available. | Street name |
+| Elements | Individually show or hide the Street name, Distance bar, Speed limit and Speed camera icon. | All on |
+| Hardware layout \* | Auto-detects the cluster and HUD, or overrides it manually (6WA + Colour HUD, 6WA + Standard HUD, 6WB + HUD, 6WA Cluster only). | Auto |
 
 ## System
 
