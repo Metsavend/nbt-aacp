@@ -340,8 +340,27 @@ inline void drawCameraAlert(double cx, double cy, double r, const Theme& th) {
     drawRect(cx - r * 0.09, cy + r * 0.15, cx + r * 0.06, cy + r * 0.28);
 }
 
+inline V lanePrj3d(double u, double v, double cx, double yBase, double hFull, double dCam) {
+    const double p = dCam / (dCam + v);
+    const double p1 = dCam / (dCam + 1.0);
+    const double yn = (1.0 - p) / (1.0 - p1);
+    return mkV(cx + u * p, yBase - yn * hFull);
+}
+
+inline void laneQuad3d(double u0a, double u0b, double v0, double u1a, double u1b, double v1,
+                       double cx, double yBase, double hFull, double dCam, double ox = 0.0, double oy = 0.0) {
+    V a = lanePrj3d(u0a, v0, cx, yBase, hFull, dCam);
+    V b = lanePrj3d(u0b, v0, cx, yBase, hFull, dCam);
+    V c = lanePrj3d(u1b, v1, cx, yBase, hFull, dCam);
+    V d = lanePrj3d(u1a, v1, cx, yBase, hFull, dCam);
+    std::vector<Pt> q;
+    q.push_back(P(a.x + ox, a.y + oy)); q.push_back(P(b.x + ox, b.y + oy));
+    q.push_back(P(c.x + ox, c.y + oy)); q.push_back(P(d.x + ox, d.y + oy));
+    polyline(q, 3);
+}
+
 inline void drawLanes3d(const std::vector<Lane>& lanes, double xLeft, double xRight,
-                        double yBase, double yTop, const Theme& th) {
+                        double yBase, double yTop, const Theme& th, int style = 1) {
     if (lanes.empty()) return;
     RawCoordsGuard raw;
     static const double ang[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };
@@ -349,9 +368,91 @@ inline void drawLanes3d(const std::vector<Lane>& lanes, double xLeft, double xRi
     const double hFull = yBase - yTop;
     const bool giant = (hFull > 50.0);
     const double span = xRight - xLeft;
+    const double cx = (xLeft + xRight) * 0.5;
+
+    // True 3D perspective lane guidance for Modern 3D (style 1) & Street 3D (style 2)
+    if (giant && (style == 1 || style == 2)) {
+        const bool streetView = (style == 2);
+        const double dCam = streetView ? 0.46 : 0.78;
+
+        const double maxLaneU = streetView ? 30.0 : 25.0;
+        const double laneU = cnt <= 1 ? maxLaneU : std::min(maxLaneU, (span * 0.96) / (double)cnt);
+        const double uStart = -laneU * ((double)cnt - 1.0) * 0.5;
+        const double uOuter = laneU * (double)cnt * 0.5 + 3.0;
+
+        // 1. Converging 3D highway outer edges
+        colour(g_inst, th.crossRoad);
+        laneQuad3d(-uOuter - 2.6, -uOuter, 0.0, -uOuter - 2.4, -uOuter, 0.96, cx, yBase, hFull, dCam);
+        laneQuad3d( uOuter,  uOuter + 2.6, 0.0,  uOuter,  uOuter + 2.4, 0.96, cx, yBase, hFull, dCam);
+
+        // 2. Converging 3D dashed lane dividers
+        if (cnt >= 2) {
+            colour(g_inst, th.laneDivider);
+            static const double dashes[3][2] = { {0.03, 0.17}, {0.31, 0.48}, {0.64, 0.84} };
+            for (size_t i = 0; i + 1 < cnt; ++i) {
+                const double ud = uStart + (i + 0.5) * laneU;
+                for (int k = 0; k < 3; ++k)
+                    laneQuad3d(ud - 1.1, ud + 1.1, dashes[k][0], ud - 1.0, ud + 1.0, dashes[k][1], cx, yBase, hFull, dCam);
+            }
+        }
+
+        // 3. 3D perspective lane arrows (with 3D extruded bevel shadow on active lanes!)
+        for (size_t i = 0; i < cnt; ++i) {
+            const double ul = uStart + i * laneU;
+            const bool take = lanes[i].take;
+            const int sh = (lanes[i].shape >= 1 && lanes[i].shape <= 9) ? lanes[i].shape : 1;
+            const double hw = take ? std::min(5.2, laneU * 0.23) : std::min(3.6, laneU * 0.16);
+            const double hhw = take ? std::min(10.5, laneU * 0.45) : std::min(7.5, laneU * 0.34);
+
+            for (int pass = (take ? 0 : 1); pass < 2; ++pass) {
+                const double ox = (pass == 0) ? 1.2 : 0.0;
+                const double oy = (pass == 0) ? (streetView ? 4.2 : 3.2) : 0.0;
+                colour(g_inst, pass == 0 ? th.arrowBevel : (take ? th.laneActive : th.laneInactive));
+
+                if (sh == 1 || sh == 8 || sh == 9) {
+                    const double vStemTop = take ? 0.62 : 0.56;
+                    const double vTip = take ? 0.92 : 0.82;
+                    laneQuad3d(ul - hw, ul + hw, 0.02, ul - hw, ul + hw, vStemTop, cx, yBase, hFull, dCam, ox, oy);
+                    V t0 = lanePrj3d(ul, vTip, cx, yBase, hFull, dCam);
+                    V t1 = lanePrj3d(ul + hhw, vStemTop - 0.02, cx, yBase, hFull, dCam);
+                    V t2 = lanePrj3d(ul - hhw, vStemTop - 0.02, cx, yBase, hFull, dCam);
+                    std::vector<Pt> head;
+                    head.push_back(P(t0.x + ox, t0.y + oy));
+                    head.push_back(P(t1.x + ox, t1.y + oy));
+                    head.push_back(P(t2.x + ox, t2.y + oy));
+                    polyline(head, 3);
+                } else {
+                    const double rad = ang[sh] * kPi / 180.0;
+                    const double su = sin(rad), cv = cos(rad);
+                    const double vKnee = 0.42;
+                    laneQuad3d(ul - hw, ul + hw, 0.02, ul - hw, ul + hw, vKnee, cx, yBase, hFull, dCam, ox, oy);
+                    const double armU = std::min(16.0, laneU * 0.68);
+                    const double armV = 0.24;
+                    V k0 = lanePrj3d(ul, vKnee, cx, yBase, hFull, dCam);
+                    V k1 = lanePrj3d(ul + su * armU, vKnee + cv * armV, cx, yBase, hFull, dCam);
+                    const double dx = k1.x - k0.x, dy = k1.y - k0.y;
+                    const double len = sqrt(dx * dx + dy * dy);
+                    if (len > 0.5) {
+                        const double ux = dx / len, uy = dy / len;
+                        const double px = -uy, py = ux;
+                        const double sw = take ? 3.2 : 2.3;
+                        const double hl = take ? 9.5 : 7.0;
+                        const double hh = take ? 6.8 : 5.0;
+                        strokeSeg(k0.x + ox, k0.y + oy, k1.x + ox, k1.y + oy, sw);
+                        std::vector<Pt> head;
+                        head.push_back(P(k1.x + ox + ux * hl * 0.72, k1.y + oy + uy * hl * 0.72));
+                        head.push_back(P(k1.x + ox - ux * hl * 0.22 + px * hh, k1.y + oy - uy * hl * 0.22 + py * hh));
+                        head.push_back(P(k1.x + ox - ux * hl * 0.22 - px * hh, k1.y + oy - uy * hl * 0.22 - py * hh));
+                        polyline(head, 3);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     const double maxStep = giant ? 24.0 : 16.5;
     const double step = cnt <= 1 ? 0.0 : std::min(maxStep, span / (double)(cnt - 1));
-    const double cx = (xLeft + xRight) * 0.5;
     const double x0 = cx - step * (cnt - 1) * 0.5;
     const double sc = std::min(1.75, std::max(1.0, hFull / 42.0));
 
@@ -808,7 +909,7 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     } else if (showBigLanes && !lanes.empty()) {
         const double lLeft = 24.0;
         const double lRight = hasBadges ? (manyLanes ? 94.0 : 92.0) : 140.0;
-        drawLanes3d(lanes, lLeft, lRight, 110.0, 16.0, th);
+        drawLanes3d(lanes, lLeft, lRight, 110.0, 16.0, th, style);
     } else {
         drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
                        streetView ? 14.0 : 8.0, streetView ? 112.0 : 108.0, th, style, uScale);

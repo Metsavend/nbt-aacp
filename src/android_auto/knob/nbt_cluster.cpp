@@ -2215,7 +2215,7 @@ int main(int argc, char** argv) {
                 // a plain 6WA: BMW's pictures' whole field 0x09 / 0x0A (above), the small pair left empty
                 g_plain6wa = !colourHud && !useStdHud;
                 g_wide6wa = g_plain6wa && !g_hud05;
-                if (layout.bar && !layout.street) { stdHudSubs(true); visible(layout.bar, true); }
+                if (layout.bar && !layout.street) { visible(layout.bar, false); stdHudSubs(false); }
                 // the small pair hidden too: it lies over the big one, and once swapped in it stayed on, its right edge
                 // (about x 190 of 0x09) shading our sign there (car 2026-12-18, also with the cluster's bar never used)
                 if (g_wide6wa) { clearInst(k6waWideA); clearInst(k6waWideB); visible(layout.drawA, false); visible(layout.drawB, false); }
@@ -2479,9 +2479,15 @@ int main(int argc, char** argv) {
                     if (!layout.street) {
                         if (!hideBar && ph >= 3 && btype != 3) {
                             const int v = gvBar(n.dist);
-                            if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
-                            if (!barShown) { visible(layout.bar, true); barShown = true; }
-                        } else if (barShown) { visible(layout.bar, false); barShown = false; lastBar = -1; }
+                            if (!barShown) { stdHudSubs(true); visible(layout.bar, true); barShown = true; }
+                            if (v != lastBar) {
+                                bar(v, layout.bar);
+                                if (layout.bar == 0x16) bar(v, 0x14);   // 2014 F15 CN: 0x11 owns both 0x14 & 0x16
+                                lastBar = v;
+                            }
+                        } else if (barShown) {
+                            visible(layout.bar, false); stdHudSubs(false); barShown = false; lastBar = -1;
+                        }
                     } else if (hideBar) {
                         if (lastBar != 0) { bar(0, layout.bar); lastBar = 0; }
                     } else {
