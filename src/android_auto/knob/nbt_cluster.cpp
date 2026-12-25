@@ -2497,7 +2497,7 @@ int main(int argc, char** argv) {
                             if (!barShown) { stdHudSubs(true); visible(layout.bar, true); barShown = true; }
                             if (v != lastBar) {
                                 bar(v, layout.bar);
-                                if (layout.bar == 0x16) bar(v, 0x14);   // 2014 F15 CN: 0x11 owns both 0x14 & 0x16
+                                if (layout.bar == 0x16) bar(v, 0x0B);   // 2014 F15 CN: 0x0B is HUD bar (fkt 226 under 0x01), 0x16 is cluster bar
                                 lastBar = v;
                             }
                         } else if (barShown) {
