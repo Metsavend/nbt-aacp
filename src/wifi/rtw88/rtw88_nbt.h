@@ -17,6 +17,8 @@ int rtw88_nbt_beacon(const unsigned char* b, unsigned n);   /* the first one sta
 void rtw88_nbt_beacon_enable(int on);
 int rtw88_nbt_tx(const unsigned char* f, unsigned n);       /* an 802.11 frame, header first, no FCS: 0, -1 */
 void rtw88_nbt_sta(const struct ap_sta* s, int joined);    /* the station associated (again) or left */
+/* for the log: how strong the station is heard (dBm), the rate the firmware sends to it at (100 kbit/s), USB transfers failed */
+void rtw88_nbt_stats(int* dbm, unsigned* rate, unsigned* failed);
 /* one bulk-in transfer (at most 500 ms): its frames to frame(), called without rtw88's lock. Their number, -1: gone */
 int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n));
 void rtw88_nbt_stop(void);

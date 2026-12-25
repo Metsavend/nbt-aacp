@@ -2348,8 +2348,9 @@ static void* session_thread(void* arg)
         if (r <= 0) {   /* who ended it, and was it waiting on us (car 2026-12-18: ends mid-picture, no reason seen) */
             const char* why = r ? strerror(errno) : "closed by it";
             pthread_mutex_lock(&g_m);
-            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, %u event messages "
-                "unanswered)", why, ms_now() - heard, s->ev_cseq - s->ev_answered);
+            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, our last answer sent "
+                "again %d times, %u event messages unanswered)", why, ms_now() - heard, net_resent(s->s),
+                s->ev_cseq - s->ev_answered);
             pthread_mutex_unlock(&g_m);
             break;
         }

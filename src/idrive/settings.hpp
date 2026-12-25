@@ -397,7 +397,7 @@ static inline void writeNavGainLive(int i) {
 }
 const unsigned kAboutSlotModel[2]={1041,1043}, kAboutButton=1044, kAboutButtonModel=1046, kSlotAskModel=1051;
 const unsigned kLogModel[4]={1098,1099,1100,1101};   // Logging's grey lines
-const long long kLogLimit=20LL*1024*1024;   // native_service's LOG_LIMIT
+const long long kLogLimit=20LL*1024*1024;   // native_service's log_limit: 10 MB each for logs and logs.prev
 // the session logs and the bytes of one logs folder (missing: nothing)
 static inline void logCount(const char* dir,int* sessions,long long* bytes) {
     DIR* d=opendir(dir);

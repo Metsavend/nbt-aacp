@@ -173,6 +173,16 @@ static void test_drawn(void)
     check(what, r.type == 11 && !strcmp(r.dist_text, "3,4") && r.dist_m == 3400 && r.unit == 3 &&
                     !strcmp(r.road, "Calea Floreasca") && !strcmp(r.lanes, "8h,1o,1o") && r.type2 == 7);
 
+    blank(0);   /* "and then" in white with no bar behind it, a letter of it between the first two digits by x (the F10,
+                 * 2026-12-24: 200 m read as 00) */
+    draw(find(ACT_ICON, "T8"), 36, 21, 255);
+    text(ACT_DIST, "490", 97, 61, 255);
+    text(ACT_DIST, "m", 175, 61, 255);
+    draw(find(ACT_STREET, "n"), 104, 160, 255);
+    ac_read(g_y, AC_W, &r);
+    snprintf(what, sizeof(what), "490 m over \"and then\": %ld m", r.dist_m);
+    check(what, r.dist_m == 490);
+
     static const char* const names[][2] = {   /* the F10's streets, 2026-12-22 ("Abie Tautq Respublikos pl.", "J. Tiskeviciaus g.") */
         {"Abieju\xcc\xa8 Tautu\xcc\xa8 Respublikos pl.", "Abiejų Tautų Respublikos pl."},
         {"J. Tis\xcc\x8ckevic\xcc\x8ciaus g.", "J. Tiškevičiaus g."},

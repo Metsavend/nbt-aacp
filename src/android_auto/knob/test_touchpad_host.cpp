@@ -10,13 +10,14 @@ enum { UP = -1 };   // x of a sample without a finger
 struct Pad {
     nbt::Touchpad pad;
     long long t;
-    int turn, pushes, left, right, repeat;
+    int turn, pushes, left, right, repeat, missed;
     uint8_t counter;
-    Pad() : t(100000), turn(0), pushes(0), left(0), right(0), repeat(1), counter(0) {}
+    Pad() : t(100000), turn(0), pushes(0), left(0), right(0), repeat(1), missed(0), counter(0) {}
     void raw(const uint8_t* d, size_t n) {
         for (int i = 0; i < repeat; ++i) {
             const nbt::Touchpad::Out o = pad.feed(d, n, t);
             turn += o.turn;
+            if (o.missed) missed = o.missed;
             pushes += o.key == 23; left += o.key == 21; right += o.key == 22;
         }
         t += 80;
@@ -57,7 +58,9 @@ int main() {
     { Pad p; p.stroke(400, 2000, 3400, 2300, 6); check("long swipe right: one tilt right", p.right == 1 && !p.turn && !p.left && !p.pushes); }
     { Pad p; p.stroke(3400, 2000, 400, 1700, 6); check("long swipe left: one tilt left", p.left == 1 && !p.turn && !p.right && !p.pushes); }
     { Pad p; p.stroke(1000, 2000, 2040, 2100, 2); check("a quick swipe right of 1040: one tilt", p.right == 1 && !p.turn && !p.left && !p.pushes); }
-    { Pad p; p.stroke(1000, 2000, 1700, 2100, 6); check("700 sideways: nothing", p.only(0)); }
+    { Pad p; p.stroke(1000, 2000, 1616, 1752, 7); check("616 sideways (recorded in an F10): one tilt", p.right == 1 && !p.turn && !p.left && !p.pushes); }
+    { Pad p; p.stroke(1500, 2000, 1000, 2100, 6); check("500 sideways: nothing", p.only(0) && !p.missed);
+      p.t += 600; p.tap(2000, 2000); check("the next touch tells of it", p.only(0) && p.missed == -500); }
 
     { Pad p; p.tap(2000, 2000); p.t += 600; check("one tap: nothing", p.only(0)); }
     { Pad p; p.tap(2000, 2000); p.t += 120; p.tap(2050, 1980); check("double tap: one push", p.pushes == 1 && !p.turn); }

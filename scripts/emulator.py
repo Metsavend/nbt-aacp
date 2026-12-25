@@ -360,7 +360,7 @@ FEED_FILE = "nav-feed.txt"                # in TFTP_DIR
 DEVICES_SCRIPT = "/boot/aa/emu-devices.sh"
 FAKE_USB = (("0123456789ab", "Phone A", "iphone", True), ("0123456789cd", "Phone B", "android", False),
             ("00008030-0123456789ABCDEF", "Phone C", "iphone", False), ("v0781p5567", "", "", False))
-FAKE_BT = (("0123456789ab", "0007", "Phone A", True), ("0123456789cd", "0003", "Phone B", False),
+FAKE_BT = (("0123456789ab", "0007", "Phone A", True), ("0123456789cd", "0003", "手机 B", False),
            ("0123456789ef", "0001", "Phone D", False))
 
 
@@ -741,7 +741,7 @@ def build_image(emulator, payload, folder, knob=None, extra=None, guest=None, li
     add.update(extra or {})
     if devices_script():
         devices = folder / "emu-devices.sh"
-        devices.write_text(devices_script(), encoding="ascii", newline="\n")
+        devices.write_text(devices_script(), encoding="utf-8", newline="\n")
         add[DEVICES_SCRIPT.lstrip("/")] = devices
     if WEB:
         net = folder / "emu-net.sh"

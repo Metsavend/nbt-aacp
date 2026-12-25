@@ -7,6 +7,9 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "lwip/tcpip.h"
+#include "lwip/api.h"
+#include "lwip/tcp.h"
+#include "lwip/priv/sockets_priv.h"
 #include "cp.h"
 
 #define MAX_SOCKETS 64
@@ -156,6 +159,18 @@ void net_send_timeout(int s, int ms)
     tv.tv_sec = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
     lwip_setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
+int net_resent(int s)
+{
+    const struct lwip_sock* k;
+    int n = 0;
+    LOCK_TCPIP_CORE();
+    k = lwip_socket_dbg_get_socket(s);
+    if (k && k->conn && k->conn->pcb.tcp)
+        n = k->conn->pcb.tcp->nrtx;
+    UNLOCK_TCPIP_CORE();
+    return n;
 }
 
 void net_shutdown(int s)

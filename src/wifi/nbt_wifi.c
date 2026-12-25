@@ -802,12 +802,20 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             say("wifi: beacons on again");
         }
         if (t >= next_stats) {
+            char air[80] = "";
             next_stats = t + 30000;
+            if (g_rtw88) {
+                int dbm;
+                unsigned rate, failed;
+                rtw88_nbt_stats(&dbm, &rate, &failed);
+                snprintf(air, sizeof(air), "; heard at %d dBm, sent at %u Mbit/s, %u USB transfers failed", dbm, rate / 10,
+                         failed);
+            }
             /* the station's own frames and everything heard (a busy channel: others' beacons and data) */
             say("wifi: %llu transfers in, %llu frames (%llu management, %llu data, %llu other), %llu reports; station %s, "
-                "%llu frames in (%llu never came), %llu out", g_rx_transfers, g_rx_frames, g_ap.rx_mgmt, g_ap.rx_data,
-                g_ap.rx_other, g_rx_c2h, g_ap.sta.state == 3 ? "connected" : g_ap.sta.state ? "joining" : "none",
-                g_ap.sta.rx_frames, g_ap.sta.rx_missed, g_ap.sta.tx_frames);
+                "%llu frames in (%llu never came), %llu out (%llu dropped while it dozed)%s", g_rx_transfers, g_rx_frames,
+                g_ap.rx_mgmt, g_ap.rx_data, g_ap.rx_other, g_rx_c2h, g_ap.sta.state == 3 ? "connected" : g_ap.sta.state ? "joining" : "none",
+                g_ap.sta.rx_frames, g_ap.sta.rx_missed, g_ap.sta.tx_frames, g_ap.sta.ps_dropped, air);
         }
         usleep(20000);
     }

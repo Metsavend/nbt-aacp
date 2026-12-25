@@ -212,7 +212,7 @@ export NBT_AA_VERSION="${V:-unknown}" NBT_AA_SLOT="${S##*/}"
 # car's GPS only at its start
 if test -e $P/car-gps-on; then export NBT_CAR_GPS=1; echo "car GPS for CarPlay / Android Auto: on"; fi
 cd $R
-: > $NL   # new for this start; appended to (>> below), so that native_service can cut it back (log_cut)
+: > $NL   # new for this start; >> here and for nbt_cluster: native_service shortens a log that gets too long (log_limit)
 NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >>$NL 2>&1 &
 echo "native_service started pid=$!"
 
@@ -232,11 +232,8 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
   test -z "$F15" -a -e $P/hud-6wa-std && F15=--6wa-std-hud
-  # appended to, so that native_service can cut it back past 256 KB (log_cut); /dev/null with logs-off
-  CL=/fs/ram3/nbt-cluster.log
-  test -n "$NBT_AA_LOGS" && CL=/dev/null
-  : > $CL
-  (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null >> $CL 2>&1 &)
+  : > /fs/ram3/nbt-cluster.log
+  (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null >> /fs/ram3/nbt-cluster.log 2>&1 &)
   echo 'cluster guidance started'
 fi
 
@@ -273,7 +270,8 @@ test -z "$NBT_AA_LOGS" && (
     if test "$s" != "$last"; then
       last="$s"
       echo "`date +%T` $s" >> $L/states.txt
-      cp /fs/ram3/nbt-aa-plugin.log /fs/ram3/nbt-aa-boot.log $L/ 2>/dev/null
+      cp /fs/ram3/nbt-aa-boot.log $L/ 2>/dev/null
+      tail -1000 /fs/ram3/nbt-aa-plugin.log > $L/nbt-aa-plugin.log 2>/dev/null
       if test -z "$NBT_AA_LOG_DIR"; then
         cp $R/native.log $L/ 2>/dev/null
         for k in capture decoder hwvideo carplay nbt_decoder; do

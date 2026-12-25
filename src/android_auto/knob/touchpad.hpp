@@ -22,11 +22,12 @@ namespace nbt {
 
 class Touchpad {
 public:
-    struct Out { int turn, key; };   // knob steps (down > 0); 21 / 22 tilt left / right, 23 push, 0 none
-    Touchpad() : down_(false), way_(kDone), seq_(-1), x_(0), y_(0), start_(0), last_(0) {}
+    struct Out { int turn, key, missed; };   // knob steps (down > 0); 21 / 22 tilt left / right, 23 push, 0 none; how far
+                                             // the touch before went sideways, too short for a tilt (for the log)
+    Touchpad() : down_(false), way_(kDone), seq_(-1), x_(0), y_(0), side_(0), start_(0), last_(0) {}
 
     Out feed(const uint8_t* d, size_t n, long long ms) {   // one C44
-        Out o = { 0, 0 };
+        Out o = { 0, 0, 0 };
         if (n < 13 || d[0] == seq_) return o;   // the same message again
         seq_ = d[0];
         sample(d + 1, ms - 40, o); sample(d + 7, ms, o);   // 25 samples a second
@@ -38,8 +39,8 @@ public:
         for (int i = 0; i < 8; ++i) d[i] = on[i];
     }
 private:
-    enum { kMove = 300, kStep = 700, kSide = 900,          // pad units: a swipe from here on and its first turn, a further
-                                                           // turn, a tilt (taps moved 128 at most, quick swipes 1040 or more)
+    enum { kMove = 300, kStep = 700, kSide = 600,          // pad units: a swipe from here on and its first turn, a further
+                                                           // turn, a tilt (taps moved 128 at most, swipes 616 or more)
            kNear = 600,                                    // both taps in one place (176 at most)
            kTapMs = 350, kSplitMs = 100, kDoubleMs = 450 };   // kSplitMs: a touch this soon after one's start is the same
     enum Way { kStill, kMoved, kUpDown, kDone };           // the touch so far; kMoved: which way is open; kDone: it pushed or tilted
@@ -52,6 +53,7 @@ private:
                 const bool second = way_ == kStill && last_ - start_ < kTapMs && ms - last_ <= kDoubleMs &&
                                     abs(x - x_) < kNear && abs(y - y_) < kNear;
                 if (second) o.key = 23;
+                if (way_ == kMoved) o.missed = side_;
                 way_ = second ? kDone : kStill;
                 start_ = ms;
             }
@@ -59,7 +61,7 @@ private:
             x_ = x; y_ = y;
         }
         last_ = ms;
-        const int dx = x - x_, dy = y_ - y;   // on the screen: right, down
+        const int dx = side_ = x - x_, dy = y_ - y;   // on the screen: right, down
         if (way_ <= kMoved && (abs(dx) > kMove || abs(dy) > kMove)) {
             way_ = kMoved;
             if (abs(dy) > kMove && abs(dy) >= abs(dx)) {
@@ -80,7 +82,7 @@ private:
     bool down_;
     Way way_;
     int seq_;                // the last message's counter
-    int x_, y_;              // where the touch began, then where the next turn is counted from
+    int x_, y_, side_;       // where the touch began, then where the next turn is counted from; how far right it is
     long long start_, last_;   // the touch's first and last position
 };
 

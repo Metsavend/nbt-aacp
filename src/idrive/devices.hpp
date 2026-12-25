@@ -208,8 +208,8 @@ inline void untickAll() {
     closedir(d);
     rmdir(dir);
 }
-// UTF-8 to Latin-1, what iDrive's narrow strings are (a list's cells); other characters as '?'
-inline void latin1(const char* utf8,char* out,size_t size) {
+// UTF-8 to UTF-16, a list cell's text; past 0xFFFF (emoji) a space, as BMW's own convertUTF8StringToWString
+inline const unsigned short* utf16(const char* utf8,unsigned short* out,size_t size) {
     size_t o=0;
     for(const unsigned char* p=(const unsigned char*)utf8;*p&&o+1<size;){
         unsigned c=*p++;
@@ -217,10 +217,11 @@ inline void latin1(const char* utf8,char* out,size_t size) {
             const int more=c>=0xF0?3:c>=0xE0?2:1;
             c&=more==1?0x1F:more==2?0x0F:0x07;
             for(int i=0;i<more&&(*p&0xC0)==0x80;++i)c=c<<6|(*p++&0x3F);
-        }else if(c>=0x80)c='?';
-        out[o++]=(char)(c<256?c:'?');
+        }else if(c>=0x80)c=' ';
+        out[o++]=(unsigned short)(c<0x10000?c:' ');
     }
     out[o]=0;
+    return out;
 }
 
 }   // namespace devices

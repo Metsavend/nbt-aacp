@@ -6,6 +6,35 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Wireless CarPlay on an NBT with software of 2012 (NBT_C12341I): its Bluetooth refuses the empty field the iPhone's
+  service was registered with (`ERROR_INVALID_PARAM`); the car's own iAP UUID goes in there then (found by alexwafer,
+  discussion 238). Newer software as before: car (alexwafer's, 2026-12-24).
+- Wireless CarPlay ended by itself while driving (car log, 2026-12-24): the iPhone ends a session when its keep-alive has
+  no answer for 10 s, and a lost packet of ours went out again only after 1.5, 4.5 and 10.5 s. Now after 0.3, 0.9, 2.1,
+  4.5 and 9.3 s; a lost knob turn or swipe is no longer stuck for 1.5 s either. Wireless Android Auto uses the same: host.
+- Waze's arrows: 490 m shown as 90 or 200 as 0 till the turn (logisk, discussion 102). On a card with "and then" under
+  it, a letter down there that stands between two digits cut the number in two: host, with the car's own picture.
+- Controller touchpad: a swipe left or right counts from 600 units on, not 900 (short ones did nothing); one still too
+  short is in knob.log: host.
+- CarPlay's route guidance (Apple Maps, Google Maps, AMap; not Waze): on a long route the cluster's and HUD's arrows ended
+  at the 65th turn till the next route, the lanes at the 17th junction with lanes. We had 64 and 16 places and the iPhone
+  numbers them over the whole route; now there are 512 of each, used again after that, and a route's end empties them.
+  A turn the iPhone names before it has sent it shows no arrow until it comes, then at once (it was a straight arrow, or
+  the last route's turn); a turn's message without its type no longer takes its street and angle away (found by BugTan
+  and logisk, issue 249): host.
+- Settings > Connections: the names of phones and USB devices in Chinese, Cyrillic, ... were "??" in iDrive's lists (the
+  web page had them right); now as iDrive's own Bluetooth page shows them, an emoji as a space (BugTan, issue 249): host,
+  emulator.
+- Logs: the installer's "Save logs" takes every session's log, not the last two. New in them: how often our last answer
+  was sent again when the iPhone ends a session; how strong the iPhone is heard, the rate we send at and failed
+  transfers (wifi.log, RTL8812BU sticks): host.
+- iDrive's popups over the phone's picture (Comfort / Sport) and the way back from them: the window server draws them at
+  the pace of our pictures, and pictures plus repeats came at 62 a second where the display does 60, so its queue filled
+  up and it stalled for up to 77 ms (car log). Now an even 59 a second: car (2026-12-24, 56 a second, no stall over 10 ms).
+- Cluster and HUD: when the car's network restarted while guiding (ignition off for a moment, the head unit still on),
+  the 6WB's cluster empties itself and we went on sending changes only, so the arrow and street stayed away till the
+  route ended. Everything is drawn again 3 s after the network is back, on a 6WA too: host, not tried in the car.
+  (a3f12f5d waited for a sign the car never gives and did nothing: car log, 2026-12-24.)
 - Android Auto with the phone also on the car's Bluetooth telephone: iDrive's call screen no longer shows for a few
   seconds when a call starts, Android Auto's picture stays in front while its page is brought back under it: host (the
   decision only), not tried in the car.
@@ -150,7 +179,7 @@ switched on.
   clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
   unchanged).
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
-  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
+  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 24) to be
   added as a known icon: host.
 - CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. While the iPhone has more than 4
   messages unanswered, turns are held and added up, then sent as one report when it has caught up (car 2026-12-19:
@@ -310,6 +339,10 @@ switched on.
 - Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots, and its ZIP
   appears under its name only when it is complete.
 - The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
+- The logs can't fill the head unit's RAM disk any more (reported and first solved by simex31, PR 205): once half of
+  its 35 MB are used they are cut to 8 MB, a normal drive writes about 1 MB an hour. When a program keeps repeating an
+  error, its own log loses the middle. Persistent logs stay under 20 MB during a session too. `nbt-cluster.log` no
+  longer has two lines for every drawing command (573 of 586 KB on an hour's drive).
 
 **For people who build it**
 

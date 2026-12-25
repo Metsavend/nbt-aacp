@@ -122,6 +122,12 @@ void net_send_timeout(int s, int ms)
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 }
 
+int net_resent(int s)   /* not asked for: the tests' link loses nothing */
+{
+    (void)s;
+    return 0;
+}
+
 void net_shutdown(int s)
 {
     if (s >= 0)

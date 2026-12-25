@@ -109,6 +109,7 @@ int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
 int net_pending(int s);                                             /* 1 if bytes wait to be read */
 int net_send(int s, const void* b, int n);                          /* 0, -1 */
 void net_send_timeout(int s, int ms);                               /* a send gives up after ms (0: never) */
+int net_resent(int s);                                              /* how often what the other end has not acknowledged went out again */
 void net_shutdown(int s);                                           /* both ways: a recv on it returns 0 */
 int net_udp(unsigned short port, unsigned short* bound);
 int net_recvfrom(int s, void* b, int n, int timeout_ms, struct net_addr* from);

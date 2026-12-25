@@ -31,6 +31,7 @@
  */
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -135,101 +136,65 @@ static void end(Child* c)
  * Each log starts with one line saying what wrote it (user 2026-12-07: "so we know what we are debugging"): the log's
  * name, the date, the package version and slot (NBT_AA_VERSION / NBT_AA_SLOT, from boot.sh) and the command line.
  * Persistent logging (Advanced > Logging, user 2026-12-07, off by default; boot.sh sets NBT_AA_LOG_DIR to the package's
- * logs folder when it is on): the session programs' logs (LOG_KINDS) go there instead of RAM, written as they happen,
- * so they survive a crash or a sudden restart of the head unit (car 2026-12-07: a graphics driver crash, and the
- * session's logs were gone with the RAM). That folder and the one of the start before (logs.prev, boot.sh) are kept
- * under LOG_LIMIT: before each session log is opened, the oldest session logs go first (never the newest of a kind,
- * which may still be written). About 4 KB a minute per CarPlay session (car 2026-12-03), so the limit is rarely met. */
-#define LOG_LIMIT (20LL * 1024 * 1024)
-static const char* const LOG_KINDS[] = {"carplay-", "nbt_decoder-", "capture-", "decoder-", "hwvideo-"};
-#define LOG_KIND_COUNT ((int)(sizeof(LOG_KINDS) / sizeof(LOG_KINDS[0])))
-static const char* g_log_dir;                 /* NBT_AA_LOG_DIR, or 0: every log in RAM (the runtime directory) */
-static char g_log_newest[LOG_KIND_COUNT][48]; /* the newest log of each kind, kept by log_trim */
+ * logs folder when it is on): the session programs' logs go there instead of RAM, written as they happen, so they
+ * survive a crash or a sudden restart of the head unit (car 2026-12-07: a graphics driver crash, and the session's logs
+ * were gone with the RAM). */
+static const char* g_log_dir;   /* NBT_AA_LOG_DIR, or 0: every log in RAM (the runtime directory) */
+#define LOG_SESSIONS 20         /* then the names start over (carplay-0.log), so a phone that connects over and over fills nothing */
 
-static int log_kind(const char* name)
+/* The logs in dir whose names begin with prefix take more than limit together: the biggest loses its middle. /fs/ram3 is
+ * 35 MB, shared with iDrive (simex31, PR 205); a drive writes about 1 MB an hour (car 2026-12). In place, so it works on a
+ * full disk; the writer goes on at the new end (O_APPEND). */
+static void log_limit(const char* dir, const char* prefix, off_t limit)
 {
-    int k;
-    for (k = 0; name && k < LOG_KIND_COUNT; ++k)
-        if (!strncmp(name, LOG_KINDS[k], strlen(LOG_KINDS[k])) && strstr(name, ".log"))
-            return k;
-    return -1;
-}
-
-/* the size of the regular files in a folder, and its oldest session log that may go (name into oldest, its time) */
-static long long log_scan(const char* dir, int prev, char* oldest, size_t size, time_t* when)
-{
-    long long total = 0;
-    DIR* d = opendir(dir);
-    struct dirent* e;
-    char path[320];
+    char b[16384], path[256], big[256];
+    off_t total = 0, size = 0, from, to = sizeof(b);   /* its first 16 KB stay: what wrote it, how it started */
     struct stat st;
+    struct dirent* e;
+    DIR* d = opendir(dir);
+    int fd, n;
     while (d && (e = readdir(d))) {
-        int k = log_kind(e->d_name);
+        if (!strstr(e->d_name, ".log") || strncmp(e->d_name, prefix, strlen(prefix)))
+            continue;
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-        if (stat(path, &st) || !S_ISREG(st.st_mode))
+        if (stat(path, &st))
             continue;
-        total += st.st_size;
-        if (k < 0 || (!prev && !strcmp(e->d_name, g_log_newest[k])))
-            continue;
-        if (!oldest[0] || st.st_mtime < *when) {
-            snprintf(oldest, size, "%s", path);
-            *when = st.st_mtime;
+        if (st.st_size >= size) {
+            size = st.st_size;
+            strcpy(big, path);
         }
+        total += st.st_size;
     }
     if (d)
         closedir(d);
-    return total;
-}
-
-static void log_trim(void)
-{
-    char prev[200];
-    snprintf(prev, sizeof(prev), "%s.prev", g_log_dir);
-    for (;;) {
-        char oldest[320] = "";
-        time_t when = 0;
-        long long total = log_scan(prev, 1, oldest, sizeof(oldest), &when);
-        if (!oldest[0])   /* the folder before goes first */
-            total += log_scan(g_log_dir, 0, oldest, sizeof(oldest), &when);
-        else {
-            char unused[320] = "";
-            time_t t = 0;
-            total += log_scan(g_log_dir, 0, unused, sizeof(unused), &t);
-        }
-        if (total <= LOG_LIMIT)
-            return;
-        if (!oldest[0]) {
-            printf("[native] logs: %lld bytes, over the limit, but only the newest session logs are left\n", total);
-            return;
-        }
-        printf("[native] logs: %lld bytes, over the limit: %s removed\n", total, oldest);
-        if (unlink(oldest))
-            return;
+    if (total <= limit || (fd = open(big, O_RDWR)) < 0)
+        return;
+    from = size - (size / 2 < limit / 4 ? size / 2 : limit / 4);
+    n = sprintf(b, "\n=== %ld KB cut out here\n", (long)(from - to) / 1024);
+    do {
+        to += pwrite(fd, b, (size_t)n, to);
+        n = (int)pread(fd, b, sizeof(b), from);
+        from += n;
+    } while (n > 0);
+    if (ftruncate(fd, to)) {
     }
+    close(fd);
 }
-
-static void log_ram_keep(int k);
 
 /* where log goes (RAM, or the persistent folder for a session log) and the line it starts with */
 static const char* log_place(char* const args[], const char* log, char* path, size_t size, char* head, size_t hsize)
 {
-    const int k = log_kind(log);
+    const int kept = g_log_dir && strchr(log, '-');   /* a session's: carplay-1.log */
     const char* version = getenv("NBT_AA_VERSION");
     const char* slot = getenv("NBT_AA_SLOT");
     time_t now = time(0);
     char date[32] = "";
     size_t n;
     int i;
-    snprintf(path, size, "%s", log);
-    if (g_log_dir && k >= 0) {
-        snprintf(g_log_newest[k], sizeof(g_log_newest[k]), "%s", log);
-        log_trim();
-        snprintf(path, size, "%s/%s", g_log_dir, log);
-    } else if (k >= 0)
-        log_ram_keep(k);
+    snprintf(path, size, "%s%s%s", kept ? g_log_dir : "", kept ? "/" : "", log);
     strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", gmtime(&now));
     n = (size_t)snprintf(head, hsize, "=== %s %s UTC, version %s (%s)%s:", log, date, version ? version : "unknown",
-                         slot ? slot : "no slot", g_log_dir && k >= 0 ? ", persistent" : "");
+                         slot ? slot : "no slot", kept ? ", persistent" : "");
     for (i = 0; args[i] && n < hsize; ++i)
         n += (size_t)snprintf(head + n, hsize - n, " %s", args[i]);
     if (n < hsize)
@@ -239,102 +204,12 @@ static const char* log_place(char* const args[], const char* log, char* path, si
     return path;
 }
 
-/* ---- logs in RAM (2026-12-21) -----------------------------------------------------------------------------------
- * NBT_AA_LOGS=off (boot.sh: logs-off in the package): every program's log goes to /dev/null, all but switch.log (read
- * below for AOA_PROTOCOL_OK). Otherwise the logs in RAM are capped: a log in the runtime directory (or
- * /fs/ram3/nbt-cluster.log) over LOG_RAM_CAP is cut back to its "===" first line (who wrote it) and a line saying so,
- * looked at every 5 s (report); the writers have them open with O_APPEND (spawn, boot.sh), so they go on at the new
- * end. Of each session kind (LOG_KINDS) only the newest LOG_RAM_KEEP stay in RAM (before, one per session stayed until
- * the service ended). The persistent folder (NBT_AA_LOG_DIR) keeps its own limit (LOG_LIMIT) and is not cut. */
-#define LOG_RAM_CAP (256L * 1024)
-#define LOG_RAM_KEEP 3
-#define CLUSTER_LOG "/fs/ram3/nbt-cluster.log"
-static int g_logs_off;
-
-static void log_cut(const char* path)
-{
-    char head[400], line[120];
-    struct stat st;
-    ssize_t n = 0;
-    int fd, m;
-    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= LOG_RAM_CAP)
-        return;
-    fd = open(path, O_RDONLY);
-    if (fd >= 0) {
-        n = read(fd, head, sizeof(head));
-        close(fd);
-    }
-    if (n > 0) {
-        const char* nl = memchr(head, '\n', (size_t)n);
-        n = nl && !strncmp(head, "===", 3) ? nl - head + 1 : 0;
-    }
-    if (truncate(path, 0))
-        return;
-    fd = open(path, O_WRONLY | O_APPEND);
-    if (fd < 0)
-        return;
-    m = snprintf(line, sizeof(line), "[native] %lld.%03lld log cut at %ld bytes (limit %ld)\n", ms() / 1000,
-                 ms() % 1000, (long)st.st_size, LOG_RAM_CAP);
-    if ((n > 0 && write(fd, head, (size_t)n) < 0) || write(fd, line, (size_t)m) < 0) {
-    }
-    close(fd);
-}
-
-static void log_cap(void)
-{
-    static long long next;
-    DIR* d;
-    struct dirent* e;
-    const size_t len = 4;
-    if (g_logs_off || ms() < next)
-        return;
-    next = ms() + 5000;
-    d = opendir(".");
-    while (d && (e = readdir(d))) {
-        const size_t n = strlen(e->d_name);
-        if (n > len && !strcmp(e->d_name + n - len, ".log"))
-            log_cut(e->d_name);
-    }
-    if (d)
-        closedir(d);
-    log_cut(CLUSTER_LOG);
-}
-
-/* before a session log of kind k is opened in RAM: the oldest of its kind go until LOG_RAM_KEEP - 1 are left */
-static void log_ram_keep(int k)
-{
-    for (;;) {
-        DIR* d = opendir(".");
-        struct dirent* e;
-        struct stat st;
-        char oldest[256] = "";
-        time_t when = 0;
-        int count = 0;
-        while (d && (e = readdir(d))) {
-            if (log_kind(e->d_name) != k || stat(e->d_name, &st) || !S_ISREG(st.st_mode))
-                continue;
-            ++count;
-            if (!oldest[0] || st.st_mtime < when) {
-                snprintf(oldest, sizeof(oldest), "%s", e->d_name);
-                when = st.st_mtime;
-            }
-        }
-        if (d)
-            closedir(d);
-        if (count < LOG_RAM_KEEP || !oldest[0] || unlink(oldest))
-            return;
-        printf("[native] RAM logs: %s removed (the newest %d of its kind stay)\n", oldest, LOG_RAM_KEEP);
-    }
-}
-
 /* start args[0] in its own process group, stdin from input (or /dev/null), stdout+stderr to log (or /dev/null);
  * the log begins with log_place's line */
 static Child spawn(char* const args[], const char* input, const char* log)
 {
     Child c = {0, 0, 0};
     char path[200], head[400];
-    if (log && g_logs_off && strcmp(log, "switch.log"))
-        log = 0;
     if (log)
         log = log_place(args, log, path, sizeof(path), head, sizeof(head));
     c.pid = fork();
@@ -350,7 +225,7 @@ static Child spawn(char* const args[], const char* input, const char* log)
         dup2(fd, 0);
         if (fd > 2)
             close(fd);
-        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);   /* O_APPEND: log_cut */
+        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);
         if (fd < 0)
             _exit(126);
         if (log && write(fd, head, strlen(head)) < 0) {
@@ -383,7 +258,15 @@ static char g_last_state[32];
 
 static void report(const char* state, unsigned session)
 {
-    FILE* f = fopen("status.tmp", "w");
+    struct statvfs ram;
+    FILE* f;
+    if (statvfs(".", &ram) || ram.f_bavail < ram.f_blocks / 2) {   /* first: on a full disk the state could not be written */
+        log_limit(".", "", 6 << 20);
+        log_limit("..", "nbt-", 2 << 20);   /* /fs/ram3: nbt-cluster.log, nbt-aa-plugin.log */
+    }
+    if (g_log_dir)
+        log_limit(g_log_dir, "", 10 << 20);
+    f = fopen("status.tmp", "w");
     if (f) {
         fprintf(f, "pid=%d\nstate=%s\nsession=%u\nphone=%d\nreboot=%d\n", (int)getpid(), state, session,
                 g_phone_present, g_reboot);
@@ -400,7 +283,6 @@ static void report(const char* state, unsigned session)
     }
     snprintf(g_last_state, sizeof(g_last_state), "%s", state);
     g_last_report = ms();
-    log_cap();   /* every 2 s with the state (keep_reported), at most every 5 s */
     /* the session's stage (step below) belongs to a session: gone when there is none */
     if (strcmp(state, "connecting") && strcmp(state, "starting_decoder") && strcmp(state, "running"))
         unlink(HMI_STEP_FILE);
@@ -465,54 +347,7 @@ static int g_stick_present; /* find_phone saw the stick */
 static long long g_stick_since;
 /* No phone of the car's is ticked for wireless (Settings > Connections > Wireless, bt/<addr>.on; owner 2026-12-21, in
  * place of wifi.off and wifi-onboard.on): no stick, no own module, at once (the bridge board is not meant) */
-#define WIFI_SLEEP_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-sleep-off"
-#define KEYPOS_FILE "/fs/ram3/nbt-aa-keyposition"
-
-/* Optional (Wireless > "Turn off Wi-Fi 30 s after car locks", file wifi-sleep-off):
- * Reads /fs/ram3/nbt-aa-keyposition written by the plugin from CDS driving.keyPosition.
- * Stops nbt_wifi when running==0 && accessory==0 persists for >= 30 s so the phone
- * drops the car's Wi-Fi shortly after locking; restarts immediately on accessory/running==1. */
-static int wifi_car_off(void)
-{
-    static long long off_since;
-    static int was_sleeping;
-    char b[192] = "";
-    FILE* f;
-    int off = 0;
-    if (access(WIFI_SLEEP_OFF, F_OK) != 0) {
-        off_since = 0;
-        was_sleeping = 0;
-        return 0;
-    }
-    f = fopen(KEYPOS_FILE, "r");
-    if (!f) {
-        off_since = 0;
-        was_sleeping = 0;
-        return 0;
-    }
-    if (fread(b, 1, sizeof(b) - 1, f) > 0)
-        off = strstr(b, "\"running\":0") != 0 && strstr(b, "\"accessory\":0") != 0;
-    fclose(f);
-    if (!off) {
-        if (was_sleeping) {
-            printf("[native] local wireless: car awake again (keyPosition), re-enabling Wi-Fi\n");
-            was_sleeping = 0;
-        }
-        off_since = 0;
-        return 0;
-    }
-    if (!off_since)
-        off_since = ms();
-    if (ms() - off_since < 30000)
-        return 0;
-    if (!was_sleeping) {
-        printf("[native] local wireless: car off for 30 s (keyPosition running=0 accessory=0), stopping Wi-Fi\n");
-        was_sleeping = 1;
-    }
-    return 1;
-}
-
-static int wireless_off(void) { return !nbt_bt_any(NBT_BT_DIR) || wifi_car_off(); }
+static int wireless_off(void) { return !nbt_bt_any(NBT_BT_DIR); }
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
  * no phone of ours, no board, no stick (it needs the car's Wi-Fi antenna: with it a phone saw -43 dBm, without it -80 to
  * -87 at the head unit on one car and no phone ever joined on another; a phone ticked for wireless is the driver's say) */
@@ -1073,7 +908,7 @@ static int decoder_ready(Child* ndec, char** ndargv, unsigned session)
             g_reboot = 1;
             printf("[native] nbt_decoder started again: the picture needs a reboot\n");
         }
-        snprintf(ndecname, sizeof(ndecname), "nbt_decoder-%u.log", session);
+        snprintf(ndecname, sizeof(ndecname), "nbt_decoder-%u.log", session % LOG_SESSIONS);
         setenv("LD_LIBRARY_PATH", DECODER_LIBRARY_PATH, 1);
         *ndec = spawn(ndargv, 0, ndecname);
         setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
@@ -1235,7 +1070,7 @@ static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session
     Child c;
     layout_session();
     sharp = g_dmode ? g_dmode_sharp : sharp;
-    snprintf(cpname, sizeof(cpname), "carplay-%u.log", session);
+    snprintf(cpname, sizeof(cpname), "carplay-%u.log", session % LOG_SESSIONS);
     args[na++] = "./nbt_carplay";
     if (wireless)   /* waits for iPhones over the board, one session per run */
         args[na++] = "--wireless";
@@ -1556,7 +1391,6 @@ int main(int argc, char** argv)
     g_log_dir = getenv("NBT_AA_LOG_DIR");
     if (g_log_dir && !g_log_dir[0])
         g_log_dir = 0;
-    g_logs_off = getenv("NBT_AA_LOGS") && !strcmp(getenv("NBT_AA_LOGS"), "off");
     {
         const char* version = getenv("NBT_AA_VERSION");
         const char* slot = getenv("NBT_AA_SLOT");
@@ -1565,7 +1399,7 @@ int main(int argc, char** argv)
         strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", gmtime(&now));
         printf("=== native.log %s UTC, version %s (%s)\n[native] session logs: %s%s\n", date,
                version ? version : "unknown", slot ? slot : "no slot", g_log_dir ? g_log_dir : "in RAM",
-               g_log_dir ? " (persistent logging)" : g_logs_off ? " (off: logs-off)" : " (capped)");
+               g_log_dir ? " (persistent logging)" : "");
     }
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);
@@ -1988,7 +1822,7 @@ int main(int argc, char** argv)
                 if (dmode && g_dmode_sharp)
                     setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
                                                  ? "0,240,40,40" : "0,240,0,0", 1);
-                snprintf(logname, sizeof(logname), "capture-%u.log", session);
+                snprintf(logname, sizeof(logname), "capture-%u.log", session % LOG_SESSIONS);
                 args[na++] = "./oneplus_native";
                 args[na++] = "--wireless-local";
                 args[na] = 0;
@@ -2028,7 +1862,7 @@ int main(int argc, char** argv)
                     sleep(2);
                 continue;
             }
-            snprintf(logname, sizeof(logname), "carplay-%u.log", session);
+            snprintf(logname, sizeof(logname), "carplay-%u.log", session % LOG_SESSIONS);
             args[na++] = "./nbt_carplay";
             args[na++] = "--wireless-local";   /* waits for nbt_wifi's access point and the iPhone, one session per run */
             if (!g_dmode_sharp) {
@@ -2304,7 +2138,7 @@ int main(int argc, char** argv)
                                    : RUNTIME_DIR "/raw.fifo",
                                 0};
                 char decname[40];
-                snprintf(decname, sizeof(decname), "decoder-%u.log", session);
+                snprintf(decname, sizeof(decname), "decoder-%u.log", session % LOG_SESSIONS);
                 decoder = spawn(args, 0, decname);
             }
             /* wait up to 10 s until the player is connected to fifo_http */
@@ -2319,7 +2153,7 @@ int main(int argc, char** argv)
                 char* args[] = {"./nbt_hwvideo", "--rows", "480", center ? "--viewport" : 0,
                                 right ? "0,0,800,480" : "240,0,800,480", right ? "--keep-hmi" : 0, 0};
                 char hwname[40];
-                snprintf(hwname, sizeof(hwname), "hwvideo-%u.log", session);
+                snprintf(hwname, sizeof(hwname), "hwvideo-%u.log", session % LOG_SESSIONS);
                 setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
                 hwv = spawn(args, 0, hwname);
                 setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
@@ -2334,7 +2168,7 @@ int main(int argc, char** argv)
             snprintf(device_text, sizeof(device_text), "%d", device);
             {
                 char capname[40];
-                snprintf(capname, sizeof(capname), "capture-%u.log", session);
+                snprintf(capname, sizeof(capname), "capture-%u.log", session % LOG_SESSIONS);
                 unlink("/fs/ram3/nbt-aa-media"); /* the phone's media state, written anew by this session */
                 unlink("/fs/ram3/nbt-aa-nowplaying"); /* its title, likewise (patches/nbt-aad-aa_session-media-title) */
                 unlink(RECONNECT_FILE);   /* first: a change after this goes with a new request */

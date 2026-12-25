@@ -263,7 +263,7 @@ static void config(struct reader* rd, const unsigned char* b, unsigned n)
 #define ALT_SAME_COUNT 6
 /* a card whose icon (Waze's destination flag, ...: owner 2026-12-19) or a letter of whose street the reader does not
  * know: its picture's luma as snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the first free NN (the
- * letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 16 are there: to be brought home and
+ * letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 24 are there: to be brought home and
  * made known (scripts/alt_card_templates.py). Kept when two readings in a row had it (one alone is a card's animation),
  * once in each run of them */
 #ifndef ALT_KEEP_DIR
@@ -275,10 +275,10 @@ static void alt_keep(const AVFrame* f, const char* what, int i)
     mkdir(ALT_KEEP_DIR, 0755);
     do
         snprintf(path, sizeof(path), ALT_KEEP_DIR "/alt-%02d.pgm", i);
-    while (access(path, F_OK) == 0 && ++i < 16);
-    FILE* out = i < 16 ? fopen(path, "wb") : 0;
+    while (access(path, F_OK) == 0 && ++i < 24);
+    FILE* out = i < 24 ? fopen(path, "wb") : 0;
     if (!out) {
-        say("altscreen: %s not known, its picture NOT kept (%s)", what, i < 16 ? "cannot write" : "16 kept already");
+        say("altscreen: %s not known, its picture NOT kept (%s)", what, i < 24 ? "cannot write" : "24 kept already");
         return;
     }
     fprintf(out, "P5 %d %d 255\n", ALT_W, ALT_H);

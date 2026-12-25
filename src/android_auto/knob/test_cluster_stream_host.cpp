@@ -32,6 +32,7 @@
 #include <vector>
 
 #define MOST_CLIENT_HPP   // the car's client is not compiled here: the stub below
+#include "most/ids.hpp"
 #include "most/msg.hpp"
 
 namespace host {
@@ -222,10 +223,12 @@ namespace nbt {
 namespace most {
 enum LinkState { kDetached, kRegistering, kRefused, kCommNotOk, kUp };
 typedef void (*TapCb)(const View& m, MsgClass c, void* user);
+typedef void (*InfoTapCb)(uint32_t id, const uint8_t* p, uint32_t len, void* user);
 class Client {
 public:
     Client() : tap_(0), user_(0) {}
     bool setTap(TapCb cb, void* user) { tap_ = cb; user_ = user; return true; }
+    bool setInfoTap(InfoTapCb, void*) { return true; }
     bool start(const char*) { return true; }
     LinkState state() const { return kUp; }
     uint16_t deviceId() const { return 0x0162; }

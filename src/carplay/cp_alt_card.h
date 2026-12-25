@@ -371,8 +371,10 @@ static int ac_distance(struct ac_line* d, int strong)
         for (int j = s; j < n && len < 14; ++j) {
             const struct ac_comp* c = &ac.c[ord[j]];
             const int gap = c->x0 - last - 1;
-            if (gap > h || c->y0 > base + 4 || c->y1 < base - h)
-                break;   /* too far off, or not on this line */
+            if (c->y0 > base + 4 || c->y1 < base - h)
+                continue;   /* another line's: "and then" under the card (490 m read as 90, 200 as 00) */
+            if (gap > h)
+                break;   /* too far off */
             if ((t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH)
                 break;
             const char l = ac_tpl[t].label[0];

@@ -4,6 +4,8 @@
  * by ARP, sends 1 MB over TCP and gets it back (the car sees an IPv4-mapped peer), a UDP datagram, and asks for
  * _airplay._tcp over mDNS (multicast to the car, its answer back). Then two connections the car ends without the iPhone's
  * doing: reset at once (wifi_link_hang_up), and one lwIP has forgotten, reset by the "next run" with a wrong sequence number.
+ * Between them the iPhone's keep-alive while nothing of ours reaches it for 5.5 s: the answer must come within the 10 s
+ * after which it ends the session (car 2026-12-24).
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  *
@@ -56,7 +58,7 @@ static int car(void)
     struct mdns_info m;
     unsigned char b[8192], v4[4];
     unsigned short port;
-    int l, c, u, total = 0;
+    int l, c, u, total = 0, again = 0;
     net_init();
     wifi_link_start();
     if (wifi_link_wait(&up, 10000))
@@ -96,6 +98,18 @@ static int car(void)
             net_sendto(u, b, n, &from);
     }
     c = net_accept(l, &peer, 20000);
+    for (;;) {
+        const int n = c < 0 ? -1 : net_recv(c, b, 1, 3000);
+        if (n == 1)
+            net_send(c, b, 1);
+        else if (n != -2)
+            break;
+        else if (net_resent(c) > again)
+            again = net_resent(c);
+    }
+    if (again < 3)
+        return say("car: the lost answer sent again %d times only", again), 1;
+    c = net_accept(l, &peer, 20000);
     if (c < 0 || net_recv(c, b, 1, 10000) != 1)
         return say("car: no second connection"), 1;
     wifi_link_hang_up();
@@ -133,6 +147,7 @@ static int car(void)
 
 static int g_fd;
 static struct netif g_ph;
+static volatile long long g_deaf_until;   /* what the car sends is lost until then */
 static pthread_mutex_t g_wm = PTHREAD_MUTEX_INITIALIZER;
 
 static void record(unsigned type, const void* p, unsigned n)
@@ -181,7 +196,7 @@ static void* ph_reader(void* a)
         while (at < (unsigned)n) {
             at += wl_feed(&r, b + at, (unsigned)n - at);
             while (wl_next(&r, &type, &p, &len) == 1)
-                if (type == WL_FRAME_TO_AIR && len >= 14) {
+                if (type == WL_FRAME_TO_AIR && len >= 14 && ms_now() >= g_deaf_until) {
                     struct pbuf* q = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
                     if (q) {
                         pbuf_take(q, p, (u16_t)len);
@@ -191,6 +206,32 @@ static void* ph_reader(void* a)
                 }
         }
     }
+}
+
+/* requests and answers, then one whose answer is lost for 5.5 s */
+static int keep_alive(struct sockaddr_in* a)
+{
+    struct timeval tv = {10, 0};
+    long long t = 0;
+    char c = 'k';
+    int i, n = 1, s = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    a->sin_port = lwip_htons(7000);
+    a->sin_addr.s_addr = lwip_htonl(0xc0a86901);
+    lwip_setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (lwip_connect(s, (struct sockaddr*)a, sizeof(*a)) < 0)
+        return say("phone: keep-alive: no connection"), 1;
+    for (i = 0; i <= 10 && n == 1; ++i) {
+        t = ms_now();
+        if (i == 10)
+            g_deaf_until = t + 5500;
+        lwip_send(s, &c, 1, 0);
+        n = lwip_recv(s, &c, 1, 0);
+        usleep(100000);
+    }
+    say("phone: keep-alive: nothing heard for 5.5 s, the answer %s after %lld ms", n == 1 ? "came" : "had not come",
+        ms_now() - t - 100);
+    lwip_close(s);
+    return n != 1;
 }
 
 /* a connection on which the car's end is to come as a reset */
@@ -308,7 +349,7 @@ static int phone(void)
         say("phone: mDNS answer for _airplay._tcp.local over multicast (%d bytes, A 192.168.105.1)", n);
         lwip_close(u);
     }
-    if (reset_by_car(&a, "the car hangs up") || reset_by_car(&a, "the next run ends the old connection"))
+    if (keep_alive(&a) || reset_by_car(&a, "the car hangs up") || reset_by_car(&a, "the next run ends the old connection"))
         return 1;
     return 0;
 }

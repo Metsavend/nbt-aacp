@@ -80,7 +80,6 @@
 #include "libavcodec/avcodec.h"
 #include "libavcodec/vdpau.h"
 #include "libavutil/cpu.h"
-#include "libavutil/log.h"
 #include "libavutil/pixdesc.h"
 #include "nbt_hwdec.h"
 #include "nbt_panel_font.h"
@@ -598,16 +597,6 @@ static void car_close(void)
 
 static unsigned long g_turn;
 
-/* present errors (2026-12-21): a run of them (the stream or window lost) was one line per picture, 30 to 60 a second,
- * MBs an hour in a log that lives for the whole boot; now the first 3 of a run and every 500th, the 5 s stats line
- * counts them all (present_errors) */
-static unsigned g_present_fail_run;
-static int present_fail_say(void)
-{
-    const unsigned n = ++g_present_fail_run;
-    return n <= 3 || n % 500 == 0;
-}
-
 /* --hw: show a surface the car decoded (no copy) */
 static void car_present_surface(const struct picture* p, int repeat)
 {
@@ -622,11 +611,8 @@ static void car_present_surface(const struct picture* p, int repeat)
                                                                 params);
     nv_unlock(nvl);
     const long long dt = now_us() - t0;
-    if (r < 0 && present_fail_say())
-        say("video: VideoRenderFrame failed 0x%08x (picture %lu, surface %p, %u in a row)", r, p->number, p->surface,
-            g_present_fail_run);
-    else if (r >= 0)
-        g_present_fail_run = 0;
+    if (r < 0 && !g_stat.present_errors)   /* the first in 5 s, stats_maybe counts them */
+        say("video: VideoRenderFrame failed 0x%08x (picture %lu, surface %p)", r, p->number, p->surface);
     if (r < 0 && g_sub_live)
         g_sub_failed = 1;
     {
@@ -671,9 +657,8 @@ static void car_present(const struct picture* p, int repeat)
     nv_unlock(nvl);
     const long long dt = now_us() - t0;
     if (r < 0) {
-        if (present_fail_say())
-            say("video: VideoFrame failed 0x%08x after %lld ms (picture %lu, %u in a row)", r, dt / 1000, p->number,
-                g_present_fail_run);
+        if (!g_stat.present_errors)
+            say("video: VideoFrame failed 0x%08x after %lld ms (picture %lu)", r, dt / 1000, p->number);
         pthread_mutex_lock(&g_box.lock);
         ++g_stat.present_errors;
         pthread_mutex_unlock(&g_box.lock);
@@ -686,10 +671,8 @@ static void car_present(const struct picture* p, int repeat)
     nvl = nv_lock();
     r = ((nv_render_fn)nv_method(g_car.nv, NV_RENDER))(g_car.nv, g_car.buffers[g_turn++ % BUFFERS], g_car.stream, params);
     nv_unlock(nvl);
-    if (r < 0 && present_fail_say())
-        say("video: VideoRenderFrame failed 0x%08x (picture %lu, %u in a row)", r, p->number, g_present_fail_run);
-    else if (r >= 0)
-        g_present_fail_run = 0;
+    if (r < 0 && !g_stat.present_errors)
+        say("video: VideoRenderFrame failed 0x%08x (picture %lu)", r, p->number);
     if (r < 0 && g_sub_live)
         g_sub_failed = 1;
     pthread_mutex_lock(&g_box.lock);
@@ -3571,10 +3554,16 @@ static void display_sync(void)
     pthread_mutex_unlock(&g_box.lock);
 }
 
+/* behind iDrive's window its popup moves at the pace of our hand-overs: the window server composes a frame at each (WalServer
+ * 0x8055b34) and waits for the display, 60 a second. So an even beat just below that, the phone's pictures on it: pictures
+ * plus repeats were 62 a second, the queue full, a hand-over blocked up to 77 ms and the popup jerked (car 2026-12-23) */
+enum { BEHIND_BEAT_MS = 17 };
+
 static void* display_thread(void* arg)
 {
     (void)arg;
     int have = 0;
+    long long due = 0;   /* the beat's next hand-over (now_ms) */
     long long notice_last = 0;   /* the last present for the notice alone (now_ms) */
     /* the notice alone over iDrive: presents and their time per 5 s, logged (no session: no stats line then) */
     long long notice_since = 0, notice_us = 0, notice_max_us = 0;
@@ -3601,14 +3590,16 @@ static void* display_thread(void* arg)
                 continue;
             }
             g_box.paused = 0;
-            if (g_box.fresh || repeat)
-                break;
             const int phone = g_win.shown == 1;
+            const int beat = phone && g_win.behind && g_opt.repeat_ms > BEHIND_BEAT_MS;
+            const long long left = due - now_ms();
+            if (repeat || (g_box.fresh && (!beat || left <= 0)))
+                break;
             if (g_notice_started && have && !phone && g_boot_prime > 0) {
                 repeat = 1;
                 break;
             }
-            if (!have || (phone ? g_opt.repeat_ms <= 0 : !g_notice_started || !g_notice_window)) {
+            if ((!have && !g_box.fresh) || (phone ? g_opt.repeat_ms <= 0 : !g_notice_started || !g_notice_window)) {
                 pthread_cond_wait(&g_box.posted, &g_box.lock);
                 continue;
             }
@@ -3619,9 +3610,7 @@ static void* display_thread(void* arg)
             /* on the clock g_box.posted waits on (main()): the car sets its calendar clock while it runs, and a
              * wait against that one ends far too early or, after a step back, that much too late: no repeats then,
              * and the car fades a window that gets no picture */
-            /* behind iDrive's window: the window server draws at our stream's pace (WalServer 0x8055b34), so iDrive's
-             * popup over a still phone screen would move at 20 frames a second */
-            const long wait_ms = !phone ? NOTICE_REPEAT_MS : g_win.behind && g_opt.repeat_ms > 16 ? 16 : g_opt.repeat_ms;
+            const long wait_ms = !phone ? NOTICE_REPEAT_MS : !beat ? g_opt.repeat_ms : left > 0 ? (long)left : 0;
             struct timespec until;
             clock_gettime(g_wait_clock, &until);
             until.tv_nsec += wait_ms % 1000 * 1000000;
@@ -3652,6 +3641,8 @@ static void* display_thread(void* arg)
         }
         const int show = g_box.showing;
         pthread_mutex_unlock(&g_box.lock);
+        const long long at = now_ms();
+        due = (at >= due && at - due < BEHIND_BEAT_MS ? due : at) + BEHIND_BEAT_MS;
         if (g_win.shown == 1) {
             car_present(&g_box.pic[show], repeat);
             if (g_notice_started)
@@ -4587,21 +4578,6 @@ static int kd_main(int argc, const char* const* argv)
     _exit(run());
 }
 
-/* FFmpeg's own messages (2026-12-21): its default printed every decoding error of a broken stream, one per picture,
- * into this log; now errors only, the first 50 and then every 1000th with the count; none with logs-off (NBT_AA_LOGS) */
-static void ff_log(void* avcl, int level, const char* fmt, va_list vl)
-{
-    static unsigned n;
-    (void)avcl;
-    if (level > av_log_get_level())
-        return;
-    if (++n > 50 && n % 1000)
-        return;
-    if (n > 50)
-        fprintf(stderr, "[ffmpeg] message %u (the first 50 and every 1000th are kept):\n", n);
-    vfprintf(stderr, fmt, vl);
-}
-
 static int usage(void)
 {
     fprintf(stderr, "usage: nbt_decoder --input FIFO [--ready FILE] [--size WxH] [--fps 30|60] [--rows N] [--hw] [--hw-scale]\n"
@@ -4611,8 +4587,6 @@ static int usage(void)
 
 int main(int argc, char** argv)
 {
-    av_log_set_level(getenv("NBT_AA_LOGS") && !strcmp(getenv("NBT_AA_LOGS"), "off") ? AV_LOG_QUIET : AV_LOG_ERROR);
-    av_log_set_callback(ff_log);
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : 0;

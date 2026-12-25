@@ -214,6 +214,7 @@ void onPad(const nbt::most::View& m) {   // callback thread
     if (!g_padOn) return;
     g_padUsed = true;
     const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
+    if (o.missed) printf("[Pad] the touch before this one: %d sideways, too short for a tilt\n", o.missed);
     char line[48];
     int n = 0;
     if (o.turn) n = snprintf(line, sizeof(line), "R %u %d\n", (unsigned)nbt::AAK_ROTARY_CONTROLLER, o.turn);

@@ -111,7 +111,8 @@ private:
 // A list's table (libCoreFramework; emulator 2026-12-21): DataTableBase {Map* columns, unsigned n}, one Map per column
 // (0x18 bytes each), keyed by the row, so at(row, col) = columns[col][row]. A cell is a Variant: one pointer to a box
 // with the vtable {~D1, ~D0, type() const, clone() const}; type() says what it holds: 0x22 a BasicString<char>
-// (Latin-1), 0x57 a PreinstImageID {id, 0x57}: one of iDrive's own pictures. The HMI clones the cells; ours are not
+// (Latin-1), 0x25 a BasicString<unsigned short> (UTF-16; both read by the same code, HmiMain3D B13322A 0x8d728b0 and
+// H14163B 0x8e494c0), 0x57 a PreinstImageID {id, 0x57}: one of iDrive's own pictures. The HMI clones the cells; ours are not
 // freed (no ~Map is exported, and whether updateModel() is done with the table when it returns is not known), so a
 // table is only sent when what it shows changed.
 class Variant {
@@ -413,14 +414,10 @@ void* provenThread(void*) {
 long now_s() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long)t.tv_sec; }
 bool decoderMode() { return access("/fs/ram3/nbt-aa-native/decoder.mode",F_OK)==0; }   // the picture is nbt_decoder's
 long long now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long long)t.tv_sec*1000+t.tv_nsec/1000000; }
-// small diagnostic log (car 2026-11-07: after a while MENU no longer left Android Auto); bounded to 64 KB
+// small diagnostic log (car 2026-11-07: after a while MENU no longer left Android Auto); native_service keeps it short (log_limit)
 void plog(const char* what,int a=0) {
     const char* const path="/fs/ram3/nbt-aa-plugin.log";
-    struct stat st;
-    if(stat("/fs/ram3/nbt-aa-logs-off",&st)==0)return;   // logs-off in the package (boot.sh, 2026-12-21): neither log
-    int flags=O_WRONLY|O_CREAT|O_APPEND;
-    if(stat(path,&st)==0&&st.st_size>65536)flags=O_WRONLY|O_CREAT|O_TRUNC;
-    int fd=open(path,flags,0644);
+    int fd=open(path,O_WRONLY|O_CREAT|O_APPEND,0644);
     if(fd<0)return;
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     /* snprintf returns the untruncated length: clamp to buffer size and keep the trailing newline */
@@ -435,6 +432,7 @@ void plog(const char* what,int a=0) {
     for(unsigned k=0;k<sizeof kKeep/sizeof kKeep[0];++k){
         if(strncmp(what,kKeep[k],strlen(kKeep[k]))!=0)continue;
         const char* const keep="/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum.log";
+        struct stat st;
         int kf=O_WRONLY|O_CREAT|O_APPEND;
         if(stat(keep,&st)==0&&st.st_size>32768)kf=O_WRONLY|O_CREAT|O_TRUNC;
         const int kfd=open(keep,kf,0644);
@@ -986,11 +984,12 @@ struct RowSlot { Entry* e; int c; };    // a row with a value (kChoices[c])
 struct PageSlot { Entry* e; int i; };   // kPages[i]
 // a list's cells (bmw::Variant): a text, one of iDrive's own pictures
 struct TextCell : bmw::Variant::Box {
-    bmw::BasicString<char> v;
-    explicit TextCell(const char* s):v(s) {}
-    int type() const { return 0x22; }
-    Box* clone() const { return new TextCell(*this); }
+    bmw::BasicString<unsigned short> v;
+    explicit TextCell(const unsigned short* s):v(s) {}
+    int type() const { return 0x25; }
+    Box* clone() const { return new TextCell(*(const unsigned short* const*)&v); }   // BMW exports no copy constructor of v
 };
+TextCell* textCell(const char* utf8) { unsigned short w[160];return new TextCell(devices::utf16(utf8,w,160)); }
 struct PictureCell : bmw::Variant::Box {
     unsigned id, kind;
     explicit PictureCell(unsigned i):id(i),kind(0x57) {}
@@ -1158,8 +1157,8 @@ public:
     void rowTable(const char* name,const char* value,unsigned model) {
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
         const unsigned row=0;
-        m[0][row].obj=new TextCell(name);
-        m[1][row].obj=new TextCell(value);
+        m[0][row].obj=textCell(name);
+        m[1][row].obj=textCell(value);
         bmw::DataTableBase t(m,2);
         app->updateModel(model,t);
     }
@@ -1180,8 +1179,8 @@ public:
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
         for(unsigned r=0;r<(unsigned)kForwardCount;++r){
             m[0][r].obj=new PictureCell(now>>r&1?g_tickOn:g_tickOff);
-            m[1][r].obj=new TextCell(kForwards[r].title);
-            m[2][r].obj=new TextCell(kForwards[r].about);
+            m[1][r].obj=textCell(kForwards[r].title);
+            m[2][r].obj=textCell(kForwards[r].about);
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(kForwardListModel,t);
@@ -1195,8 +1194,8 @@ public:
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
         for(unsigned r=0;r<(unsigned)kHudElemCount;++r){
             m[0][r].obj=new PictureCell(now>>r&1?g_tickOn:g_tickOff);
-            m[1][r].obj=new TextCell(kHudElements[r].title);
-            m[2][r].obj=new TextCell(kHudElements[r].about);
+            m[1][r].obj=textCell(kHudElements[r].title);
+            m[2][r].obj=textCell(kHudElements[r].about);
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(kHudElemListModel,t);
@@ -1207,8 +1206,8 @@ public:
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
         for(unsigned r=0;r<(unsigned)ch.n;++r){
             m[0][r].obj=new PictureCell((int)r==v?g_markOn:g_markOff);
-            m[1][r].obj=new TextCell(ch.titles[r]);
-            m[2][r].obj=new TextCell(ch.about[r]);
+            m[1][r].obj=textCell(ch.titles[r]);
+            m[2][r].obj=textCell(ch.about[r]);
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(choiceListModel(ch),t);
@@ -1222,11 +1221,11 @@ public:
         app->setProperty(list,kPropVisible,show?*no:*yes);
         app->setProperty(label,kPropVisible,show?*yes:*no);
     }
-    void tickTable(unsigned model,const bool* on,const char text[][96],int n) {
+    void tickTable(unsigned model,const bool* on,const char text[][160],int n) {
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
         for(unsigned r=0;r<(unsigned)n;++r){
             m[0][r].obj=new PictureCell(on[r]?g_tickOn:g_tickOff);
-            m[1][r].obj=new TextCell(text[r]);
+            m[1][r].obj=textCell(text[r]);
         }
         bmw::DataTableBase t(m,2);
         app->updateModel(model,t);
@@ -1238,14 +1237,12 @@ public:
     // Connections > USB (the devices in use) and its "Manage USB devices" (forget: the marked ones): sent when it changed
     void usbRows(bool forget,bool force) {
         devices::Usb u[devices::kMaxUsb];
-        static char text[devices::kMaxUsb][96];
+        static char text[devices::kMaxUsb][160];
         bool on[devices::kMaxUsb];
         const int n=devices::usbList(u,devices::kMaxUsb);
         unsigned h=2166136261u+(unsigned)n;
         for(int i=0;i<n;++i){
-            char label[160];
-            devices::usbLabel(u[i],label,sizeof(label));
-            devices::latin1(label,text[i],sizeof(text[i]));
+            devices::usbLabel(u[i],text[i],sizeof(text[i]));
             on[i]=forget?u[i].forget:u[i].on;
             h=rowSum(h,text[i],on[i]);
         }
@@ -1259,14 +1256,12 @@ public:
     // Connections > Wireless: the car's paired phones
     void btRows(bool force) {
         devices::Bt b[devices::kMaxBt];
-        static char text[devices::kMaxBt][96];
+        static char text[devices::kMaxBt][160];
         bool on[devices::kMaxBt];
         const int n=devices::btList(b,devices::kMaxBt);
         unsigned h=2166136261u+(unsigned)n;
         for(int i=0;i<n;++i){
-            char label[160];
-            devices::btLabel(b,n,i,label,sizeof(label));
-            devices::latin1(label,text[i],sizeof(text[i]));
+            devices::btLabel(b,n,i,text[i],sizeof(text[i]));
             on[i]=b[i].on;
             h=rowSum(h,text[i],on[i]);
         }

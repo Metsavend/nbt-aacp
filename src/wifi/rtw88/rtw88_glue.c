@@ -29,6 +29,7 @@ static struct {
     const u8* fw;
     unsigned fw_size;
     int gone, ap;
+    unsigned failed;             /* bulk-out transfers */
     enum nl80211_band band;
     struct usb_device udev;
     struct usb_host_endpoint ep[5];
@@ -323,6 +324,7 @@ int usb_submit_urb(struct urb* u, gfp_t f)
         g.gone = 1;
         return -ENODEV;
     }
+    g.failed += rc != 0;
     u->status = rc ? -EIO : 0;
     u->actual_length = rc ? 0 : u->transfer_buffer_length;
     (u->complete)(u);
@@ -542,6 +544,16 @@ void rtw88_nbt_sta(const struct ap_sta* s, int joined)
             g.sta = sta;
     }
     run_works();
+    pthread_mutex_unlock(&g_m);
+}
+
+void rtw88_nbt_stats(int* dbm, unsigned* rate, unsigned* failed)
+{
+    pthread_mutex_lock(&g_m);
+    struct rtw_sta_info* si = g.sta ? (struct rtw_sta_info*)g.sta->drv_priv : 0;
+    *dbm = si ? (int)ewma_rssi_read(&si->avg_rssi) - 100 : 0;
+    *rate = si ? si->ra_report.bit_rate : 0;
+    *failed = g.failed;
     pthread_mutex_unlock(&g_m);
 }
 

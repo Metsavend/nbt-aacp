@@ -80,9 +80,11 @@ int main() {
     untickAll();
     check("reset: no tick, no mark, the learned devices stay",!has(pkg+"/usb/R58M123.on")&&!has(pkg+"/bt")&&!has(ram+"/nbt-aa-usb-forget.R58M123")&&has(pkg+"/usb/R58M123"));
 
-    char l1[32];
-    latin1("Z\xC3\xBCrich \xE2\x82\xAC \xF0\x9F\x98\x80!",l1,sizeof(l1));
-    check("Latin-1 for iDrive's strings",!strcmp(l1,"Z\xFCrich ? ?!"));
+    // issue 249, BugTan: a phone's Chinese name was "??" in Settings > Connections > Wireless
+    static const unsigned short want[]={'Z',0xFC,' ',0x4E00,0x52A0,' ',0x20AC,' ',' ','!',0};
+    unsigned short w[32];
+    check("UTF-16 for iDrive's lists",!memcmp(utf16("Z\xC3\xBC \xE4\xB8\x80\xE5\x8A\xA0 \xE2\x82\xAC \xF0\x9F\x98\x80!",w,32),want,sizeof(want)));
+    check("UTF-16: cut to the buffer",utf16("abcdef",w,4)[3]==0&&w[2]=='c');
     char cut[8];
     cleanLine("abcdef\xC3\xA4xyz",12,cut,sizeof(cut));
     check("a cut does not split a character",!strcmp(cut,"abcdef"));

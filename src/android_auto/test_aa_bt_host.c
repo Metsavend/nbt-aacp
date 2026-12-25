@@ -59,6 +59,8 @@ static int g_iap_opens, g_link_stays;          /* the iPhone's link opens (handl
 static volatile int g_closed, g_early;         /* handle 8 closed; a deregister came before that */
 static volatile int g_out, g_renewals, g_iap_out;   /* AAW is out; out and in again; NBTIAP taken out while running */
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
+static int g_2012;                             /* NBT_C12341I: a register with an empty uuidReg is refused */
+static volatile int g_own_uuid;                /* registers of the iPhone's service with the car's own UUID */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
 /* WICOME's two tables, [0] the iPhone's service, [1] Android Auto's: the names (a register of one that is there:
@@ -88,12 +90,15 @@ static void* wicome(void* arg)
         else if (strstr(m, "BSS_GAP_SppUuidRegister")) {
             const int k = strstr(m, "'AAW'") != NULL;
             g_got_register = 1;
+            g_own_uuid += strstr(m, "uuidReg='00000000-deca-fade-deca-deafdecacaff' uuidCon='" IAP_UUID "'") != NULL;
             if (k && g_out) {
                 g_out = 0;
                 ++g_renewals;
             }
             if (g_quiet_register)
                 what = NULL;
+            else if (g_2012 && strstr(m, "uuidReg=''"))
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_INVALID_PARAM ;";
             else if (g_busy)
                 what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_BUSY ;";
             else if ((g_coded && !k) || g_name[k])
@@ -401,6 +406,15 @@ static int runs(const struct wl_up* up)
     until(&g_lists, 1, 1000);
     ok &= check(!g_lists && !g_iap_asked && g_iap_ours == 2, "BTAS_IAP coded: left to the car");
     finish();
+    ok &= check(!g_own_uuid, "iPhone: the car's own UUID only where the empty field is refused");
+
+    g_2012 = 1;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_iap_asked, 1, 8000) && g_iap_ours == 1 && g_own_uuid >= 2 && !g_crashes && !g_stale,
+                "NBT of 2012: registered with the car's own UUID, then the iPhone asked");
+    finish();
+    g_2012 = 0;
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
     return ok;

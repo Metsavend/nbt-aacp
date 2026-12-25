@@ -48,7 +48,7 @@ public:
     static void onDataTramp(void* self, void* istream);
 
     bool attached() const { return attached_; }
-    // Quiet: do not hex-dump every received event (busy interfaces such as the MOST server).
+    // Quiet: do not hex-dump every received event (busy interfaces such as the MOST server); of our sends only the failed.
     void setQuiet(bool q) { quiet_ = q; }
 
 private:

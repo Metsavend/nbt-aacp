@@ -965,13 +965,6 @@ def uninstall(nbt, log, root=''):
             raise InstallError('Could not remove ' + directory)
     log(tr('done_uninstall_now'))
 
-def newest_logs(names, kind, count=2):
-    """The count newest session logs of a kind among names: <kind>-<session>.log, the session counting up."""
-    found = sorted((int(n[len(kind) + 1:-4]), n) for n in names
-                   if n.startswith(kind + '-') and n.endswith('.log') and n[len(kind) + 1:-4].isdigit())
-    return [n for _, n in found[-count:]]
-
-
 def pending_version(slot_info, slot_file, boot_log, slot_versions):
     """The version installed since this boot began, which only a reboot starts; None when the one running is the one
     installed. slot_info: the loader's file of this boot (running=, selected=; missing: no loader ran, as with a
@@ -1002,12 +995,12 @@ def save_logs(nbt, log, target_zip, root=''):
                 root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
     # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
     # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
-    # knob-tail.log 200 lines, often only MOST traffic. The two newest of each kind and the end of knob.log. (With
-    # persistent logging they are in logs/ and none is in RAM.)
+    # knob-tail.log 200 lines, often only MOST traffic. Every session's (until 2026-12-24 the two newest: the one
+    # that dropped was gone; about 1 MB an hour) and the end of knob.log. (With persistent logging they are in logs/ and
+    # none is in RAM.)
     if not root:
-        names = listing(nbt, NATIVE_DIR)
-        for kind in ('carplay', 'nbt_decoder', 'capture'):
-            sources += [NATIVE_DIR + '/' + name for name in newest_logs(names, kind)]
+        sources += [NATIVE_DIR + '/' + name for name in listing(nbt, NATIVE_DIR)
+                    if name.startswith(('carplay-', 'nbt_decoder-', 'capture-')) and name.endswith('.log')]
     # after a restart (car 2026-12-15: "no signal", then a restart, none of it in the zip), what stays on flash: the
     # watchdog's report (wd_err_*: CPU use and every thread) in /var/dump, whose cores overview.txt only lists, and the
     # first and last snapshot of gpu-watch.sh's newest freeze folder (the graphics hang)
