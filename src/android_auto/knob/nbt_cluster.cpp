@@ -2504,8 +2504,9 @@ int main(int argc, char** argv) {
                             visible(layout.bar, false); stdHudSubs(false); barShown = false; lastBar = -1;
                         }
                     } else if (hideBar) {
-                        if (lastBar != 255) { bar(255, layout.bar); lastBar = 255; }
+                        if (lastBar != -2) { bar(255, layout.bar); visible(layout.bar, false); lastBar = -2; }
                     } else {
+                        if (lastBar == -2) visible(layout.bar, true);
                         const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;   // 0x13 stays visible for the texts (kHudSubs)
                         if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
                     }
