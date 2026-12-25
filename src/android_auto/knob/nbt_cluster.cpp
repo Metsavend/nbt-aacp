@@ -1017,7 +1017,7 @@ bool readNav(Nav& n) {
         else if (!strncmp(line, "exits=", 6)) n.exits = line + 6;
         else if (!strncmp(line, "exitno=", 7)) n.exitNo = atoi(line + 7);
         else if (!strncmp(line, "eta_text=", 9)) n.etaText = line + 9;
-        else if (!strncmp(line, "eta_sec=", 8)) n.etaSec = atoll(line + 8);
+        else if (!strncmp(line, "eta_sec=", 8) && line[8]) n.etaSec = atoll(line + 8);
         else if (!strncmp(line, "dest_dist=", 10)) n.destDist = line + 10;
         else if (!strncmp(line, "dest_unit=", 10)) n.destUnit = atoi(line + 10);
         else if (!strncmp(line, "src=screen", 10)) n.screen = true;
@@ -2308,7 +2308,7 @@ int main(int argc, char** argv) {
                 const int hudLayout = hud3d::readHudLayout(); // 0=Classic BMW, 1=Modern 3D, 2=Street 3D, 3=Sport Hollow, 4=Minimal Bold
                 const bool modern3d = hudLayout > 0 || !g_gv[0].ok; // fall back to built-in Minimal Bold if BMW .gv files are missing
                 const std::string laneText = hideLanes ? std::string() : n.lanes;
-                const bool bigLanes3d = modern3d && !laneText.empty() && n.dist >= 0 && n.dist <= 300;
+                const bool bigLanes3d = modern3d && !laneText.empty();
                 const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag
                 const bool alert = n.alert;
                 // the badges where the word puts them: with hud-6wa-05 and on the colour HUD these buffers are a HUD's
@@ -2468,7 +2468,7 @@ int main(int argc, char** argv) {
                 }
                 const int topMode = hud3d::readTopMode();
                 std::string topText;
-                if (topMode == 3) {
+                if (topMode == 3 || n.status != 1) {
                     topText.clear();
                 } else if (topMode == 1 || topMode == 2 || topMode == 4 || topMode == 5) {
                     topText = hud3d::formatTopLine(topMode, n.etaText, n.etaSec, n.destDist, unitText(n.destUnit));
@@ -2504,7 +2504,7 @@ int main(int argc, char** argv) {
                             visible(layout.bar, false); stdHudSubs(false); barShown = false; lastBar = -1;
                         }
                     } else if (hideBar) {
-                        if (lastBar != 0) { bar(0, layout.bar); lastBar = 0; }
+                        if (lastBar != 255) { bar(255, layout.bar); lastBar = 255; }
                     } else {
                         const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;   // 0x13 stays visible for the texts (kHudSubs)
                         if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
@@ -2516,7 +2516,7 @@ int main(int argc, char** argv) {
                 // after the arrow, as the plane is only cleared as a whole
                 const int hudLayout = hud3d::readHudLayout(); // 0=Classic BMW, 1=Modern 3D, 2=Street 3D, 3=Sport Hollow, 4=Minimal Bold
                 const std::string wantLanes = hideLanes ? std::string() : n.lanes;
-                const bool bigLanes3d = hudLayout > 0 && !wantLanes.empty() && n.dist >= 0 && n.dist <= 300;
+                const bool bigLanes3d = hudLayout > 0 && !wantLanes.empty();
                 const bool arrow = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || kind != drawnKind ||
                                    hideArrows != drawnHideArrows || hudLayout != drawnHudLayout || bigLanes3d != drawnBigLanes3d ||
                                    (bigLanes3d && wantLanes != drawnLanes);
@@ -2600,15 +2600,15 @@ int main(int argc, char** argv) {
                             g_gvRaw = true;
                             g_inst = kDraw;
                             hud3d::Theme th = hud3d::modernDay();
-                            th.speedRing = 0x02; th.speedDisc = 0x04; th.speedInk = 0x09;
-                            th.alertRing = 0x02; th.alertFill = 0x04; th.alertInk = 0x09;
+                            th.speedRing = 0x05; th.speedDisc = 0x07; th.speedInk = 0x09;
+                            th.alertRing = 0x05; th.alertFill = 0x07; th.alertInk = 0x09;
                             if (hl && ha) {
-                                hud3d::drawSpeedSign(148.0, 27.0, 21.5, hl, th);
-                                hud3d::drawCameraAlert(148.0, 85.0, 21.0, th);
+                                hud3d::drawSpeedSign(148.0, 24.0, 20.0, hl, th);
+                                hud3d::drawCameraAlert(148.0, 66.0, 18.5, th);
                             } else if (hl) {
-                                hud3d::drawSpeedSign(148.0, 58.0, 24.0, hl, th);
+                                hud3d::drawSpeedSign(148.0, 54.0, 23.5, hl, th);
                             } else if (ha) {
-                                hud3d::drawCameraAlert(148.0, 59.0, 23.5, th);
+                                hud3d::drawCameraAlert(148.0, 54.0, 22.5, th);
                             }
                             g_gvRaw = false;
                         }
@@ -2641,7 +2641,7 @@ int main(int argc, char** argv) {
                 // top line: street and distance of the current step (or ETA / time / off via hud-top-mode)
                 const int topMode6wb = hud3d::readTopMode();
                 std::string road;
-                if (topMode6wb == 3) {
+                if (topMode6wb == 3 || n.status != 1) {
                     road.clear();
                 } else if (topMode6wb == 1 || topMode6wb == 2 || topMode6wb == 4 || topMode6wb == 5) {
                     road = hud3d::formatTopLine(topMode6wb, n.etaText, n.etaSec, n.destDist, unitText(n.destUnit));

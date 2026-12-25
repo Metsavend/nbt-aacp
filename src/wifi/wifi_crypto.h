@@ -37,6 +37,15 @@ int ccmp_encrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned
 int ccmp_decrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned hl, unsigned n, unsigned char* out,
                  unsigned long long* pn);
 
+/* Hardware CCMP helpers (rtw88 SEC_CAM):
+ * - ccmp_header: builds [802.11 hdr (Protected set) + 8-byte CCMP IV + plaintext] (length n + 8) for hardware TX
+ *   encryption (IEEE80211_KEY_FLAG_GENERATE_IV without PUT_MIC_SPACE; hardware encrypts and appends 8-byte MIC).
+ * - ccmp_unwrap_hw: validates and extracts 48-bit *pn from a hardware-decrypted RX MPDU ([hdr + 8-byte IV +
+ *   decrypted body + 8-byte MIC], RX_FLAG_DECRYPTED); returns 0 on valid ExtIV header, -1 otherwise. */
+int ccmp_header(const unsigned char* mpdu, unsigned hl, unsigned n, unsigned long long pn, unsigned keyid,
+                unsigned char* out);
+int ccmp_unwrap_hw(const unsigned char* mpdu, unsigned hl, unsigned n, unsigned long long* pn);
+
 /* the 802.11 header's length (24, 30 with a fourth address, + 2 with QoS control, + 4 with HT control): 0 if not
  * a data or management frame or too short */
 unsigned ieee80211_hdrlen(const unsigned char* f, unsigned n);

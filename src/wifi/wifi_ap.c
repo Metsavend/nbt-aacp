@@ -9,6 +9,7 @@
  * it), else OFDM 54; the chip falls back by itself after failed tries.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "wifi_ap.h"
 #include "wifi_crypto.h"
@@ -24,6 +25,7 @@
 #define FC_AUTH 0xb0
 #define FC_DEAUTH 0xc0
 #define FC_ACTION 0xd0
+#define FC_BAR 0x84
 #define FC_PSPOLL 0xa4
 #define FC1_TODS 0x01
 #define FC1_FROMDS 0x02
@@ -124,7 +126,9 @@ static unsigned ht_ies(struct ap* ap, unsigned char* p, unsigned at)
         cap_info |= 0x0002 | 0x0040;       /* 20/40 MHz + short GI at 40 MHz */
     memset(cap, 0, sizeof(cap));
     put16le(cap, cap_info);
-    cap[2] = 0x03;                         /* A-MPDU: 64 KiB, no spacing */
+    /* A-MPDU: 64 KiB max length (0x03); with RX A-MPDU enabled, advertise 2 us min MPDU start spacing (4 << 2 = 0x10,
+     * matching RTL8822B's IEEE80211_HT_MPDU_DENSITY_2 so hardware CCMP keeps pace across back-to-back subframes). */
+    cap[2] = ap->cfg.ampdu_rx ? 0x13 : 0x03;
     cap[3] = 0xff;                         /* MCS 0..7 received */
     if (ap->cfg.ht_2ss)
         cap[4] = 0xff;                     /* MCS 8..15 received (2x2 MIMO) */
@@ -243,10 +247,27 @@ unsigned ap_beacon(struct ap* ap, unsigned char* out, unsigned size)
     return n;
 }
 
-/* ---- the station ---- */
+/* ---- the station & RX Block-Ack reorder state ---- */
+
+static void sta_ba_free_all(struct ap_sta* s)
+{
+    unsigned tid;
+    for (tid = 0; tid < AP_BA_TIDS; ++tid) {
+        free(s->ba[tid].slots);
+        memset(&s->ba[tid], 0, sizeof(s->ba[tid]));
+    }
+    s->ba_active_mask = 0;
+}
+
+void ap_free(struct ap* ap)
+{
+    if (ap)
+        sta_ba_free_all(&ap->sta);
+}
 
 static void sta_reset(struct ap* ap)
 {
+    sta_ba_free_all(&ap->sta);
     memset(&ap->sta, 0, sizeof(ap->sta));
     if (ap->tim_bit) {
         ap->tim_bit = 0;
@@ -263,8 +284,10 @@ static void sta_left(struct ap* ap, unsigned reason, const char* why)
     if (!s->state)
         return;
     memcpy(mac, s->mac, 6);
-    say(ap, "%s %s (reason %u): %llu frames in, %llu out, %llu bad MIC, %llu replays, %llu dropped while dozing",
-        mac_text(mac, m), why, reason, s->rx_frames, s->tx_frames, s->rx_bad_mic, s->rx_replays, s->ps_dropped);
+    say(ap, "%s %s (reason %u): %llu frames in (%llu hw-ccmp, %llu ba-reordered, %llu ba-flushed, %llu ba-dups), "
+            "%llu out (%llu hw-ccmp), %llu bad MIC, %llu replays, %llu dropped while dozing",
+        mac_text(mac, m), why, reason, s->rx_frames, s->hw_rx_frames, s->ba_reordered, s->ba_flushed, s->ba_dups,
+        s->tx_frames, s->hw_tx_frames, s->rx_bad_mic, s->rx_replays, s->ps_dropped);
     sta_reset(ap);
     if (ap->io.event)
         ap->io.event(ap->io.ctx, AP_LEFT, mac, reason);
@@ -314,7 +337,7 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
     memcpy(f + 4, a1, 6);
     memcpy(f + 10, ap->cfg.bssid, 6);
     memcpy(f + 16, sa, 6);
-    f[22] = f[23] = 0;
+    put16le(f + 22, (s->seq++ & 0xfffu) << 4);
     if (f[0] == 0x88) {
         f[24] = 0;   /* TID 0, normal ack */
         f[25] = 0;
@@ -329,14 +352,25 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
         int r;
         if (s->state < 3)
             return;   /* no station with the group key */
-        r = ccmp_encrypt(ap->gtk, f, hl, len, ++ap->gtk_pn, 1, enc);
+        if (s->hw_ccmp) {
+            r = ccmp_header(f, hl, len, ++ap->gtk_pn, 1, enc);
+            if (r >= 0)
+                ++s->hw_tx_frames;
+        } else
+            r = ccmp_encrypt(ap->gtk, f, hl, len, ++ap->gtk_pn, 1, enc);
         if (r < 0)
             return;
         ap->io.send(ap->io.ctx, enc, (unsigned)r, 0, 1, AP_RATE_OFDM6, 0);
         return;
     }
     if (s->state == 3 && !eapol) {
-        const int r = ccmp_encrypt(s->ptk + PTK_TK, f, hl, len, ++s->tx_pn, 0, enc);
+        int r;
+        if (s->hw_ccmp) {
+            r = ccmp_header(f, hl, len, ++s->tx_pn, 0, enc);
+            if (r >= 0)
+                ++s->hw_tx_frames;
+        } else
+            r = ccmp_encrypt(s->ptk + PTK_TK, f, hl, len, ++s->tx_pn, 0, enc);
         if (r < 0)
             return;
         out = enc;
@@ -664,20 +698,285 @@ static void assoc_req(struct ap* ap, const unsigned char* f, unsigned n, int re)
     send_m1(ap);
 }
 
-/* Block Ack (category 3): an ADDBA request is declined (status 37), so the station sends single MPDUs */
+static void msdu_in(struct ap* ap, const unsigned char* da, const unsigned char* sa, const unsigned char* p,
+                    unsigned n, int protected_);
+
+/* ---- IEEE 802.11-2016 10.24.7 RX Block-Ack sliding reorder buffer ---- */
+
+static unsigned seq_inc(unsigned s)
+{
+    return (s + 1u) & 0xfffu;
+}
+
+static unsigned seq_sub(unsigned a, unsigned b)
+{
+    return (a - b) & 0xfffu;
+}
+
+static int seq_less(unsigned a, unsigned b)
+{
+    return ((a - b) & 0xfffu) > 2048u;
+}
+
+/* delivers one decrypted MPDU (single MSDU or A-MSDU) in sequence order and updates per-TID CCMP replay state */
+static void deliver_mpdu_body(struct ap* ap, unsigned tid, const unsigned char* da, const unsigned char* sa,
+                              const unsigned char* body, unsigned body_n, int prot, int amsdu, unsigned long long pn)
+{
+    struct ap_sta* s = &ap->sta;
+    if (prot) {
+        if ((s->rx_pn_valid >> tid & 1u) && pn <= s->rx_pn[tid]) {
+            ++s->rx_replays;
+            return;
+        }
+        s->rx_pn[tid] = pn;
+        s->rx_pn_valid |= 1u << tid;
+        if (pn > s->rx_pn_max) {
+            s->rx_missed += s->rx_pn_max ? pn - s->rx_pn_max - 1 : 0;
+            s->rx_pn_max = pn;
+        } else if (pn < s->rx_pn_max && s->rx_missed)
+            --s->rx_missed;
+    }
+    ++s->rx_frames;
+    if (!amsdu) {
+        msdu_in(ap, da, sa, body, body_n, prot);
+        return;
+    }
+    {   /* A-MSDU: subframes of DA, SA, length, MSDU, padded to 4 bytes */
+        unsigned at = 0;
+        while (at + 14 <= body_n) {
+            const unsigned len = get16be(body + at + 12);
+            if (at + 14 + len > body_n)
+                break;
+            msdu_in(ap, body + at, body + at + 6, body + at + 14, len, prot);
+            at += (14 + len + 3) & ~3u;
+        }
+    }
+}
+
+static void ba_release_slot(struct ap* ap, unsigned tid, struct ap_ba* ba, unsigned idx)
+{
+    struct ap_ba_slot* sl = &ba->slots[idx];
+    if (!sl->present)
+        return;
+    sl->present = 0;
+    if (ba->stored)
+        --ba->stored;
+    deliver_mpdu_body(ap, tid, sl->da, sl->sa, sl->body, sl->body_n, sl->prot, sl->amsdu, sl->pn);
+}
+
+static void ba_release_in_order(struct ap* ap, unsigned tid)
+{
+    struct ap_ba* ba = &ap->sta.ba[tid];
+    while (ba->active && ba->stored && ba->slots[ba->head_ssn % AP_BA_SIZE].present) {
+        ba_release_slot(ap, tid, ba, ba->head_ssn % AP_BA_SIZE);
+        ba->head_ssn = (unsigned short)seq_inc(ba->head_ssn);
+    }
+}
+
+/* advances head_ssn forward to target_ssn, releasing any buffered MPDUs below target_ssn in sequence order */
+static void ba_advance_to(struct ap* ap, unsigned tid, unsigned target_ssn, int count_flush)
+{
+    struct ap_sta* s = &ap->sta;
+    struct ap_ba* ba = &s->ba[tid];
+    unsigned steps = 0;
+    target_ssn &= 0xfffu;
+    while (ba->active && ba->head_ssn != target_ssn && steps < 4096u) {
+        const unsigned idx = ba->head_ssn % AP_BA_SIZE;
+        if (ba->slots && ba->slots[idx].present) {
+            if (count_flush)
+                ++s->ba_flushed;
+            ba_release_slot(ap, tid, ba, idx);
+        }
+        ba->head_ssn = (unsigned short)seq_inc(ba->head_ssn);
+        ++steps;
+        if (!ba->stored) {
+            ba->head_ssn = (unsigned short)target_ssn;
+            break;
+        }
+    }
+}
+
+static void ba_flush_all(struct ap* ap, unsigned tid)
+{
+    struct ap_ba* ba = &ap->sta.ba[tid];
+    if (ba->active && ba->stored)
+        ba_advance_to(ap, tid, (ba->head_ssn + ba->buf_size) & 0xfffu, 1);
+}
+
+static void ba_stop(struct ap* ap, unsigned tid)
+{
+    struct ap_sta* s = &ap->sta;
+    struct ap_ba* ba = &s->ba[tid];
+    if (!ba->active)
+        return;
+    ba_flush_all(ap, tid);
+    free(ba->slots);
+    memset(ba, 0, sizeof(*ba));
+    s->ba_active_mask &= ~(1u << tid);
+}
+
+static void ba_flush_expired(struct ap* ap, unsigned tid, long long t)
+{
+    struct ap_ba* ba = &ap->sta.ba[tid];
+    unsigned k;
+    if (!ba->active || !ba->stored || !ba->slots)
+        return;
+    /* scan across the active window: as soon as an occupied slot after a gap has waited >= AP_BA_TIMEOUT_MS,
+     * advance head_ssn to that slot and release all contiguous frames starting there */
+    for (k = 1; k < ba->buf_size && ba->stored; ++k) {
+        const unsigned seq = (ba->head_ssn + k) & 0xfffu;
+        const struct ap_ba_slot* sl = &ba->slots[seq % AP_BA_SIZE];
+        if (sl->present) {
+            if (t - sl->rx_ms >= AP_BA_TIMEOUT_MS) {
+                ++ap->sta.ba_flushed;
+                ba_advance_to(ap, tid, seq, 0);
+                ba_release_in_order(ap, tid);
+            }
+            break;   /* the earliest buffered frame after head_ssn sets the gap age */
+        }
+    }
+}
+
+static void ba_input(struct ap* ap, unsigned tid, unsigned seq, const unsigned char* da, const unsigned char* sa,
+                     const unsigned char* body, unsigned body_n, int prot, int amsdu, unsigned long long pn,
+                     long long t)
+{
+    struct ap_sta* s = &ap->sta;
+    struct ap_ba* ba = &s->ba[tid];
+    unsigned d, idx;
+    struct ap_ba_slot* sl;
+    ba->last_rx_ms = t;
+    ba_flush_expired(ap, tid, t);
+    /* 1. Older than current window head: duplicate retry of an already-delivered (or flushed) MPDU */
+    if (seq_less(seq, ba->head_ssn)) {
+        ++s->ba_dups;
+        return;
+    }
+    /* 2. Past window end: shift window forward so seq becomes the last slot (head_ssn = seq - buf_size + 1) */
+    d = seq_sub(seq, ba->head_ssn);
+    if (d >= ba->buf_size) {
+        const unsigned new_head = (seq + 4096u - ba->buf_size + 1u) & 0xfffu;
+        ba_advance_to(ap, tid, new_head, 1);
+        ba_release_in_order(ap, tid);
+        if (seq_less(seq, ba->head_ssn)) {
+            ++s->ba_dups;
+            return;
+        }
+    }
+    /* 3. Fast zero-copy path: in-order arrival with no buffered holes */
+    if (seq == ba->head_ssn && !ba->stored) {
+        ba->head_ssn = (unsigned short)seq_inc(ba->head_ssn);
+        deliver_mpdu_body(ap, tid, da, sa, body, body_n, prot, amsdu, pn);
+        return;
+    }
+    /* 4. Buffer inside window (or fill the gap at head_ssn while later frames wait) */
+    idx = seq % AP_BA_SIZE;
+    sl = &ba->slots[idx];
+    if (sl->present) {
+        ++s->ba_dups;
+        return;
+    }
+    if (body_n > sizeof(sl->body))
+        return;
+    /* early replay sanity against already-released PN floor */
+    if (prot && (s->rx_pn_valid >> tid & 1u) && pn <= s->rx_pn[tid]) {
+        ++s->rx_replays;
+        return;
+    }
+    if (seq != ba->head_ssn)
+        ++s->ba_reordered;
+    sl->present = 1;
+    sl->amsdu = (unsigned char)!!amsdu;
+    sl->prot = (unsigned char)!!prot;
+    sl->seq = (unsigned short)seq;
+    sl->body_n = body_n;
+    sl->pn = pn;
+    sl->rx_ms = t;
+    memcpy(sl->da, da, 6);
+    memcpy(sl->sa, sa, 6);
+    if (body_n)
+        memcpy(sl->body, body, body_n);
+    ++ba->stored;
+    ba_release_in_order(ap, tid);
+}
+
+void ap_ba_tick(struct ap* ap)
+{
+    struct ap_sta* s = &ap->sta;
+    long long t;
+    unsigned tid;
+    if (!s->state || !s->ba_active_mask)
+        return;
+    t = now(ap);
+    for (tid = 0; tid < AP_BA_TIDS; ++tid) {
+        struct ap_ba* ba = &s->ba[tid];
+        if (!ba->active)
+            continue;
+        if (ba->stored)
+            ba_flush_expired(ap, tid, t);
+        if (ba->timeout_tu && t - ba->last_rx_ms > ((long long)ba->timeout_tu * 1024LL) / 1000LL)
+            ba_stop(ap, tid);
+    }
+}
+
+/* Block Ack (category 3): ADDBA request (0) and DELBA (2) */
 static void action(struct ap* ap, const unsigned char* f, unsigned n)
 {
+    struct ap_sta* s = &ap->sta;
     unsigned char r[40];
-    if (n < 24 + 9 || f[24] != 3 || f[25] != 0 || ap->sta.state < 2 || memcmp(f + 10, ap->sta.mac, 6))
+    char m[18];
+    if (n < 24 + 2 || f[24] != 3 || s->state < 2 || memcmp(f + 10, s->mac, 6))
         return;
-    mgmt_header(ap, r, FC_ACTION, f + 10);
-    r[24] = 3;          /* Block Ack */
-    r[25] = 1;          /* ADDBA response */
-    r[26] = f[26];      /* dialog token */
-    put16le(r + 27, 37);   /* request declined */
-    memcpy(r + 29, f + 27, 2);   /* block ack parameter set */
-    memcpy(r + 31, f + 29, 2);   /* timeout */
-    send_mgmt(ap, r, 33);
+    if (f[25] == 2 && n >= 24 + 6) {   /* DELBA */
+        const unsigned param = get16le(f + 26);
+        const unsigned tid = (param >> 12) & 0x0fu;
+        if ((param & 0x0800u) && tid < AP_BA_TIDS && s->ba[tid].active) {
+            say(ap, "%s RX A-MPDU BA stopped on TID %u (DELBA)", mac_text(s->mac, m), tid);
+            ba_stop(ap, tid);
+        }
+        return;
+    }
+    if (f[25] != 0 || n < 24 + 9)
+        return;
+    {   /* ADDBA request */
+        const unsigned req_param = get16le(f + 27);
+        const unsigned timeout_tu = get16le(f + 29);
+        const unsigned ssn = (get16le(f + 31) >> 4) & 0xfffu;
+        const unsigned tid = (req_param >> 2) & 0x0fu;
+        const unsigned req_buf = (req_param >> 6) & 0x3ffu;
+        unsigned status = 37;   /* declined unless RX A-MPDU is enabled and Immediate BA on TID 0..7 */
+        unsigned resp_param = req_param;
+        if (ap->cfg.ampdu_rx && s->ht && (req_param & 0x0002u) && tid < AP_BA_TIDS) {
+            struct ap_ba* ba = &s->ba[tid];
+            const unsigned win = (req_buf > 0 && req_buf < AP_BA_SIZE) ? req_buf : AP_BA_SIZE;
+            if (ba->active)
+                ba_flush_all(ap, tid);
+            if (!ba->slots)
+                ba->slots = (struct ap_ba_slot*)calloc(AP_BA_SIZE, sizeof(struct ap_ba_slot));
+            else
+                memset(ba->slots, 0, AP_BA_SIZE * sizeof(struct ap_ba_slot));
+            if (ba->slots) {
+                ba->active = 1;
+                ba->head_ssn = (unsigned short)ssn;
+                ba->buf_size = (unsigned short)win;
+                ba->timeout_tu = (unsigned short)timeout_tu;
+                ba->stored = 0;
+                ba->last_rx_ms = now(ap);
+                s->ba_active_mask |= 1u << tid;
+                status = 0;
+                resp_param = (req_param & 0x0001u) | 0x0002u | (tid << 2) | (win << 6);
+                say(ap, "%s RX A-MPDU BA active on TID %u (SSN %u, win %u)", mac_text(s->mac, m), tid, ssn, win);
+            }
+        }
+        mgmt_header(ap, r, FC_ACTION, f + 10);
+        r[24] = 3;          /* Block Ack */
+        r[25] = 1;          /* ADDBA response */
+        r[26] = f[26];      /* dialog token */
+        put16le(r + 27, status);
+        put16le(r + 29, resp_param);
+        put16le(r + 31, timeout_tu);
+        send_mgmt(ap, r, 33);
+    }
 }
 
 static void mgmt_in(struct ap* ap, const unsigned char* f, unsigned n)
@@ -743,15 +1042,20 @@ static void msdu_in(struct ap* ap, const unsigned char* da, const unsigned char*
     ap->io.to_stack(ap->io.ctx, eth, 14 + n - 8);
 }
 
-static void data_in(struct ap* ap, const unsigned char* f, unsigned n)
+static void data_in(struct ap* ap, const unsigned char* f, unsigned n, int hw_decrypted)
 {
     struct ap_sta* s = &ap->sta;
     unsigned char plain[2400];
     const unsigned hl = ieee80211_hdrlen(f, n);
     const unsigned sub = f[0] & 0xf0;
+    const unsigned qos = (f[0] & 0x80) != 0;
+    const unsigned qc_off = (f[1] & 3) == 3 ? 30u : 24u;
+    const unsigned tid = qos ? (f[qc_off] & 0x0fu) : 16u;
     const unsigned char* body;
     unsigned body_n;
+    unsigned long long pn = 0;
     int prot = 0, amsdu = 0;
+    long long t;
     ++ap->rx_data;
     if (!hl || (f[1] & 3) != FC1_TODS || memcmp(f + 4, ap->cfg.bssid, 6))
         return;
@@ -759,70 +1063,58 @@ static void data_in(struct ap* ap, const unsigned char* f, unsigned n)
         send_deauth(ap, f + 10, 7);   /* class 3 frame from a station not associated */
         return;
     }
-    s->last_rx_ms = now(ap);
+    t = now(ap);
+    s->last_rx_ms = t;
     if (sub == 0x40 || sub == 0xc0)   /* null data, QoS null: only the power management bit */
         return;
     if (f[1] & FC1_PROTECTED) {
-        unsigned long long pn = 0;
-        int r;
         if (s->state < 3 || n > sizeof(plain))
             return;
-        r = ccmp_decrypt(s->ptk + PTK_TK, f, hl, n, plain, &pn);
-        if (r < 0) {
-            ++s->rx_bad_mic;
-            return;
-        }
-        {   /* replay counters per TID (12.5.3.4.4): frames of different TIDs may come out of PN order */
-            const unsigned tid = (f[0] & 0x80) ? f[(f[1] & 3) == 3 ? 30 : 24] & 0x0f : 16;
-            if ((s->rx_pn_valid >> tid & 1) && pn <= s->rx_pn[tid]) {
-                ++s->rx_replays;   /* a retry we already have, or a replay */
+        if (hw_decrypted) {
+            if (ccmp_unwrap_hw(f, hl, n, &pn) < 0) {
+                ++s->rx_bad_mic;
                 return;
             }
-            s->rx_pn[tid] = pn;
-            s->rx_pn_valid |= 1u << tid;
-            /* one PN per frame the iPhone sent (retries keep theirs): a jump is frames it gave up on or we lost; a
-             * lower one is a TID's frame that came after another's, counted as lost before */
-            if (pn > s->rx_pn_max) {
-                s->rx_missed += s->rx_pn_max ? pn - s->rx_pn_max - 1 : 0;
-                s->rx_pn_max = pn;
-            } else if (pn < s->rx_pn_max && s->rx_missed)
-                --s->rx_missed;
+            ++s->hw_rx_frames;
+            body = f + hl + 8;
+            body_n = n - hl - 16;
+        } else {
+            const int r = ccmp_decrypt(s->ptk + PTK_TK, f, hl, n, plain, &pn);
+            if (r < 0) {
+                ++s->rx_bad_mic;
+                return;
+            }
+            body = plain + hl;
+            body_n = (unsigned)r - hl;
         }
-        body = plain + hl;
-        body_n = (unsigned)r - hl;
         prot = 1;
     } else {
         body = f + hl;
         body_n = n - hl;
     }
-    ++s->rx_frames;
-    if (f[0] & 0x80)
-        amsdu = f[(f[1] & 3) == 3 ? 30 : 24] & 0x80;
-    if (!amsdu) {
-        msdu_in(ap, f + 16, f + 10, body, body_n, prot);
+    if (qos)
+        amsdu = (f[qc_off] & 0x80) != 0;
+    if (qos && prot && tid < AP_BA_TIDS && s->ba[tid].active && !(get16le(f + 22) & 0x0fu)) {
+        ba_input(ap, tid, (get16le(f + 22) >> 4) & 0xfffu, f + 16, f + 10, body, body_n, prot, amsdu, pn, t);
         return;
     }
-    {   /* A-MSDU: subframes of DA, SA, length, MSDU, padded to 4 bytes */
-        unsigned at = 0;
-        while (at + 14 <= body_n) {
-            const unsigned len = get16be(body + at + 12);
-            if (at + 14 + len > body_n)
-                break;
-            msdu_in(ap, body + at, body + at + 6, body + at + 14, len, prot);
-            at += (14 + len + 3) & ~3u;
-        }
-    }
+    deliver_mpdu_body(ap, tid, f + 16, f + 10, body, body_n, prot, amsdu, pn);
 }
 
-void ap_rx(struct ap* ap, const unsigned char* f, unsigned n)
+void ap_rx_ex(struct ap* ap, const unsigned char* f, unsigned n, int hw_decrypted)
 {
     struct ap_sta* s = &ap->sta;
     unsigned type;
     if (n < 10)
         return;
     type = (f[0] >> 2) & 3;
-    /* the station's power management bit (11.2.3): in its management and data frames */
-    if (s->state >= 2 && n >= 16 && type != 1 && !memcmp(f + 10, s->mac, 6) && !(f[1] & FC1_RETRY)) {
+    /* the station's power management bit (11.2.3): in its management and data frames to us, also in one that came at the
+     * second try only. Until 2026-12-24 those were left out: the stick had acknowledged the frame, so the iPhone took it that
+     * we know it dozes (or listens on another channel), and what we sent it then was lost; or that we know it is back, and we
+     * kept its frames until its next one. Not in a probe request: it looks for networks then, and is gone from our channel
+     * right after it. */
+    if (s->state >= 2 && n >= 16 && type != 1 && f[0] != FC_PROBE_REQ && !memcmp(f + 4, ap->cfg.bssid, 6) &&
+        !memcmp(f + 10, s->mac, 6)) {
         const int doze = (f[1] & FC1_PM) != 0;
         if (doze != s->dozing) {
             s->dozing = doze;
@@ -833,13 +1125,27 @@ void ap_rx(struct ap* ap, const unsigned char* f, unsigned n)
     if (type == 0 && n >= 24)
         mgmt_in(ap, f, n);
     else if (type == 2)
-        data_in(ap, f, n);
+        data_in(ap, f, n, hw_decrypted);
     else if (f[0] == FC_PSPOLL && n >= 16 && s->state >= 2 && !memcmp(f + 4, ap->cfg.bssid, 6) &&
              !memcmp(f + 10, s->mac, 6)) {
         s->last_rx_ms = now(ap);
         ps_release(ap, 0);
+    } else if (f[0] == FC_BAR && n >= 20 && s->state >= 2 && !memcmp(f + 4, ap->cfg.bssid, 6) &&
+               !memcmp(f + 10, s->mac, 6)) {
+        const unsigned tid = (get16le(f + 16) >> 12) & 0x0fu;
+        const unsigned ssn = (get16le(f + 18) >> 4) & 0xfffu;
+        s->last_rx_ms = now(ap);
+        if (tid < AP_BA_TIDS && s->ba[tid].active && !seq_less(ssn, s->ba[tid].head_ssn)) {
+            ba_advance_to(ap, tid, ssn, 1);
+            ba_release_in_order(ap, tid);
+        }
     } else
         ++ap->rx_other;
+}
+
+void ap_rx(struct ap* ap, const unsigned char* f, unsigned n)
+{
+    ap_rx_ex(ap, f, n, 0);
 }
 
 void ap_tick(struct ap* ap)
@@ -849,6 +1155,8 @@ void ap_tick(struct ap* ap)
     char m[18];
     if (!s->state)
         return;
+    if (s->ba_active_mask)
+        ap_ba_tick(ap);
     if (s->state >= 1 && t - s->last_rx_ms > AP_SILENCE_MS) {
         say(ap, "%s silent for %d s", mac_text(s->mac, m), AP_SILENCE_MS / 1000);
         ap_deauth(ap, 4);   /* inactivity */

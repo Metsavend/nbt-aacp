@@ -12,10 +12,15 @@
  * bulk transfers go to the USB stack WITHOUT a time limit and the waiting is done here; a read that brings nothing
  * stays with the stack for the next call; a write that does not finish is aborted; wusb_close() ends every transfer
  * still with the stack before it detaches. Control transfers are synchronous (they are over when usbd_io returns).
+ *
+ * The stick is read all the time (2026-12-24): when a read is over, the next one goes to the stack at once, into a second
+ * buffer, before anybody looks at what came. Until then the next read had to wait until every frame of the last one was
+ * decrypted and handed on, and the RTL8188EU has 9 KB for what it receives meanwhile: six large frames, 2 ms of a burst.
  */
 #include <sys/usbdi.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +34,7 @@ struct pipe {
     struct usbd_pipe* pipe;
     struct usbd_urb* urb;
     unsigned char* buf;
+    unsigned char* next;   /* the pipe in: the buffer of the next read */
     unsigned size;
     int in;
     pthread_mutex_t xm;   /* one caller at a time on this pipe */
@@ -176,6 +182,8 @@ static int pipe_setup(struct wusb* u, usbd_descriptors_t* ep, struct pipe* p, un
     p->size = size;
     p->urb = usbd_alloc_urb(0);
     p->buf = (unsigned char*)usbd_alloc(size);
+    if (p->in && !(p->next = (unsigned char*)usbd_alloc(size)))
+        return -1;
     pthread_mutex_init(&p->xm, 0);
     pthread_mutex_init(&p->m, 0);
     cond_mono(&p->c);
@@ -314,8 +322,18 @@ int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n)
 static void done(struct usbd_urb* urb, struct usbd_pipe* pipe, void* arg)
 {
     struct pipe* p = (struct pipe*)arg;
+    static volatile int first = 1;
     _Uint32t status = 0, actual = 0;
     (void)pipe;
+    if (first) {   /* the USB library's thread, as the stack itself (21): before the head unit's pages and the decoding */
+        struct sched_param sp;
+        int policy;
+        first = 0;
+        if (!pthread_getschedparam(pthread_self(), &policy, &sp)) {
+            sp.sched_priority = 21;
+            pthread_setschedparam(pthread_self(), SCHED_RR, &sp);
+        }
+    }
     usbd_urb_status(urb, &status, &actual);
     pthread_mutex_lock(&p->m);
     p->status = (unsigned)status;
@@ -346,28 +364,23 @@ static int wait_done(struct pipe* p, unsigned ms)
 
 static volatile int g_closing;
 
-/* one transfer on a pipe (see the top of the file); *actual: bytes moved */
+/* one transfer on a pipe out (see the top of the file); *actual: bytes moved */
 static int xfer(struct wusb* u, struct pipe* p, const void* data, unsigned n, unsigned ms, unsigned* actual)
 {
     int rc;
     *actual = 0;
-    if (n > p->size || g_closing || (u->gone && !p->pending))
+    if (n > p->size || g_closing || u->gone)
         return u->gone ? ENXIO : EINVAL;
-    if (!p->in && u->wedged)
+    if (u->wedged)
         return EIO;
-    if (!p->pending) {
-        if (!p->in)
-            memcpy(p->buf, data, n);
-        p->done = 0;
-        usbd_setup_bulk(p->urb, p->in ? URB_DIR_IN | URB_SHORT_XFER_OK : URB_DIR_OUT, p->buf, n);
-        rc = usbd_io(p->urb, p->pipe, done, p, USBD_TIME_INFINITY);
-        if (rc != EOK)
-            return rc;
-        p->pending = 1;
-    }
+    memcpy(p->buf, data, n);
+    p->done = 0;
+    usbd_setup_bulk(p->urb, URB_DIR_OUT, p->buf, n);
+    rc = usbd_io(p->urb, p->pipe, done, p, USBD_TIME_INFINITY);
+    if (rc != EOK)
+        return rc;
+    p->pending = 1;
     if (!wait_done(p, ms)) {
-        if (p->in)
-            return ETIMEDOUT;   /* still with the stack: the next call waits for it */
         usbd_abort_pipe(p->pipe);
         if (!wait_done(p, 2000)) {
             say("usb: a transfer did not end after its abort (pipe wedged: resetting)");
@@ -396,19 +409,43 @@ int wusb_out(struct wusb* u, unsigned i, const void* buf, unsigned n, unsigned m
     return rc ? rc : actual == n ? 0 : EIO;
 }
 
+/* a read into p->buf goes to the stack; it stays there until something comes */
+static int read_start(struct pipe* p, unsigned n)
+{
+    int rc;
+    p->done = 0;
+    usbd_setup_bulk(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, n);
+    rc = usbd_io(p->urb, p->pipe, done, p, USBD_TIME_INFINITY);
+    p->pending = rc == EOK;
+    return rc;
+}
+
 int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
 {
-    unsigned actual = 0;
-    const int rc = xfer(u, &u->in, 0, n, ms, &actual);
-    if (rc == ETIMEDOUT)
-        return 0;
-    if (rc) {
+    struct pipe* p = &u->in;
+    unsigned char* got;
+    unsigned actual, bad;
+    if (n > p->size || g_closing || (!p->pending && (u->gone || read_start(p, n) != EOK))) {
         if (!u->gone)
             usleep(50000);   /* an error: not at once again */
         return u->gone ? -1 : 0;
     }
-    if (actual)
-        memcpy(buf, u->in.buf, actual);
+    if (!wait_done(p, ms))
+        return 0;   /* still with the stack: the next call waits for it */
+    p->pending = 0;
+    actual = p->actual < n ? p->actual : n;
+    bad = p->status & (USBD_STATUS_CMP_ERR | USBD_STATUS_ABORTED);
+    if (bad) {
+        if (!u->gone)
+            usleep(50000);
+        return u->gone ? -1 : 0;
+    }
+    got = p->buf;
+    p->buf = p->next;
+    p->next = got;
+    if (!u->gone && !g_closing)
+        read_start(p, n);   /* refused: the next call tries it again */
+    memcpy(buf, got, actual);
     return (int)actual;
 }
 
@@ -430,13 +467,16 @@ int wusb_close(struct wusb* u)
         left = 0;
         for (i = 0; i < n; ++i) {
             struct pipe* p = all[i];
-            if (!p->pipe || !p->pending || p->done)
+            if (!p->pipe || !p->pending)
                 continue;
-            usbd_abort_pipe(p->pipe);
-            if (!wait_done(p, 2000))
-                ++left;
-            else
-                p->pending = 0;
+            if (!p->done) {
+                usbd_abort_pipe(p->pipe);
+                if (!wait_done(p, 2000)) {
+                    ++left;
+                    continue;
+                }
+            }
+            p->pending = 0;
         }
         usleep(50000);
     }
@@ -450,6 +490,8 @@ int wusb_close(struct wusb* u)
             usbd_free_urb(p->urb);
         if (p->buf && !p->pending)
             usbd_free(p->buf);
+        if (p->next && !p->pending)
+            usbd_free(p->next);
     }
     if (u->ctrl)
         usbd_close_pipe(u->ctrl);

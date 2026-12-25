@@ -479,28 +479,44 @@ cbSocketOnMessage.push((event) => {
 
     async function parseAddonZip(file) {
         const { entries, readEntry } = await readZipMap(file);
-        // Mode 1: explicit addon.json manifest
+        // Mode 1: explicit addon.json or A/B-slot manifest.json
         let mfKey = null;
         for (const k of entries.keys()) if (k === "addon.json" || k.endsWith("/addon.json")) { mfKey = k; break; }
+        if (!mfKey) {
+            for (const k of entries.keys()) if (k === "manifest.json" || k.endsWith("/manifest.json")) { mfKey = k; break; }
+        }
         if (mfKey) {
-            const prefix = mfKey.slice(0, mfKey.length - 10);
+            const slash = mfKey.lastIndexOf("/");
+            const prefix = slash >= 0 ? mfKey.slice(0, slash + 1) : "";
             const mf = JSON.parse(new TextDecoder().decode(await readEntry(entries.get(mfKey))));
-            if (!validName(mf.name || "")) throw "Invalid add-on name in addon.json.";
-            if (!Array.isArray(mf.files) || !mf.files.length) throw "addon.json has no files.";
+            let addonName = mf.name || "";
+            if (!addonName && mf.plugin_dir) {
+                const parts = String(mf.plugin_dir).replace(/\/+$/, "").split("/");
+                addonName = parts[parts.length - 1] || "";
+            }
+            if (!validName(addonName)) throw "Invalid add-on name in " + mfKey + " (use Updates tab for CarPlay/AA).";
+            if (!Array.isArray(mf.files) || !mf.files.length) throw mfKey + " has no files.";
+            const rtDir = (mf.rt_dir || ("/var/opt/hmi/data/rw/" + addonName + "RT")).replace(/\/+$/, "");
+            if (!rtDir.startsWith("/var/opt/hmi/data/rw/") || rtDir.includes("..") || rtDir.includes("/NbtAndroidAuto"))
+                throw "Disallowed rt_dir: " + rtDir;
             const plan = [];
+            let usesSlot = false;
             for (const f of mf.files) {
                 const e = entries.get(prefix + f.source);
                 if (!e) throw "Missing file in zip: " + f.source;
-                if (!f.target || !f.target.startsWith("/var/opt/hmi/data/rw/") || f.target.includes("..") || f.target.includes("/NbtAndroidAuto"))
-                    throw "Disallowed target path: " + f.target;
-                plan.push({ entry: e, target: f.target });
+                const t = String(f.target || "");
+                const isSlot = t.startsWith("{slot}/");
+                if (isSlot) usesSlot = true;
+                if (!t || (!isSlot && !t.startsWith("/var/opt/hmi/data/rw/")) || t.includes("..") || t.includes("/NbtAndroidAuto"))
+                    throw "Disallowed target path: " + t;
+                plan.push({ entry: e, target: t, mode: f.mode || "" });
             }
-            return { name: mf.name, version: mf.version || "", plan, readEntry };
+            return { name: addonName, version: mf.version || "", rtDir, usesSlot, plan, readEntry };
         }
         // Mode 2: zero-config standard BMW iDrive plugin zip containing *.manifest
         let plugMf = null;
         for (const k of entries.keys()) if (k.endsWith(".manifest") && !k.includes("NbtAndroidAuto")) { plugMf = k; break; }
-        if (!plugMf) throw "No addon.json or *.manifest found in this .zip.";
+        if (!plugMf) throw "No addon.json, manifest.json, or *.manifest found in this .zip.";
         const slash = plugMf.lastIndexOf("/");
         const prefix = slash >= 0 ? plugMf.slice(0, slash + 1) : "";
         const base = plugMf.slice(slash + 1, plugMf.length - 9);
@@ -510,9 +526,9 @@ cbSocketOnMessage.push((event) => {
             if (!k.startsWith(prefix)) continue;
             const rel = k.slice(prefix.length);
             if (!rel || rel.includes("..")) continue;
-            plan.push({ entry: e, target: "/var/opt/hmi/data/rw/Plugins/" + base + "/" + rel });
+            plan.push({ entry: e, target: "/var/opt/hmi/data/rw/Plugins/" + base + "/" + rel, mode: "" });
         }
-        return { name: base, version: "", plan, readEntry };
+        return { name: base, version: "", rtDir: "", usesSlot: false, plan, readEntry };
     }
 
     async function refreshAddons() {
@@ -595,8 +611,26 @@ cbSocketOnMessage.push((event) => {
         logEl.classList.remove("d-none");
         logEl.textContent = "Installing " + parsedAddon.name + "...\n";
         try {
+            let nextSlot = "a";
+            let slotDir = "";
+            if (parsedAddon.usesSlot && parsedAddon.rtDir) {
+                try {
+                    const sr = await fetch("/download?path=" + encodeURIComponent(parsedAddon.rtDir + "/slot"));
+                    if (sr.ok) {
+                        const cur = (await sr.text()).trim().toLowerCase();
+                        if (cur.startsWith("a")) nextSlot = "b";
+                    }
+                } catch (_) {}
+                slotDir = parsedAddon.rtDir + "/slot-" + nextSlot;
+                logEl.textContent += "Target A/B slot: " + slotDir + "\n";
+            }
+            const resolvedPlan = parsedAddon.plan.map((item) => ({
+                entry: item.entry,
+                mode: item.mode,
+                target: slotDir ? item.target.replace("{slot}", slotDir) : item.target
+            }));
             const dirs = new Set();
-            for (const item of parsedAddon.plan) {
+            for (const item of resolvedPlan) {
                 const d = item.target.slice(0, item.target.lastIndexOf("/"));
                 if (d) dirs.add(d);
             }
@@ -610,16 +644,30 @@ cbSocketOnMessage.push((event) => {
                 if (!mr.ok) throw "mkdir failed for " + d + " (HTTP " + mr.status + ")";
             }
             let done = 0;
-            for (const item of parsedAddon.plan) {
+            for (const item of resolvedPlan) {
                 const bytes = await parsedAddon.readEntry(item.entry);
                 logEl.textContent += "upload " + item.target + " (" + bytes.length + " B)\n";
-                const ur = await fetch("/upload?path=" + encodeURIComponent(item.target) + "&program=auto", {
+                const prog = item.mode === "755" ? "1" : "auto";
+                const ur = await fetch("/upload?path=" + encodeURIComponent(item.target) + "&program=" + prog, {
                     method: "POST",
                     body: new Blob([bytes])
                 });
                 if (!ur.ok) throw "upload failed for " + item.target + " (HTTP " + ur.status + ")";
                 ++done;
-                progBar.style.width = Math.round((done / parsedAddon.plan.length) * 100) + "%";
+                progBar.style.width = Math.round((done / resolvedPlan.length) * 100) + "%";
+            }
+            if (slotDir) {
+                logEl.textContent += "Activating slot-" + nextSlot + "...\n";
+                const pr = await fetch("/upload?path=" + encodeURIComponent(slotDir + "/proven") + "&program=0", {
+                    method: "POST",
+                    body: new Blob(["1\n"])
+                });
+                if (!pr.ok) throw "Failed to write proven (HTTP " + pr.status + ")";
+                const sr = await fetch("/upload?path=" + encodeURIComponent(parsedAddon.rtDir + "/slot") + "&program=0", {
+                    method: "POST",
+                    body: new Blob([nextSlot + "\n"])
+                });
+                if (!sr.ok) throw "Failed to switch active slot (HTTP " + sr.status + ")";
             }
             logEl.textContent += "Done! Restart the head unit to load " + parsedAddon.name + ".\n";
             rebootBtn.classList.remove("d-none");
@@ -635,7 +683,7 @@ cbSocketOnMessage.push((event) => {
         ghBtn.addEventListener("click", async () => {
             const repo = (ghRepo.value || "").trim();
             if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-                ghStatus.textContent = "Enter a valid GitHub repo like Metsavend/nbt-bmw-apps";
+                ghStatus.textContent = "Enter a valid GitHub repo like Metsavend/nbt-drivestats";
                 return;
             }
             ghBtn.disabled = true;

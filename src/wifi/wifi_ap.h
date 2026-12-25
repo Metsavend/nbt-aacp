@@ -17,6 +17,7 @@ struct ap_cfg {
     unsigned beacon_tu;         /* the beacon interval (100) */
     int ht_40;                  /* 40 MHz HT40+ (ch 36+40) on 2x2 RTL8812BU */
     int ht_2ss;                 /* 2 spatial streams (MCS 0..15) on 2x2 RTL8812BU */
+    int ampdu_rx;               /* 1: accept RX ADDBA (Block Ack + 32-slot reorder buffer) on QoS TIDs 0..7 */
 };
 
 enum { AP_JOINED = 1,     /* associated (WPA2 starts) */
@@ -42,13 +43,40 @@ struct ap_io {
     long long (*now_ms)(void* ctx);
 };
 
-#define AP_PSQ 64   /* frames kept for a dozing station */
+#define AP_PSQ 64               /* frames kept for a dozing station */
+#define AP_BA_TIDS 8            /* WMM QoS TIDs 0..7 eligible for RX Block Ack */
+#define AP_BA_SIZE 32           /* MPDUs per TID RX reorder window (divides 4096 evenly) */
+#define AP_BA_TIMEOUT_MS 40     /* max ms to wait for a missing MPDU before advancing window */
+
+struct ap_ba_slot {
+    unsigned char present;
+    unsigned char amsdu;
+    unsigned char prot;
+    unsigned short seq;
+    unsigned body_n;
+    unsigned long long pn;
+    long long rx_ms;
+    unsigned char da[6];
+    unsigned char sa[6];
+    unsigned char body[2320];
+};
+
+struct ap_ba {
+    int active;
+    unsigned short head_ssn;     /* next expected 12-bit sequence number (0..4095) */
+    unsigned short buf_size;     /* negotiated window size (1..AP_BA_SIZE) */
+    unsigned short timeout_tu;
+    unsigned stored;             /* occupied slots in slots[] */
+    long long last_rx_ms;
+    struct ap_ba_slot* slots;    /* [AP_BA_SIZE], allocated when ADDBA is accepted */
+};
 
 struct ap_sta {
     int state;                       /* 0 none, 1 authenticated, 2 associated (handshake), 3 connected */
     unsigned char mac[6];
     unsigned aid;
     int qos, ht, sgi20, ht40, sgi40, ht2ss;  /* WMM, HT capabilities, 40 MHz, 2x2 MIMO */
+    int hw_ccmp;                     /* 1: hardware SEC_CAM holds PTK/GTK; TX uses ccmp_header() */
     unsigned char rsn_ie[64];        /* the station's RSN element (association request), for message 2 */
     unsigned rsn_ie_n;
     unsigned char anonce[32], snonce[32];
@@ -67,8 +95,12 @@ struct ap_sta {
         unsigned n;
     } psq[AP_PSQ];
     unsigned ps_head, ps_count;
+    struct ap_ba ba[AP_BA_TIDS];
+    unsigned ba_active_mask;
     unsigned long long rx_frames, tx_frames, rx_bad_mic, rx_replays, ps_dropped;
     unsigned long long rx_pn_max, rx_missed;   /* the highest PN taken; PNs below it not taken (lost on the way) */
+    unsigned long long ba_reordered, ba_dups, ba_flushed;
+    unsigned long long hw_rx_frames, hw_tx_frames;
 };
 
 struct ap {
@@ -85,10 +117,13 @@ struct ap {
 };
 
 int ap_init(struct ap* ap, const struct ap_cfg* cfg, const struct ap_io* io);   /* 0, -1 (PMK) */
+void ap_free(struct ap* ap);                                                     /* frees BA reorder buffers */
 unsigned ap_beacon(struct ap* ap, unsigned char* out, unsigned size);            /* the beacon frame: its length */
-void ap_rx(struct ap* ap, const unsigned char* frame, unsigned n);                /* an 802.11 frame from the air */
-void ap_from_stack(struct ap* ap, const unsigned char* eth, unsigned n);          /* an Ethernet frame to send */
-void ap_tick(struct ap* ap);   /* every 100 ms or so: EAPOL retries, the station's silence */
+void ap_rx(struct ap* ap, const unsigned char* frame, unsigned n);               /* an 802.11 frame from the air */
+void ap_rx_ex(struct ap* ap, const unsigned char* frame, unsigned n, int hw_decrypted);
+void ap_from_stack(struct ap* ap, const unsigned char* eth, unsigned n);         /* an Ethernet frame to send */
+void ap_ba_tick(struct ap* ap);   /* every 20 ms when BA is active: flush reorder gaps older than AP_BA_TIMEOUT_MS */
+void ap_tick(struct ap* ap);      /* every 100 ms or so: EAPOL retries, BA timeouts, the station's silence */
 void ap_deauth(struct ap* ap, unsigned reason);   /* the station (if any) */
 #define AP_SILENCE_MS 60000   /* a station silent that long is taken as gone */
 

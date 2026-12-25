@@ -370,6 +370,8 @@ static struct {
 static unsigned g_nout;
 static unsigned char g_eth[2048];
 static unsigned g_eth_n, g_events[8], g_beacon_changes;
+static unsigned char g_rx_tags[64];
+static unsigned g_rx_tags_n;
 
 static int t_send(void* ctx, const unsigned char* f, unsigned n, int mgmt, int mcast, unsigned rate, int sgi)
 {
@@ -390,6 +392,8 @@ static void t_to_stack(void* ctx, const unsigned char* eth, unsigned n)
     (void)ctx;
     memcpy(g_eth, eth, n);
     g_eth_n = n;
+    if (n >= 15 && g_rx_tags_n < sizeof(g_rx_tags))
+        g_rx_tags[g_rx_tags_n++] = eth[14];
 }
 static void t_event(void* ctx, int ev, const unsigned char mac[6], unsigned arg)
 {
@@ -775,6 +779,25 @@ static void test_ap(void)
         ap_rx(&ap, nul, 24);
         check("awake again: the rest sent, TIM cleared", g_nout == 2 && !(g_out[1].f[1] & 0x20) &&
               ap.sta.ps_count == 0 && !ap.tim_bit);
+        g_nout = 0;
+        nul[1] = 0x19;   /* it dozes, and we get it at the second try only (Retry) */
+        ap_rx(&ap, nul, 24);
+        ap_from_stack(&ap, eth, 34);
+        check("dozing, told at the second try: the frame is kept", g_nout == 0 && ap.sta.ps_count == 1);
+        {   /* looking for networks while it dozes: a probe request to everyone, without the PM bit */
+            unsigned char probe[30];
+            memset(probe, 0, 30);
+            probe[0] = 0x40;
+            memset(probe + 4, 0xff, 6);
+            memcpy(probe + 10, IPHONE, 6);
+            memset(probe + 16, 0xff, 6);
+            ap_rx(&ap, probe, 26);
+            check("its probe request does not wake it: the frame stays", ap.sta.ps_count == 1);
+        }
+        g_nout = 0;
+        nul[1] = 0x09;   /* awake, at the second try */
+        ap_rx(&ap, nul, 24);
+        check("awake, told at the second try: the frame is sent", g_nout == 1 && ap.sta.ps_count == 0);
     }
     /* ADDBA request: declined */
     {
@@ -871,6 +894,274 @@ static void test_health(void)
     check("health: wedged bulk-out abort requires exit", wifi_health_need_exit(&h, 0) == 1);
 }
 
+static unsigned make_qos_ccmp(const unsigned char tk[16], unsigned tid, unsigned seq, unsigned long long pn,
+                              unsigned char tag, unsigned char* out, int hw_dec_fmt)
+{
+    unsigned char plain[64];
+    memset(plain, 0, 26);
+    plain[0] = 0x88;
+    plain[1] = 0x01;   /* ToDS */
+    memcpy(plain + 4, BSSID, 6);
+    memcpy(plain + 10, IPHONE, 6);
+    memcpy(plain + 16, BSSID, 6);
+    plain[22] = (unsigned char)((seq & 0x0fu) << 4);
+    plain[23] = (unsigned char)((seq >> 4) & 0xffu);
+    plain[24] = (unsigned char)(tid & 0x0fu);
+    memcpy(plain + 26, "\xaa\xaa\x03\x00\x00\x00\x08\x00", 8);
+    plain[34] = tag;
+    memset(plain + 35, 0x55, 9);
+    if (hw_dec_fmt) {
+        /* [hdr (26) + 8-byte CCMP IV + decrypted body (18) + 8-byte MIC] as rtw88 delivers RX_FLAG_DECRYPTED */
+        const int n = ccmp_header(plain, 26, 44, pn, 0, out);
+        memset(out + n, 0xaa, 8);
+        return (unsigned)(n + 8);
+    }
+    return (unsigned)ccmp_encrypt(tk, plain, 26, 44, pn, 0, out);
+}
+
+static void test_ampdu_and_hwcrypto(void)
+{
+    struct ap_cfg cfg;
+    struct ap_io io = {0, t_send, t_to_stack, t_event, t_log, t_random, t_now};
+    static struct ap ap;
+    unsigned char f[2048], b[600], pmk[32], ptk[48], snonce[32], anonce[32];
+    unsigned n, en = 0, i;
+    const unsigned char* e;
+
+    memset(&cfg, 0, sizeof(cfg));
+    strcpy(cfg.ssid, "NBT-Stage2");
+    strcpy(cfg.passphrase, "correct horse battery");
+    strcpy(cfg.country, "DE");
+    cfg.channel = 36;
+    cfg.ht_40 = 1;
+    cfg.ht_2ss = 1;
+    cfg.ampdu_rx = 1;
+    memcpy(cfg.bssid, BSSID, 6);
+    check("Stage 2 AP init (ampdu_rx=1, HT40 2x2)", ap_init(&ap, &cfg, &io) == 0);
+    n = ap_beacon(&ap, b, sizeof(b));
+    {
+        unsigned at = 36, ampdu_param = 0;
+        for (; at + 2 <= n; at += 2 + b[at + 1])
+            if (b[at] == 45 && b[at + 1] >= 3)
+                ampdu_param = b[at + 4];
+        check("Stage 2 beacon HT A-MPDU param advertises 64 KiB + 2 us density (0x13)", ampdu_param == 0x13);
+    }
+
+    /* authenticate + associate + 4-way handshake */
+    n = mgmt(f, 0xb0, BSSID);
+    memcpy(f + n, "\0\0\1\0\0\0", 6);
+    ap_rx(&ap, f, n + 6);
+    g_nout = 0;
+    n = mgmt(f, 0x00, BSSID);
+    f[n++] = 0x11;
+    f[n++] = 0x00;
+    f[n++] = 10;
+    f[n++] = 0;
+    f[n++] = 0;
+    f[n++] = 10;
+    memcpy(f + n, "NBT-Stage2", 10);
+    n += 10;
+    memcpy(f + n, ap.rsn_ie, sizeof(ap.rsn_ie));
+    n += sizeof(ap.rsn_ie);
+    f[n++] = 45;
+    f[n++] = 26;
+    memset(f + n, 0, 26);
+    f[n] = 0x62;   /* 20/40 + SGI20 + SGI40 */
+    f[n + 4] = 0xff;
+    n += 26;
+    memcpy(f + n, "\xdd\x07\x00\x50\xf2\x02\x00\x01\x00", 9);
+    n += 9;
+    ap_rx(&ap, f, n);
+    e = g_nout >= 2 ? eapol_of(g_out[1].f, g_out[1].n, &en) : 0;
+    check("Stage 2 association + M1", e != 0 && ap.sta.ht40 && ap.sta.ht2ss);
+    if (!e)
+        return;
+    memcpy(anonce, e + 17, 32);
+    mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA1, (const unsigned char*)"correct horse battery", 21,
+                                  (const unsigned char*)"NBT-Stage2", 10, 4096, 32, pmk);
+    for (i = 0; i < 32; ++i)
+        snonce[i] = (unsigned char)(0x20 + i);
+    {
+        unsigned char d[76], m2[99 + 22], m4[99], h[20];
+        const int af = memcmp(BSSID, IPHONE, 6) < 0, nf = memcmp(anonce, snonce, 32) < 0;
+        memcpy(d, af ? BSSID : IPHONE, 6);
+        memcpy(d + 6, af ? IPHONE : BSSID, 6);
+        memcpy(d + 12, nf ? anonce : snonce, 32);
+        memcpy(d + 44, nf ? snonce : anonce, 32);
+        s_prf(pmk, "Pairwise key expansion", d, 76, ptk, 48);
+        memset(m2, 0, sizeof(m2));
+        m2[0] = 1;
+        m2[1] = 3;
+        m2[3] = (unsigned char)(95 + 22);
+        m2[4] = 2;
+        m2[5] = 0x01;
+        m2[6] = 0x0a;
+        memcpy(m2 + 9, e + 9, 8);
+        memcpy(m2 + 17, snonce, 32);
+        m2[98] = 22;
+        memcpy(m2 + 99, ap.rsn_ie, 22);
+        mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA1), ptk, 16, m2, sizeof(m2), h);
+        memcpy(m2 + 81, h, 16);
+        g_nout = 0;
+        n = eapol_frame(f, m2, sizeof(m2));
+        ap_rx(&ap, f, n);
+        e = g_nout == 1 ? eapol_of(g_out[0].f, g_out[0].n, &en) : 0;
+        if (!e)
+            return;
+        memset(m4, 0, sizeof(m4));
+        m4[0] = 1;
+        m4[1] = 3;
+        m4[3] = 95;
+        m4[4] = 2;
+        m4[5] = 0x03;
+        m4[6] = 0x0a;
+        memcpy(m4 + 9, e + 9, 8);
+        mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA1), ptk, 16, m4, sizeof(m4), h);
+        memcpy(m4 + 81, h, 16);
+        n = eapol_frame(f, m4, sizeof(m4));
+        ap_rx(&ap, f, n);
+    }
+    check("Stage 2 WPA2 connected", ap.sta.state == 3);
+    ap.sta.hw_ccmp = 1;   /* enable hardware CCMP TX mode */
+
+    /* 1. ADDBA negotiation on TID 0 with SSN 100 and requested win 64 -> clamped to AP_BA_SIZE (32), status 0 */
+    g_nout = 0;
+    n = mgmt(f, 0xd0, BSSID);
+    f[n++] = 3;
+    f[n++] = 0;
+    f[n++] = 9;   /* dialog token */
+    f[n++] = 0x03 | (0 << 2) | ((64 & 3) << 6);   /* A-MSDU + Immediate BA + TID 0 + win 64 */
+    f[n++] = (unsigned char)(64 >> 2);
+    f[n++] = 0;
+    f[n++] = 0;   /* timeout 0 */
+    f[n++] = (unsigned char)((100u & 0x0fu) << 4);
+    f[n++] = (unsigned char)(100u >> 4);
+    ap_rx(&ap, f, n);
+    check("ADDBA accepted (status 0, win 32, SSN 100)",
+          g_nout == 1 && g_out[0].f[25] == 1 && g_out[0].f[26] == 9 && (g_out[0].f[27] | g_out[0].f[28]) == 0 &&
+          ((unsigned)(g_out[0].f[29] | (g_out[0].f[30] << 8)) >> 6) == AP_BA_SIZE &&
+          ap.sta.ba[0].active && ap.sta.ba[0].head_ssn == 100);
+
+    /* 2. In-order hardware-decrypted A-MPDU burst (seq 100, 101, 102; PN 1, 2, 3): zero buffering */
+    g_rx_tags_n = 0;
+    for (i = 0; i < 3; ++i) {
+        n = make_qos_ccmp(ptk + 32, 0, 100 + i, 1 + i, (unsigned char)(0x10 + i), f, 1);
+        ap_rx_ex(&ap, f, n, 1);
+    }
+    check("In-order hw-decrypted A-MPDU burst delivered directly (0x10, 0x11, 0x12)",
+          g_rx_tags_n == 3 && g_rx_tags[0] == 0x10 && g_rx_tags[1] == 0x11 && g_rx_tags[2] == 0x12 &&
+          ap.sta.ba[0].stored == 0 && ap.sta.ba_reordered == 0 && ap.sta.hw_rx_frames == 3);
+
+    /* 3. Out-of-order burst + retransmission with lower PN (seq 104/PN 5, seq 105/PN 6, then seq 103/PN 4!)
+     * Also mix hw_decrypted=0 on seq 103 to verify seamless software fallback! */
+    g_rx_tags_n = 0;
+    n = make_qos_ccmp(ptk + 32, 0, 104, 5, 0x21, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    n = make_qos_ccmp(ptk + 32, 0, 105, 6, 0x22, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    /* duplicate of buffered seq 104 -> counted as ba_dups */
+    n = make_qos_ccmp(ptk + 32, 0, 104, 5, 0x21, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    check("Out-of-order MPDUs buffered while waiting for gap seq 103",
+          g_rx_tags_n == 0 && ap.sta.ba[0].stored == 2 && ap.sta.ba_dups == 1);
+    n = make_qos_ccmp(ptk + 32, 0, 103, 4, 0x20, f, 0);   /* software-decrypted fallback! */
+    ap_rx_ex(&ap, f, n, 0);
+    /* duplicate below head_ssn -> dropped */
+    ap_rx_ex(&ap, f, n, 0);
+    check("Gap filled (with sw-CCMP fallback): released in exact order 0x20, 0x21, 0x22 with 0 false replays",
+          g_rx_tags_n == 3 && g_rx_tags[0] == 0x20 && g_rx_tags[1] == 0x21 && g_rx_tags[2] == 0x22 &&
+          ap.sta.ba[0].head_ssn == 106 && ap.sta.rx_replays == 0 && ap.sta.ba_dups == 2);
+
+    /* 4. BlockAckReq (BAR, FC=0x84) flushes across a permanently lost MPDU (seq 106 lost, seq 107 buffered) */
+    g_rx_tags_n = 0;
+    n = make_qos_ccmp(ptk + 32, 0, 107, 8, 0x31, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    {
+        unsigned char bar[20];
+        memset(bar, 0, sizeof(bar));
+        bar[0] = 0x84;
+        memcpy(bar + 4, BSSID, 6);
+        memcpy(bar + 10, IPHONE, 6);
+        bar[16] = 0x04;
+        bar[17] = 0x00;   /* TID 0 */
+        bar[18] = (unsigned char)((107u & 0x0fu) << 4);
+        bar[19] = (unsigned char)(107u >> 4);
+        ap_rx_ex(&ap, bar, sizeof(bar), 0);
+    }
+    check("BAR advances window past lost seq 106 and delivers seq 107 immediately",
+          g_rx_tags_n == 1 && g_rx_tags[0] == 0x31 && ap.sta.ba[0].head_ssn == 108);
+
+    /* 5. 40 ms reorder timeout flush (seq 108 lost, seq 109 buffered) */
+    g_rx_tags_n = 0;
+    n = make_qos_ccmp(ptk + 32, 0, 109, 10, 0x41, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    g_now += AP_BA_TIMEOUT_MS - 1;
+    ap_ba_tick(&ap);
+    check("Before 40 ms timeout: seq 109 still buffered", g_rx_tags_n == 0 && ap.sta.ba[0].stored == 1);
+    g_now += 1;
+    ap_ba_tick(&ap);
+    check("At 40 ms timeout: ap_ba_tick flushes seq 109 without stalling video",
+          g_rx_tags_n == 1 && g_rx_tags[0] == 0x41 && ap.sta.ba[0].head_ssn == 110 && ap.sta.ba_flushed >= 1);
+
+    /* 6. 12-bit sequence wrap-around across 4095 -> 0 (advance window in two <2048 BAR steps: 110 -> 2100 -> 4095) */
+    {
+        unsigned char bar[20];
+        memset(bar, 0, sizeof(bar));
+        bar[0] = 0x84;
+        memcpy(bar + 4, BSSID, 6);
+        memcpy(bar + 10, IPHONE, 6);
+        bar[18] = (unsigned char)((2100u & 0x0fu) << 4);
+        bar[19] = (unsigned char)(2100u >> 4);
+        ap_rx_ex(&ap, bar, sizeof(bar), 0);
+        bar[18] = (unsigned char)((4095u & 0x0fu) << 4);
+        bar[19] = (unsigned char)(4095u >> 4);
+        ap_rx_ex(&ap, bar, sizeof(bar), 0);
+    }
+    g_rx_tags_n = 0;
+    n = make_qos_ccmp(ptk + 32, 0, 4095, 20, 0x50, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    n = make_qos_ccmp(ptk + 32, 0, 1, 22, 0x52, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    n = make_qos_ccmp(ptk + 32, 0, 0, 21, 0x51, f, 1);
+    ap_rx_ex(&ap, f, n, 1);
+    check("12-bit sequence wrap-around 4095 -> 0 -> 1 reordered cleanly",
+          g_rx_tags_n == 3 && g_rx_tags[0] == 0x50 && g_rx_tags[1] == 0x51 && g_rx_tags[2] == 0x52 &&
+          ap.sta.ba[0].head_ssn == 2);
+
+    /* 7. Hardware CCMP TX formatting (ccmp_header: hdr + 8-byte IV + plaintext, no software MIC tail) */
+    {
+        unsigned char eth[32];
+        unsigned long long pn = 0;
+        memcpy(eth, IPHONE, 6);
+        memcpy(eth + 6, BSSID, 6);
+        eth[12] = 0x08;
+        eth[13] = 0x00;
+        memcpy(eth + 14, "\x45hw-tx-pkt", 10);
+        g_nout = 0;
+        ap_from_stack(&ap, eth, 24);
+        check("Hardware CCMP TX outputs Protected QoS frame + 8-byte ExtIV + plaintext (len 26+8+8+10 = 52)",
+              g_nout == 1 && g_out[0].n == 52 && (g_out[0].f[1] & 0x40) &&
+              ccmp_unwrap_hw(g_out[0].f, 26, g_out[0].n + 8, &pn) == 0 && pn == 1 &&
+              !memcmp(g_out[0].f + 26 + 8 + 8, "\x45hw-tx-pkt", 10) && ap.sta.hw_tx_frames == 1);
+    }
+
+    /* 8. DELBA flushes buffered frame and tears down BA session cleanly */
+    g_rx_tags_n = 0;
+    n = make_qos_ccmp(ptk + 32, 0, 3, 25, 0x61, f, 1);   /* seq 2 missing -> seq 3 buffered */
+    ap_rx_ex(&ap, f, n, 1);
+    n = mgmt(f, 0xd0, BSSID);
+    f[n++] = 3;
+    f[n++] = 2;   /* DELBA */
+    f[n++] = 0x00;
+    f[n++] = 0x08 | (0 << 4);   /* Initiator=1, TID 0 */
+    f[n++] = 1;
+    f[n++] = 0;
+    ap_rx(&ap, f, n);
+    check("DELBA flushes buffered MPDU and frees BA session",
+          g_rx_tags_n == 1 && g_rx_tags[0] == 0x61 && !ap.sta.ba[0].active && !ap.sta.ba[0].slots);
+    ap_free(&ap);
+}
+
 int main(void)
 {
     test_crypto();
@@ -879,6 +1170,7 @@ int main(void)
     test_conf();
     test_dhcp();
     test_ap();
+    test_ampdu_and_hwcrypto();
     test_health();
     printf("%d checks: %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;

@@ -15,12 +15,15 @@ int rtw88_nbt_start(struct wusb* u, const unsigned char* fw, unsigned fw_size, u
                     unsigned char mac[6]);
 int rtw88_nbt_beacon(const unsigned char* b, unsigned n);   /* the first one starts the access point, then: a new TIM */
 void rtw88_nbt_beacon_enable(int on);
-int rtw88_nbt_tx(const unsigned char* f, unsigned n);       /* an 802.11 frame, header first, no FCS: 0, -1 */
+int rtw88_nbt_tx(const unsigned char* f, unsigned n, int hw_encrypt);   /* an 802.11 frame, header first, no FCS: 0, -1 */
 void rtw88_nbt_sta(const struct ap_sta* s, int joined);    /* the station associated (again) or left */
+/* install GTK (keyidx 1) + pairwise PTK TK (keyidx 0) into rtw88 SEC_CAM for hardware CCMP TX/RX; 0 = ok, < 0 = error */
+int rtw88_nbt_set_keys(const unsigned char ptk_tk[16], const unsigned char gtk[16]);
+void rtw88_nbt_clear_ptk(void);
 /* for the log: how strong the station is heard (dBm), the rate the firmware sends to it at (100 kbit/s), USB transfers failed */
 void rtw88_nbt_stats(int* dbm, unsigned* rate, unsigned* failed);
 /* one bulk-in transfer (at most 500 ms): its frames to frame(), called without rtw88's lock. Their number, -1: gone */
-int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n));
+int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n, int hw_decrypted));
 void rtw88_nbt_stop(void);
 
 #endif

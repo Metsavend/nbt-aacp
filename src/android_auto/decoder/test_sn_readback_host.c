@@ -85,11 +85,12 @@ static void test_switches(void)
     check(sn_cp_need_reader_keyframe(1, 0, 1, 1, 1, 1, 1, 1) == 0, "cp_screen: hwfail + snreadfail -> no key frame");
     check(SN_SIGN_KEY_MS == 2000, "cp_screen: a key frame each 2 s for the sign");
 
-    /* Strict gating of g_nv_lock / readback: only when CarPlay + hw + reader_on + snreadback + symbol + !failed */
-    check(sn_rb_want_active(1, 1, 0, 1, 1, 1) == 1, "active: all conditions met -> ON");
+    /* Gating of g_nv_lock / readback: CarPlay or Android Auto + hw + reader_on + snreadback + symbol + !failed */
+    check(sn_rb_want_active(1, 1, 0, 1, 1, 1) == 1, "active: all conditions met (CarPlay) -> ON");
     check(sn_rb_want_active(0, 1, 0, 1, 1, 1) == 0, "active: flag absent -> OFF");
     check(sn_rb_want_active(1, 1, 0, 0, 1, 1) == 0, "active: screennav/speedlimit off -> OFF");
-    check(sn_rb_want_active(1, 1, 0, 1, 0, 1) == 0, "active: Android Auto (not CarPlay) -> OFF");
+    check(sn_rb_want_active(1, 1, 0, 1, 0, 1) == 1, "active: Android Auto with speedlimit on -> ON");
+    check(sn_rb_want_active(1, 1, 0, 0, 0, 1) == 0, "active: Android Auto with speedlimit off -> OFF");
     check(sn_rb_want_active(1, 1, 0, 1, 1, 0) == 0, "active: CPU decoder (not hw) -> OFF");
     check(sn_rb_want_active(1, 0, 0, 1, 1, 1) == 0, "active: symbol missing -> OFF");
     check(sn_rb_want_active(1, 1, 1, 1, 1, 1) == 0, "active: failed -> OFF");

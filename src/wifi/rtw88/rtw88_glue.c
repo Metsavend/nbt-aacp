@@ -45,7 +45,36 @@ static struct {
     unsigned beacon_n;
     u8 peer[ETH_ALEN];           /* the last (re)association request's station, and its rates */
     u32 peer_rates;
+    u8 gtk_mem[sizeof(struct ieee80211_key_conf) + 16] __aligned(8);
+    u8 ptk_mem[sizeof(struct ieee80211_key_conf) + 16] __aligned(8);
+    int gtk_set, ptk_set;
 } g;
+
+static struct ieee80211_key_conf* gtk_conf(void)
+{
+    return (struct ieee80211_key_conf*)g.gtk_mem;
+}
+
+static struct ieee80211_key_conf* ptk_conf(void)
+{
+    return (struct ieee80211_key_conf*)g.ptk_mem;
+}
+
+static void clear_ptk_locked(void)
+{
+    if (g.ptk_set && g.hw && g.vif) {
+        rtw_ops.set_key(g.hw, DISABLE_KEY, g.vif, g.sta, ptk_conf());
+        g.ptk_set = 0;
+    }
+}
+
+static void clear_gtk_locked(void)
+{
+    if (g.gtk_set && g.hw && g.vif) {
+        rtw_ops.set_key(g.hw, DISABLE_KEY, g.vif, 0, gtk_conf());
+        g.gtk_set = 0;
+    }
+}
 
 /* ---- time, bits, work ---- */
 
@@ -383,6 +412,14 @@ int rtw88_nbt_start(struct wusb* u, const unsigned char* fw, unsigned fw_size, u
         rtw88_log("chip %08x (cut %u), %u RF paths, RFE %u, crystal %02x: starting it", d->hal.chip_version,
                   d->hal.cut_version, d->hal.rf_path_num, d->efuse.rfe_option, d->efuse.crystal_cap);
         rc = rtw_ops.start(g.hw);
+        if (!rc) {
+            /* rtw_core_start() resets REG_RCR from d->hal.rcr, clearing BIT_ACF (BIT(13)) and BIT_VHT_DACK (BIT(26))
+             * that rtw8822b_mac_init() set in WLAN_RCR_CFG. Restore them and filter RXFLTMAP1 to BAR (0x84, bit 8)
+             * and PS-Poll (0xA4, bit 10) so hardware BlockAck works and PS-Poll / BAR reach nbt_wifi without ACK spam. */
+            d->hal.rcr |= BIT(13) | BIT_VHT_DACK;
+            rtw_write16(d, REG_RXFLTMAP1, (u16)(BIT(8) | BIT(10)));
+            rtw_write32(d, REG_RCR, d->hal.rcr);
+        }
     }
     if (!rc) {   /* the firmware took the start's mailbox commands (car 2026-12-16: it took none, the chip had powered
                   * down, kcompat.h's __LITTLE_ENDIAN; the access point was reported up all the same): else the chip
@@ -488,7 +525,7 @@ void rtw88_nbt_beacon_enable(int on)
     pthread_mutex_unlock(&g_m);
 }
 
-int rtw88_nbt_tx(const unsigned char* f, unsigned n)
+int rtw88_nbt_tx(const unsigned char* f, unsigned n, int hw_encrypt)
 {
     static const u8 ac[8] = {IEEE80211_AC_BE, IEEE80211_AC_BK, IEEE80211_AC_BK, IEEE80211_AC_BE,   /* ieee802_1d_to_ac */
                              IEEE80211_AC_VI, IEEE80211_AC_VI, IEEE80211_AC_VO, IEEE80211_AC_VO};
@@ -496,16 +533,27 @@ int rtw88_nbt_tx(const unsigned char* f, unsigned n)
     struct sk_buff* s;
     int rc = -1;
     pthread_mutex_lock(&g_m);
-    if (g.ap && !g.gone && n >= 24 && (s = dev_alloc_skb((unsigned)g.hw->extra_tx_headroom + n)) != 0) {
-        skb_reserve(s, (unsigned)g.hw->extra_tx_headroom);
-        skb_put_data(s, f, n);
-        IEEE80211_SKB_CB(s)->control.vif = g.vif;
-        s->priority = (f[0] & 0x8c) == 0x88 && n >= 26 ? f[24] & 7u : 0;   /* a QoS data frame's TID */
-        s->queue_mapping = ac[s->priority];
-        c.sta = ieee80211_find_sta(g.vif, f + 4);
-        rtw_ops.tx(g.hw, &c, s);
-        run_works();   /* rtw88's tx work: out on its bulk-out pipe now */
-        rc = g.gone ? -1 : 0;
+    if (g.ap && !g.gone && n >= 24) {
+        struct ieee80211_key_conf* hw_key = 0;
+        if (hw_encrypt) {
+            hw_key = (f[4] & 1) ? (g.gtk_set ? gtk_conf() : 0) : (g.ptk_set ? ptk_conf() : 0);
+            if (!hw_key) {   /* never transmit an unencrypted frame when caller expected hardware CCMP */
+                pthread_mutex_unlock(&g_m);
+                return -1;
+            }
+        }
+        if ((s = dev_alloc_skb((unsigned)g.hw->extra_tx_headroom + n)) != 0) {
+            skb_reserve(s, (unsigned)g.hw->extra_tx_headroom);
+            skb_put_data(s, f, n);
+            IEEE80211_SKB_CB(s)->control.vif = g.vif;
+            IEEE80211_SKB_CB(s)->control.hw_key = hw_key;
+            s->priority = (f[0] & 0x8c) == 0x88 && n >= 26 ? f[24] & 7u : 0;   /* a QoS data frame's TID */
+            s->queue_mapping = ac[s->priority];
+            c.sta = ieee80211_find_sta(g.vif, f + 4);
+            rtw_ops.tx(g.hw, &c, s);
+            run_works();   /* rtw88's tx work: out on its bulk-out pipe now */
+            rc = g.gone ? -1 : 0;
+        }
     }
     pthread_mutex_unlock(&g_m);
     return rc;
@@ -515,6 +563,7 @@ void rtw88_nbt_sta(const struct ap_sta* s, int joined)
 {
     struct ieee80211_sta* sta;
     pthread_mutex_lock(&g_m);
+    clear_ptk_locked();
     if (g.sta) {
         rtw_ops.sta_remove(g.hw, g.vif, g.sta);
         free(g.sta);
@@ -534,6 +583,8 @@ void rtw88_nbt_sta(const struct ap_sta* s, int joined)
             sta->deflink.ht_cap.cap = (s->sgi20 ? IEEE80211_HT_CAP_SGI_20 : 0) |
                                       (s->ht40 ? IEEE80211_HT_CAP_SUP_WIDTH_20_40 : 0) |
                                       (s->sgi40 ? IEEE80211_HT_CAP_SGI_40 : 0);
+            sta->deflink.ht_cap.ampdu_factor = IEEE80211_HT_MAX_AMPDU_64K;
+            sta->deflink.ht_cap.ampdu_density = IEEE80211_HT_MPDU_DENSITY_2;
             sta->deflink.ht_cap.mcs.rx_mask[0] = 0xff;
             if (s->ht2ss)
                 sta->deflink.ht_cap.mcs.rx_mask[1] = 0xff;
@@ -543,6 +594,55 @@ void rtw88_nbt_sta(const struct ap_sta* s, int joined)
         else
             g.sta = sta;
     }
+    run_works();
+    pthread_mutex_unlock(&g_m);
+}
+
+int rtw88_nbt_set_keys(const unsigned char ptk_tk[16], const unsigned char gtk[16])
+{
+    int rc = -1;
+    pthread_mutex_lock(&g_m);
+    if (g.ap && g.vif && g.sta && !g.gone) {
+        struct ieee80211_key_conf* gk = gtk_conf();
+        struct ieee80211_key_conf* pk = ptk_conf();
+        clear_ptk_locked();
+        if (!g.gtk_set && gtk) {
+            memset(g.gtk_mem, 0, sizeof(g.gtk_mem));
+            gk->cipher = WLAN_CIPHER_SUITE_CCMP;
+            gk->iv_len = 8;
+            gk->icv_len = 8;
+            gk->keyidx = 1;
+            gk->keylen = 16;
+            memcpy(gk->key, gtk, 16);
+            if (!rtw_ops.set_key(g.hw, SET_KEY, g.vif, 0, gk))
+                g.gtk_set = 1;
+        }
+        memset(g.ptk_mem, 0, sizeof(g.ptk_mem));
+        pk->cipher = WLAN_CIPHER_SUITE_CCMP;
+        pk->iv_len = 8;
+        pk->icv_len = 8;
+        pk->keyidx = 0;
+        pk->flags = IEEE80211_KEY_FLAG_PAIRWISE;
+        pk->keylen = 16;
+        memcpy(pk->key, ptk_tk, 16);
+        rc = rtw_ops.set_key(g.hw, SET_KEY, g.vif, g.sta, pk);
+        if (!rc) {
+            g.ptk_set = 1;
+            rtw88_log("hardware CCMP active (PTK CAM %u, GTK CAM %u)", (unsigned)pk->hw_key_idx,
+                      g.gtk_set ? (unsigned)gk->hw_key_idx : 99u);
+        }
+        run_works();
+        if (g.gone)
+            rc = -ENODEV;
+    }
+    pthread_mutex_unlock(&g_m);
+    return rc;
+}
+
+void rtw88_nbt_clear_ptk(void)
+{
+    pthread_mutex_lock(&g_m);
+    clear_ptk_locked();
     run_works();
     pthread_mutex_unlock(&g_m);
 }
@@ -557,7 +657,7 @@ void rtw88_nbt_stats(int* dbm, unsigned* rate, unsigned* failed)
     pthread_mutex_unlock(&g_m);
 }
 
-int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n))
+int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n, int hw_decrypted))
 {
     struct sk_buff_head q;
     struct sk_buff* s;
@@ -590,7 +690,8 @@ int rtw88_nbt_rx(void (*frame)(const unsigned char* f, unsigned n))
     n = g.gone ? -1 : 0;
     pthread_mutex_unlock(&g_m);
     while ((s = skb_dequeue(&q)) != 0) {
-        frame(s->data, s->len);
+        const struct ieee80211_rx_status* st = (const struct ieee80211_rx_status*)s->cb;
+        frame(s->data, s->len, (st->flag & RX_FLAG_DECRYPTED) != 0);
         kfree_skb(s);
         ++k;
     }
@@ -604,6 +705,8 @@ void rtw88_nbt_stop(void)
         struct rtw_dev* d = (struct rtw_dev*)g.hw->priv;
         struct ieee80211_sta* sta = g.sta;
         struct ieee80211_vif* vif = g.vif;
+        clear_ptk_locked();
+        clear_gtk_locked();
         if (sta)
             rtw_ops.sta_remove(g.hw, vif, sta);
         g.sta = 0;

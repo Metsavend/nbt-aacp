@@ -218,3 +218,34 @@ int ccmp_decrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned
         *pn = p;
     return (int)(n - 16);
 }
+
+int ccmp_header(const unsigned char* mpdu, unsigned hl, unsigned n, unsigned long long pn, unsigned keyid,
+                unsigned char* out)
+{
+    if (hl < 24 || n < hl)
+        return -1;
+    memcpy(out, mpdu, hl);
+    out[1] |= 0x40;   /* Protected */
+    out[hl + 0] = (unsigned char)pn;
+    out[hl + 1] = (unsigned char)(pn >> 8);
+    out[hl + 2] = 0;
+    out[hl + 3] = (unsigned char)(0x20 | ((keyid & 3u) << 6));   /* ExtIV, key id */
+    out[hl + 4] = (unsigned char)(pn >> 16);
+    out[hl + 5] = (unsigned char)(pn >> 24);
+    out[hl + 6] = (unsigned char)(pn >> 32);
+    out[hl + 7] = (unsigned char)(pn >> 40);
+    if (n > hl)
+        memcpy(out + hl + 8, mpdu + hl, n - hl);
+    return (int)(n + 8);
+}
+
+int ccmp_unwrap_hw(const unsigned char* mpdu, unsigned hl, unsigned n, unsigned long long* pn)
+{
+    const unsigned char* c = mpdu + hl;
+    if (hl < 24 || n < hl + 16 || !(c[3] & 0x20))
+        return -1;
+    if (pn)
+        *pn = (unsigned long long)c[0] | (unsigned long long)c[1] << 8 | (unsigned long long)c[4] << 16 |
+              (unsigned long long)c[5] << 24 | (unsigned long long)c[6] << 32 | (unsigned long long)c[7] << 40;
+    return 0;
+}

@@ -2539,7 +2539,7 @@ static void sn_readback_poll(int reader_on)
         }
         g_sn.rb_first_logged = 0;
         g_sn.rb_sign_logged = 0;
-    } else if (st == SN_RB_NO_SYM && reader_on && g_carplay && g_hw.active) {
+    } else if (st == SN_RB_NO_SYM && reader_on && g_hw.active) {
         if (!g_sn.rb_fail_file)
             sn_rb_write_fail_file();
         if (!g_sn.rb_unavail_logged) {
@@ -2659,6 +2659,8 @@ static void sn_off(void)
             g_sn.showing = 0;
             say("screen-nav: off, its arrow cleared");
         }
+    }
+    if (!g_sn.on && !g_sn.sign) {
         if (g_sn.uv_raw) {
             free(g_sn.uv_raw);
             g_sn.uv_raw = 0;

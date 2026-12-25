@@ -125,12 +125,14 @@ static inline enum sn_rb_state sn_rb_decide(int flag_exists, int has_symbol, int
     return failed ? SN_RB_FAILED : SN_RB_ON;
 }
 
-/* Whether nbt_decoder needs g_nv_lock and surface readback active right now: ONLY when CarPlay hardware decoding is
- * running, readback is on (no decoder.snreadback-off) and healthy, AND the Waze turn-card / speed-limit reader is actually on. */
+/* Whether nbt_decoder needs g_nv_lock and surface readback active right now: when hardware decoding is
+ * running (CarPlay or Android Auto), readback is on (no decoder.snreadback-off) and healthy, AND the
+ * Waze/Maps speed-limit reader is actually on. */
 static inline int sn_rb_want_active(int flag_exists, int has_symbol, int failed, int reader_on, int carplay,
                                     int hw_active)
 {
-    return carplay && hw_active && reader_on && sn_rb_decide(flag_exists, has_symbol, failed) == SN_RB_ON;
+    (void)carplay;
+    return hw_active && reader_on && sn_rb_decide(flag_exists, has_symbol, failed) == SN_RB_ON;
 }
 
 /* Whether the current readback tick needs the full surface (Y + chroma for sli_analyze_yuv) vs only the top half of

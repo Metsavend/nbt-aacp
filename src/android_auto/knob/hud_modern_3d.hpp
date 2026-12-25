@@ -150,7 +150,7 @@ inline double readCarFuelRangeKm() {
 }
 
 inline std::string formatEtaMin(long long sec) {
-    if (sec < 0) return "";
+    if (sec <= 0) return "";
     if (sec < 60) return "<1 min";
     const long long mins = (sec + 30) / 60;
     char b[24];
@@ -160,7 +160,7 @@ inline std::string formatEtaMin(long long sec) {
 }
 
 inline std::string formatEtaCompact(long long sec) {
-    if (sec < 0) return "";
+    if (sec <= 0) return "";
     if (sec < 60) return "<1m";
     const long long mins = (sec + 30) / 60;
     char b[24];
@@ -239,8 +239,8 @@ struct RawCoordsGuard {
 
 inline void drawDisc(double cx, double cy, double r) {
     std::vector<Pt> q;
-    for (int i = 0; i < 18; ++i) {
-        const double a = i * (2.0 * kPi / 18.0);
+    for (int i = 0; i < 24; ++i) {
+        const double a = i * (2.0 * kPi / 24.0);
         q.push_back(P(cx + sin(a) * r, cy - cos(a) * r));
     }
     polyline(q, 3);
@@ -826,7 +826,16 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
     // 1. Roundabout: 3D extruded ring + subtle central island + sculpted swept-chevron exit ribbon + centered exit number!
     if ((type >= 32 && type <= 35) || (type >= 43 && type <= 46)) {
         const bool cw = (type == 32 || type == 33 || type == 43 || type == 44); // left-hand traffic (clockwise)
-        double exitDeg = hasAngle ? (cw ? (double)angle - 180.0 : 180.0 - (double)angle) : (cw ? -90.0 : 90.0);
+        double exitDeg;
+        if (hasAngle && (angle > 0 || !exits.empty())) {
+            exitDeg = cw ? (double)angle - 180.0 : 180.0 - (double)angle;
+        } else if (exitNum >= 1) {
+            // Waze / apps without roundabout exit angle: infer standard 4-way geometry (1=right, 2=straight, 3=left, 4+=U-turn)
+            const double stdDeg = (exitNum == 1) ? 90.0 : (exitNum == 2) ? 0.0 : (exitNum == 3) ? -90.0 : -165.0;
+            exitDeg = cw ? -stdDeg : stdDeg;
+        } else {
+            exitDeg = cw ? -90.0 : 90.0;
+        }
         const double vc    = streetView ? 0.38 : 0.45;
         const double rInW  = (streetView ? 46.0 : (bold2d ? 33.0 : 31.0)) * uScale;
         const double rOutW = (streetView ? 64.0 : (bold2d ? 47.0 : 44.0)) * uScale;
@@ -1066,11 +1075,11 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
             th.laneInactive = 0x04;
             th.laneDivider  = 0x03;
             th.laneCarpet   = 0x03;
-            th.speedRing    = 0x0B;
-            th.speedDisc    = 0x04;
+            th.speedRing    = 0x05;
+            th.speedDisc    = 0x07;
             th.speedInk     = 0x09;
-            th.alertRing    = 0x0B;
-            th.alertFill    = 0x04;
+            th.alertRing    = 0x05;
+            th.alertFill    = 0x07;
             th.alertInk     = 0x09;
             th.fillAsphalt  = false;
         }
@@ -1083,28 +1092,31 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     const bool streetView = (style == 2);
     const bool hasSpeed = speedLimit > 0;
     const bool hasBadges = hasSpeed || alert;
-    const bool manyLanes = showBigLanes && lanes.size() >= 4;
     const double arrowCx = hasBadges ? 55.0 : 84.0;
     const double uScale = hasBadges ? (streetView ? 0.68 : 0.78) : 1.0;
 
     if (big == -1) {
         /* Speed-limit / alert only (cruising without active route) */
     } else if (showBigLanes && !lanes.empty()) {
-        const double lLeft = 14.0;
-        const double lRight = hasBadges ? (manyLanes ? 93.0 : 91.0) : 154.0;
-        drawLanes3d(lanes, lLeft, lRight, 110.0, 14.0, th, style);
+        /* Keep main 3D turn arrow in upper area and show compact lane arrows strip neatly underneath */
+        drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
+                       streetView ? 6.0 : 5.0, 80.0, th, style, uScale * 0.84);
+        const double lHalf = hasBadges ? 43.0 : 66.0;
+        const double lLeft = std::max(6.0, arrowCx - lHalf);
+        const double lRight = hasBadges ? std::min(94.0, arrowCx + lHalf) : std::min(162.0, arrowCx + lHalf);
+        drawLanes3d(lanes, lLeft, lRight, 114.0, 87.0, th, style);
     } else {
         drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
                        streetView ? 12.0 : 8.0, streetView ? 112.0 : 108.0, th, style, uScale);
     }
 
     if (hasSpeed && alert) {
-        drawSpeedSign(120.0, 27.0, 21.5, speedLimit, th);
-        drawCameraAlert(120.0, 85.0, 21.0, th);
+        drawSpeedSign(120.0, 24.0, 20.0, speedLimit, th);
+        drawCameraAlert(120.0, 66.0, 18.5, th);
     } else if (hasSpeed) {
-        drawSpeedSign(120.0, 58.0, 24.5, speedLimit, th);
+        drawSpeedSign(120.0, 54.0, 23.5, speedLimit, th);
     } else if (alert) {
-        drawCameraAlert(120.0, 59.0, 24.0, th);
+        drawCameraAlert(120.0, 54.0, 22.5, th);
     }
 }
 
