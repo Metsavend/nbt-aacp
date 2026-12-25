@@ -2542,6 +2542,7 @@ int main(int argc, char** argv) {
                         } else if (hudLayout > 0) {
                             visible(kSymbol, false); visible(kGvArrow, false); clearInst(kGvArrow);
                             clearInst(kLanes); visible(kLanes, false);
+                            visible(kDraw, false);
                             g_6wb3dXf = true;
                             hud3d::renderScene(kDraw, unknown ? -1 : big, n.hasAngle, n.angle, n.exits, n.exitNo,
                                                lanes3d, 0, false, bigLanes3d, hudLayout, true);
@@ -2580,7 +2581,7 @@ int main(int argc, char** argv) {
                             visible(kDraw, false);
                             g_gvRaw = true;
                             hud3d::renderScene(kDraw, unknown ? -1 : big, n.hasAngle, n.angle, n.exits, n.exitNo,
-                                               lanes3d, !g_hudBitmaps ? hl : 0, !g_hudBitmaps && ha, bigLanes3d, hudLayout, true);
+                                               lanes3d, !g_hudBitmaps ? hl : 0, !g_hudBitmaps && ha, bigLanes3d, hudLayout, true, true);
                             g_gvRaw = false;
                             g_inst = kDraw;
                             visible(kDraw, true);
