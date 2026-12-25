@@ -232,13 +232,14 @@ Emulated on a PC only so far (2026-12-16).
 
 ## Updates
 
-Installs another version of NBT Android Auto / CarPlay out of the Windows installer (the `.exe`; any with slots, from 2026-12-07 on). The
-page reads the list at the end of the installer (PyInstaller's) and sends the car only the package's own files, 3.5 of 19 MB; they are in
+Installs another version of NBT Android Auto / CarPlay out of the Windows installer (`.exe`; any with slots, from 2026-12-07 on) or the Python installer archive (`.zip`). The
+page reads the payload list in the browser and sends the car only the package's own files, ~3.5–5 MB; they are in
 there one by one, packed with zlib, with the manifest. The car does what the installer does over SSH (`src/remote/update.hpp`), and shows
 the same lines: everything is checked first (SHA-256 of each file, only names in our own two folders), then it goes into the slot that
 is not running, or the one chosen, marked as not complete until it is, and the next start of the head unit takes it; should that one not
-come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install. A PyInstaller with another
-kind of list: the page says that it cannot read the file.
+come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install.
+
+**Check GitHub for updates (1-click OTA):** When the phone or laptop opening the page has internet access, **Check GitHub** fetches `latest.json` and `nbt-aa-update.zip` from the repository's `ota` branch on `raw.githubusercontent.com` (published automatically by `.github/workflows/build.yml` on each release), verifies SHA-256 in the browser, and loads the package straight into the installer above — reusing the same `/update` A/B slot path without needing a USB stick or ENET cable.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > System > Reboot does, and says what the head unit answered.
 

@@ -166,6 +166,51 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
 
+      # Publish a single-commit orphan `ota` branch (latest.json + nbt-aa-update.zip) so the built-in Web UI
+      # (port 8000, Updates tab) can fetch official releases directly from raw.githubusercontent.com (CORS-enabled)
+      # with 1-click SHA-256 verification — no third-party server or extra secrets needed.
+      - name: Publish OTA branch
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SHORT_SHA: ${{ steps.short.outputs.sha }}
+        run: |
+          pyzip="release/NBT-AndroidAuto-Installer-$VERSION-python.zip"
+          [ -f "$pyzip" ] || exit 0
+          ota_dir="$RUNNER_TEMP/ota-stage"
+          rm -rf "$ota_dir"
+          mkdir -p "$ota_dir"
+          cp "$pyzip" "$ota_dir/nbt-aa-update.zip"
+          python - "$ota_dir/nbt-aa-update.zip" "$ota_dir/latest.json" "$VERSION" "$SHORT_SHA" <<'PY'
+          import hashlib, json, subprocess, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          zip_path, out_path, version, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+          data = zip_path.read_bytes()
+          log = subprocess.check_output(["git", "log", "-n", "6", "--no-merges", "--format=%s"], text=True).splitlines()
+          meta = {
+              "version": version,
+              "commit": commit,
+              "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+              "file": "nbt-aa-update.zip",
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "changes": log,
+          }
+          out_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+          PY
+          (
+            cd "$ota_dir"
+            git init -q -b ota
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add latest.json nbt-aa-update.zip
+            git commit -q -m "ota: $VERSION"
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+            git push --force origin ota:ota
+          )
+
       - name: Build log on failure
         if: failure()
         uses: actions/upload-artifact@v6
