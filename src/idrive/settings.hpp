@@ -72,7 +72,8 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBack, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer, kFlags };
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer,
+            kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlag6waStdHud, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -80,7 +81,8 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
                                      "voice-off","media-to-phone","session-logs","resume-back",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2","touchpad","ssh-server"};
+                                     "decoder.panelpage2","touchpad","ssh-server",
+                                     "hud-hide-arrows","hud-hide-dist","hud-hide-bar","hud-hide-lanes","hud-6wa-std"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
@@ -88,8 +90,8 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
 // the phone that comes); since 2026-12-23 resume-back-off (now resume-back, off by default).
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
                                "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
-                               "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on","hud-modern-3d",
-                               "hud-top-mode","nav-street-name","decoder.screennav","wifi-aa","resume-back-off"};
+                               "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on",
+                               "nav-street-name","decoder.screennav","wifi-aa","resume-back-off"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
 // a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
@@ -133,11 +135,19 @@ const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music 
                            {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"}};
 const int kForwardCount=sizeof(kForwards)/sizeof(kForwards[0]);
 const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=4172;
+// "Elements" (Cluster > Elements, page 81): 2-line checkbox list, each row live (flag absent = shown, flag present = hidden)
+const Forward kHudElements[]={{kFlagHideArrows,"Turn arrows","Show turn arrows and roundabouts in cluster / HUD"},
+                              {kFlagHideDist,"Distance","Show remaining distance to next turn"},
+                              {kFlagHideBar,"Distance bar","Show countdown progress bar approaching turn"},
+                              {kFlagHideLanes,"Lane guidance","Show lane arrows when approaching turn"}};
+const int kHudElemCount=sizeof(kHudElements)/sizeof(kHudElements[0]);
+const unsigned kHudElemList=4510, kHudElemListModel=4511, kHudElemListAction=4512;
 // rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the
-// telephone is always kept (the CarPlay-only call mode only), "Show speed limit" while the directions are off, Dead
+// telephone is always kept (the CarPlay-only call mode only), Cluster sub-options while directions are off, Dead
 // reckoning without the car's GPS
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false}};
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{4180,kFlagNavOff,true},{4200,kFlagNavOff,true},
+                        {4220,kFlagNavOff,true},{4500,kFlagNavOff,true},{3100,kFlagCarGps,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
@@ -192,6 +202,27 @@ const char* const kBmwTitles[]={"Send BACK","Send MENU","Trigger shortcut 8","Do
 const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens iDrive's main menu",
                                "Press button 8 on the user programmable row",
                                "The session will remain on screen"};
+const char* const kHudStyleValues[]={"regular","modern","street","hollow","minimal"};
+const char* const kHudStyleShown[]={"Classic BMW","Modern 3D","Street 3D","Sport Hollow","Minimal Bold"};
+const char* const kHudStyleAbout[]={"Factory BMW 6WA / 6WB cluster and HUD graphics",
+                                    "3D perspective arrows & 3D lanes with extruded bevel",
+                                    "Deep 3D street perspective road & 3D lane guidance",
+                                    "Sport hollow outlined arrows for high visibility",
+                                    "Minimal bold clean arrows without extra clutter"};
+const char* const kHudTopValues[]={"street","eta","rem","etatime","off"};
+const char* const kHudTopShown[]={"Street name","ETA + dist","Remaining","ETA + time","Off"};
+const char* const kHudTopAbout[]={"Show upcoming street name on top line",
+                                  "Show arrival time and distance to destination",
+                                  "Show remaining drive time to destination",
+                                  "Show arrival time and remaining duration",
+                                  "Hide top text line for minimal look"};
+const char* const kHudModeValues[]={"auto","f15","std6wa","mirror05","6wb"};
+const char* const kHudModeShown[]={"Automatic","6WA Colour HUD","6WA Std HUD","6WA HUD 0x05","6WB + HUD"};
+const char* const kHudModeAbout[]={"Auto-detect cluster and HUD layout from vehicle",
+                                   "F11 / F15 6WA full-colour windscreen HUD (0x04/0x05)",
+                                   "2014 F15 6WA standard windscreen HUD (0x05/0x06 + bar)",
+                                   "Plain 6WA scaled onto windscreen HUD (hud-6wa-05)",
+                                   "6WB digital cluster with HUD mirror (hud.on)"};
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
@@ -200,8 +231,12 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
-                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout}};
+                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout},
+                         {"hud-modern-3d","Arrow style",5,0,4180,79,false,kHudStyleValues,kHudStyleShown,kHudStyleShown,kHudStyleAbout},
+                         {"hud-top-mode","Top line",5,0,4200,80,false,kHudTopValues,kHudTopShown,kHudTopShown,kHudTopAbout},
+                         {"cluster-f15-hud","Hardware layout *",5,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeShown,kHudModeAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
+const int kHudStyleChoice=9, kHudTopChoice=10, kHudModeChoice=11;
 // "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
 // ids as a row's from its base
 const unsigned kOverlayRow=4150, kOverlayPage=78;
@@ -275,6 +310,14 @@ static inline int choiceGet(const Choice& c) {
     if(&c==&kChoices[kLayoutChoice])return flagSet(kFlagMini)?2:flagSet(kFlagSplit)?1:0;
     if(&c==&kChoices[kBtChoice])return flagSet(kFlagBtOn)?1:0;
     if(&c==&kChoices[kOverlayChoice])return !flagSet(kFlagPanelAuto)?3:flagSet(kFlagLarge)?2:flagSet(kFlagPanelPage2)?1:0;
+    if(&c==&kChoices[kHudModeChoice]){
+        char p[128];
+        pkgPath("cluster-f15-hud",p,sizeof(p));if(access(p,F_OK)==0)return 1;
+        pkgPath("hud-6wa-std",p,sizeof(p));if(access(p,F_OK)==0)return 2;
+        pkgPath("hud-6wa-05",p,sizeof(p));if(access(p,F_OK)==0)return 3;
+        pkgPath("hud.on",p,sizeof(p));if(access(p,F_OK)==0)return 4;
+        return 0;
+    }
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
     if(read(fd,b,sizeof(b)-1)<0)b[0]=0;
@@ -305,6 +348,18 @@ static inline void choiceSet(const Choice& c,int i) {
     if(&c==&kChoices[kVolumeChoice]){
         flagWrite(kFlagNoVolume,i==2);
         if(i!=1){unlink(path);return;}
+    }
+    if(&c==&kChoices[kHudModeChoice]){
+        char p[128];
+        pkgPath("cluster-f15-hud",p,sizeof(p));unlink(p);
+        pkgPath("hud-6wa-std",p,sizeof(p));unlink(p);
+        pkgPath("hud-6wa-05",p,sizeof(p));unlink(p);
+        pkgPath("hud.on",p,sizeof(p));unlink(p);
+        if(i==1){pkgPath("cluster-f15-hud",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0)close(fd);}
+        else if(i==2){pkgPath("hud-6wa-std",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0)close(fd);}
+        else if(i==3){pkgPath("hud-6wa-05",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){if(write(fd,"0.63,60,51\n",11)!=11){}close(fd);}}
+        else if(i==4){pkgPath("hud.on",p,sizeof(p));int fd=open(p,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){if(write(fd,"0101 02 0\n",10)!=10){}close(fd);}}
+        return;
     }
     if(i==c.def){unlink(path);return;}
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
@@ -358,6 +413,8 @@ static inline bool boxTicked(int i) { return flagSet(kBoxes[i].flag)==kBoxes[i].
 static inline void boxSet(int i,bool ticked) { flagWrite(kBoxes[i].flag,ticked==kBoxes[i].tickedWhenSet); }
 static inline bool forwardTicked(int i) { return flagSet(kForwards[i].flag); }
 static inline bool forwardPush(int row) { if(row<0||row>=kForwardCount)return false;flagWrite(kForwards[row].flag,!forwardTicked(row));return true; }
+static inline bool hudElemTicked(int i) { return !flagSet(kHudElements[i].flag); }
+static inline bool hudElemPush(int row) { if(row<0||row>=kHudElemCount)return false;flagWrite(kHudElements[row].flag,hudElemTicked(row));return true; }
 static inline bool greyed(unsigned checkbox) {   // when any of its rows says so
     for(int j=0;j<kGreyedCount;++j)if(kGreyed[j].checkbox==checkbox&&flagSet(kGreyed[j].flag)==kGreyed[j].set)return true;
     return false;
@@ -368,6 +425,9 @@ static inline bool resetAll() {
     for(int i=0;i<kFlags;++i){pkgPath(kFlagFile[i],path,sizeof(path));unlink(path);}
     for(size_t i=0;i<sizeof(kOldFlags)/sizeof(kOldFlags[0]);++i){pkgPath(kOldFlags[i],path,sizeof(path));unlink(path);}
     for(int c=0;c<kChoiceCount;++c){pkgPath(kChoices[c].file,path,sizeof(path));unlink(path);}
+    pkgPath("hud-6wa-05",path,sizeof(path));unlink(path);
+    pkgPath("hud-6wa-std",path,sizeof(path));unlink(path);
+    pkgPath("cluster-f15-hud",path,sizeof(path));unlink(path);
     pkgPath(kGain.file,path,sizeof(path));unlink(path);
     ramFile(kGainLive,false);
     const Choice dpi=dpiChoice();

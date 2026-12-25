@@ -266,9 +266,11 @@ const unsigned kSettingsState=40, kSystemState=42, kResetState=44;
 const unsigned kPageBit=1024;
 const struct { unsigned state; const char* name; } kPages[]={{65,"connections focus"},{66,"display focus"},{67,"sound focus"},
     {68,"interaction focus"},{58,"navigation focus"},{77,"developer options focus"},{74,"overlay focus"},{70,"usb devices focus"},
-    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"}};
+    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"},
+    {83,"cluster focus"},{81,"hud elements focus"}};
 const int kPageCount=sizeof(kPages)/sizeof(kPages[0]);
-const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9, kForwardPageBit=kPageBit<<10, kOverlayPageBit=kPageBit<<6;
+const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9, kForwardPageBit=kPageBit<<10, kOverlayPageBit=kPageBit<<6,
+               kClusterPageBit=kPageBit<<12, kHudElemPageBit=kPageBit<<13;
 // The ticks of the lists: iDrive's own checkbox pictures (PreinstImageID), and the check mark of a selection page's
 // chosen option with its empty picture. rulesLink() reads them from the car's widget file by the widgets' names
 // (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
@@ -998,14 +1000,15 @@ struct PictureCell : bmw::Variant::Box {
     Box* clone() const { return new PictureCell(id); }
 };
 // the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction
-const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
+const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3,
+                                       kClusterPageBit,kClusterPageBit,kClusterPageBit};
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];
     RowSlot rowSlots[kChoiceCount];
     PageSlot pageSlots[kPageCount];
     int shownChoice[kChoiceCount];
-    int shownOverlayRow, shownForwards;        // page 74's first row (its value), page 50's ticks (-1: not sent yet)
+    int shownOverlayRow, shownForwards, shownHudElems;        // page 74's first row (its value), page 50 / 81 ticks (-1: not sent yet)
     int shownRow[kChoiceCount];                // the value each row's list shows (-1: not sent yet)
     unsigned shownUsb, shownForget, shownBt;   // the device lists as last sent: a sum over their rows (0: not yet)
     unsigned manageBtUses;                     // "Manage Bluetooth devices": its focus events used so far
@@ -1038,7 +1041,7 @@ public:
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
         for(int c=0;c<kChoiceCount;++c){shownChoice[c]=shownRow[c]=-1;rowSlots[c].e=this;rowSlots[c].c=c;}
         for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
-        shownOverlayRow=shownForwards=-1;
+        shownOverlayRow=shownForwards=shownHudElems=-1;
         shownUsb=shownForget=shownBt=0;manageBtUses=0;
         shownGain=-1;shownDpi=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
@@ -1087,6 +1090,7 @@ public:
             shownGain=shownDpi=-1;
             if(menuMask&kOverlayPageBit)shownOverlayRow=-1;
             if(menuMask&kForwardPageBit)shownForwards=-1;
+            if(menuMask&kHudElemPageBit)shownHudElems=-1;
         }
         const unsigned lt=g_phoneKind==2?kTxtListenCarPlay:g_phoneKind==1?kTxtListenAndroid:kTxtListenAny;
         if(lt!=shownListenText){bmw::TextID tl(lt);app->updateModel(kListenTextModel,tl);shownListenText=lt;}
@@ -1100,6 +1104,7 @@ public:
         }
         overlayRow();
         forwardRows();
+        hudElemRows();
         {   // "Audio gain": the gauge's value in dB and its text
             const int v=choiceGet(kGain);
             if(v!=shownGain){
@@ -1174,6 +1179,21 @@ public:
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(kForwardListModel,t);
+    }
+    // "Elements" (Cluster > Elements, page 81): 2-line checkbox list, each row live
+    void hudElemRows() {
+        int now=0;
+        for(int r=0;r<kHudElemCount;++r)if(hudElemTicked(r))now|=1<<r;
+        if(now==shownHudElems)return;
+        shownHudElems=now;
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
+        for(unsigned r=0;r<(unsigned)kHudElemCount;++r){
+            m[0][r].obj=new PictureCell(now>>r&1?g_tickOn:g_tickOff);
+            m[1][r].obj=textCell(kHudElements[r].title);
+            m[2][r].obj=textCell(kHudElements[r].about);
+        }
+        bmw::DataTableBase t(m,3);
+        app->updateModel(kHudElemListModel,t);
     }
     // a selection page's list: per option the check mark (at the chosen one), its name and what it does (a row of two
     // lines with our rule "Choice")
@@ -1522,6 +1542,17 @@ public:
         e->lastBoxMs=tm;
         if(!listRow(p,"forward buttons: row pushed",&row)||!forwardPush(row))return true;
         plog("  ticked now",forwardTicked(row)?1:0);
+        e->showModels(false);
+        return true;
+    }
+    static bool hudElemListAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        const long long tm=now_ms();
+        int row;
+        if(tm-e->lastBoxMs<300){plog("tick ignored: pressed just before",(int)kHudElemListAction);return true;}
+        e->lastBoxMs=tm;
+        if(!listRow(p,"hud elements: row pushed",&row)||!hudElemPush(row))return true;
+        plog("  hud element shown now",hudElemTicked(row)?1:0);
         e->showModels(false);
         return true;
     }
@@ -4243,10 +4274,11 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         }
     }
     bmw::ActionDelegate onOverlayRow={&entry,&Entry::overlayRowAction},onOverlayOpened={&entry,&Entry::overlayRowOpened},
-                        onForward={&entry,&Entry::forwardListAction};
+                        onForward={&entry,&Entry::forwardListAction},onHudElem={&entry,&Entry::hudElemListAction};
     app->addHandler(kOverlayRow+2,onOverlayRow);
     app->addHandler(kOverlayRow+5,onOverlayOpened);
     app->addHandler(kForwardListAction,onForward);
+    app->addHandler(kHudElemListAction,onHudElem);
     bmw::ActionDelegate onUsbList={&entry,&Entry::usbListAction},onForgetList={&entry,&Entry::forgetListAction},
                         onForgetOk={&entry,&Entry::forgetOk},onBtList={&entry,&Entry::btListAction},onManageBt={&entry,&Entry::manageBtAction};
     app->addHandler(kUsbListAction,onUsbList);
