@@ -731,6 +731,19 @@ void bar(int value, unsigned inst = kBar) {
     b.push_back(0); b.push_back(0); b.push_back((uint8_t)(value >> 8)); b.push_back((uint8_t)value);   // i32 value
     b.push_back(2); send(0x227, b);
 }
+// fkt 0x229: configure progress-bar range (0..255, step 1) — required on 2014 F15 CN 6WA Standard HUD (0x0B)
+// before fkt 0x227 will move the bar off 100%. Exact 18-byte payload verified on car with nbt_knob --trace.
+void barRange(unsigned inst) {
+    static const uint8_t tail[16] = {
+        0x00,
+        0x00, 0x00, 0x00, 0x00, 0x02,
+        0x00, 0x00, 0x00, 0xFF, 0x02,
+        0x00, 0x00, 0x00, 0x01, 0x02
+    };
+    std::vector<uint8_t> b; put16(b, inst);
+    b.insert(b.end(), tail, tail + sizeof(tail));
+    send(0x229, b);
+}
 void text(unsigned inst, const std::string& iso) {
     std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: š, Ž wrong; cluster_text.hpp)
     for (size_t i = 0; i < iso.size(); ++i) b.push_back((uint8_t)iso[i]);
@@ -2703,7 +2716,12 @@ int main(int argc, char** argv) {
                     if (!layout.street) {
                         if (!hideBar && ph >= 3 && btype != 3) {
                             const int v = gvBar(n.dist);
-                            if (!barShown) { stdHudSubs(true); visible(layout.bar, true); barShown = true; }
+                            if (!barShown) {
+                                stdHudSubs(true);
+                                visible(layout.bar, true);
+                                if (layout.bar == 0x16) barRange(0x0B);   // 2014 F15 CN: init 0x0B HUD bar range (0..255, step 1) before fkt 227
+                                barShown = true;
+                            }
                             if (v != lastBar) {
                                 bar(v, layout.bar);
                                 if (layout.bar == 0x16) bar(v, 0x0B);   // 2014 F15 CN: 0x0B is HUD bar (fkt 226 under 0x01), 0x16 is cluster bar
