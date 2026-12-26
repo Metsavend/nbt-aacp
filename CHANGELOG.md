@@ -4,6 +4,52 @@ Versions are named after the build date of the installer payload. Since 2026-12-
 GitHub build's name (`2026.12.07.17-b345a1ff`: UTC date, run number, commit) with `+CLEAN` or `+DIRTY`; iDrive's
 Settings > About shows it for each slot.
 
+## Next release
+
+Mostly fixes for things you reported, less CPU, and 6WA clusters that set themselves up. "Car" below means the thing itself was
+seen in a car, "host" that it was only tested on a PC or in the emulator.
+
+### Cluster and head-up display
+
+- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (right half or all the way
+  across), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
+  `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 with the full 6WA; an X3
+  F25 with the files still set), the right half one not driven yet.
+- **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+- **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
+  by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
+- **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
+  favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
+- **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
+  up over it and stayed (found by bartekbilin, discussion 40): host.
+
+### Early NBT software (2012, early 2013)
+
+- **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
+  4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
+  JayJay3071/nbt-android-auto #203): host.
+- **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
+  in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
+
+### Phone and Wi-Fi
+
+- **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
+  sent again for a duplicate and drop it (from Metsavend's #308): host.
+- **Android Auto with the car's GPS: the map points the right way.** The heading was up to 105 degrees off. It is read as
+  CarPlay reads it now and checked against the way driven; the `AA_GPS` log line says how the car counts, never a heading
+  (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
+- **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
+  then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+
+### Under the hood
+
+- **Less CPU, with or without a phone.** The controller program read the whole of `/fs/ram3` 50 times a second for its flag
+  files, now only when something in it has changed. In the emulator the car's RAM disk driver needs 60 % less for it and the
+  program 50 % less: host.
+- **Uninstall leaves HU Tool's `srm.cfg` alone,** the file that opens SSH on port 31. It only deletes our own now (found by
+  buzzer, discussion 294): host.
+- **Save logs:** `overview.txt` lists the CPU time of every thread.
+
 ## 2026.12.25.154
 
 The build before the last three changes (fc1b5bbd) was driven in an F10 for 24 minutes on wireless CarPlay without a fault.

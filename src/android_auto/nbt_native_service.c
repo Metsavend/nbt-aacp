@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <utime.h>
 #include <dirent.h>
 #include <strings.h>
 #include "nbt_devices.h"
@@ -259,6 +260,8 @@ static char g_last_state[32];
 
 static void report(const char* state, unsigned session)
 {
+    static char last[128];
+    char text[128];
     struct statvfs ram;
     FILE* f;
     if (statvfs(".", &ram) || ram.f_bavail < ram.f_blocks / 2) {   /* first: on a full disk the state could not be written */
@@ -274,13 +277,16 @@ static void report(const char* state, unsigned session)
         fclose(f);
         rename("status.tmp", "status.txt");
     }
-    f = fopen(HMI_STATE_FILE ".tmp", "w");
-    if (f) {
-        fprintf(f, "state=%s\nphone=%d\nsession=%u\nreboot=%d\nkind=%s\n", state, g_phone_present, session, g_reboot,
-                g_phone_kind == 2 ? "carplay" : g_phone_kind == 1 ? "android" : "none");
-        fclose(f);
-        chmod(HMI_STATE_FILE ".tmp", 0644);
-        rename(HMI_STATE_FILE ".tmp", HMI_STATE_FILE);
+    snprintf(text, sizeof(text), "state=%s\nphone=%d\nsession=%u\nreboot=%d\nkind=%s\n", state, g_phone_present, session,
+             g_reboot, g_phone_kind == 2 ? "carplay" : g_phone_kind == 1 ? "android" : "none");
+    /* the same again: only its time, so /fs/ram3 stays unchanged (nbt_knob reads the directory again at each change) */
+    if ((strcmp(text, last) || utime(HMI_STATE_FILE, 0)) && (f = fopen(HMI_STATE_FILE ".tmp", "w")) != 0) {
+        fputs(text, f);
+        if (fclose(f) == 0) {   /* else the disk is full: the next report tries again */
+            chmod(HMI_STATE_FILE ".tmp", 0644);
+            rename(HMI_STATE_FILE ".tmp", HMI_STATE_FILE);
+            strcpy(last, text);
+        }
     }
     snprintf(g_last_state, sizeof(g_last_state), "%s", state);
     g_last_report = ms();

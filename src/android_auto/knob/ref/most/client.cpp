@@ -133,12 +133,13 @@ bool Client::start(const char* clientName) {
     dsi_.setDetachCallback(&Client::detachedTramp);
     // NBT-Project change: the original NBT registers the server as MOSTSubSystemIntel.DSYSMOSTServer (stock processes run
     // with --mapMOSTSubSystem.DSYSMOSTServer=MOSTSubSystemIntel.DSYSMOSTServer) and HmiMain3D's own proxy opens it with
-    // version 4.4 (push 4; push 4 before the DSYSMOSTServer client init at 0x8f79105). Overrides: NBT_MOST_ROLE,
-    // NBT_MOST_MAJOR, NBT_MOST_MINOR.
+    // version 4.4 (push 4; push 4 before the DSYSMOSTServer client init at 0x8f79105). We ask for 4.3, what early software
+    // has (F31 02/2013, JayJay3071/nbt-android-auto#203: 4.4 never attached): BMW's servicebroker gives a client any server
+    // of the same major whose minor is not below the asked one. Overrides: NBT_MOST_ROLE, NBT_MOST_MAJOR, NBT_MOST_MINOR.
     const char* role = getenv("NBT_MOST_ROLE");
     if (!role || !*role) role = "MOSTSubSystemIntel";
     int major = getenv("NBT_MOST_MAJOR") ? atoi(getenv("NBT_MOST_MAJOR")) : 4;
-    int minor = getenv("NBT_MOST_MINOR") ? atoi(getenv("NBT_MOST_MINOR")) : 4;
+    int minor = getenv("NBT_MOST_MINOR") ? atoi(getenv("NBT_MOST_MINOR")) : 3;
     printf("[MOST] opening %s.%s %d.%d\n", role, kServerInterface, major, minor);
     if (!dsi_.open(kServerInterface, role, major, minor)) {
         printf("[MOST] DSI open FAILED: no MOST messages for any consumer\n");

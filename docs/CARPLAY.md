@@ -333,10 +333,15 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 without a fix. The speed comes from the car when it changes: without a change it counts as the same for 10 s while
 driving and without limit at 0. A gear not known is sent as R while the wheels turn backwards (626), else as D:
 a manual gearbox says 15 in every gear (car 2026-12-15). **Heading:** iDrive 4 counts it 0..255 for a whole turn, counter-clockwise (BimmerGestalt, `CarLocationProvider.kt`). The
-plugin's line takes the number as degrees (Android Auto's behaviour, left as it is), up to 105 degrees wrong; nbt_carplay
-takes the number back out and scales it. It checks that against the way driven (straight pieces of 25 m, forwards) and
+plugin's line takes the number as degrees and stays so; nbt_carplay takes the number back out and scales it. It checks that
+against the way driven (straight pieces of 25 m, forwards) and
 changes to degrees or clockwise when those fit clearly better, or to the way driven when nothing fits; the status file's
-`heading:` line says which, and how far off it is. A heading or speed that is not known is left empty in the
+`heading:` line says which, and how far off it is. Android Auto reads it the same way, with the same code
+(`src/android_auto/aa_heading.h`, one file for both; the gear from `nbt-aa-vehicle` for reverse) and sends that bearing,
+the last one known when a line has none, no bearing before the first; its log says which way of counting it took (`AA_GPS`)
+when that is settled and when it changes. Android Auto's reading: car (2026-12-25, a BMW F10 with the original NBT,
+NBT_O16255A, a current Samsung Android phone on the USB cable, the option ticked, guiding): right on the phone's map while
+driving, by eye, no log read; reversing and a car that counts another way not driven. A heading or speed that is not known is left empty in the
 RMC. Satellites, HDOP and the age are not in the car's data
 (08, 1.0). The time is the head unit's clock; the log says so when that is not set.
 

@@ -44,9 +44,9 @@ The shared service:
   service refuses to overwrite a slot marked `unproven` with the exact same staged `version` (keeping `unproven`
   intact), and `install auto` skips re-installing the same version over an already valid selected slot (unless
   upgrading from non-SRM to SRM).
-- `uninstall`: removes `/var/opt/sys/srm.cfg` first (so a later boot never preloads a missing guard), then the guard
-  and legacy hook, then `Plugins/NbtAndroidAuto`, `NbtAndroidAutoRT`, and finally the staging directory with the
-  request, followed by `sync()`. No reboot is required for the current boot: the service runs before the plugin is
+- `uninstall`: removes `/var/opt/sys/srm.cfg` first if it names our guard (so a later boot never preloads a missing
+  guard; any other `srm.cfg`, e.g. HU Tool's for SSH on port 31, stays), then the guard and legacy hook, then
+  `Plugins/NbtAndroidAuto`, `NbtAndroidAutoRT`, and finally the staging directory with the request, followed by `sync()`. No reboot is required for the current boot: the service runs before the plugin is
   loaded, and the next boot has no SRM/plugin files.
 
 After an install the target slot is fresh: no `proven`, no `unproven`; the guard/loader marks it `unproven` when it

@@ -1,8 +1,9 @@
 # One job on a GitHub-hosted Windows runner, as on a PC: builds every program of the package on each push with
 # scripts/build_all.py (the QNX SDP 6.5.0 Windows toolchain) and uploads them and the Windows installer (.exe,
 # double-click) as two artifacts (docs/DEVELOPMENT.md, "Building on GitHub"). On the default branch it also publishes a
-# release: that installer and the Python installer with its payload (ZIP), no sources (GitHub adds its source archives
-# itself), described by the commits since the previous release.
+# pre-release: that installer and the Python installer with its payload (ZIP), no sources (GitHub adds its source
+# archives itself), described by the commits since the previous one. Once it has proven itself, one of us makes it the
+# latest release by hand.
 #
 # Everything build_all.py needs in local/ comes from one encrypted archive, local.7z: the same files as on a PC
 # (QNX650/, qnxconfig/, hmi-libs/, pem/, password.txt). Two secrets (Settings > Secrets and variables > Actions >
@@ -170,7 +171,7 @@ jobs:
             echo
             git log --no-merges --format="- [%h](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/%H) %s" $range
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
 
       - name: Build log on failure
         if: failure()

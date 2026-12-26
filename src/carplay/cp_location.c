@@ -11,6 +11,7 @@
 #include <string.h>
 #include <time.h>
 #include "cp_location.h"
+#include "../android_auto/aa_heading.h"
 
 enum {
     FRESH_MS = 5000,          /* the plugin writes a line at each change, about once a second while driving */
@@ -20,9 +21,6 @@ enum {
     STOP_LAG_MS = 1500,       /* the wheels may turn this long after the speed says 0 */
     SPEED_FRESH_MS = 10000,   /* the speed comes when it changes: moving, the same speed is believed this long */
     YAW_FRESH_MS = 1000,
-    LEG_M = 25,               /* a straight piece of the way to check the heading against, driven within LEG_MS */
-    LEG_MS = 10000,
-    H_CHECKS = 3,             /* pieces before another way of counting is taken */
     DR_WAIT_MS = 600          /* a fix waits this long for the wheels' records */
 };
 
@@ -209,93 +207,63 @@ static void feed_dr(struct loc* l, long long now)
 
 /* ---- the heading ---- */
 
-static double apart(double a, double b)   /* 0..180 */
-{
-    const double d = fabs(fmod(a - b, 360.0));
-    return d > 180 ? 360 - d : d;
-}
+/* aa_heading.h's numbers are cp_location.h's: does not compile when they are not */
+typedef char loc_h_is_ah[(int)LOC_H_256 == (int)AH_256 && (int)LOC_H_DEG == (int)AH_DEG &&
+                         (int)LOC_H_256_CW == (int)AH_256_CW && (int)LOC_H_DEG_CW == (int)AH_DEG_CW &&
+                         (int)LOC_H_WAY == (int)AH_WAY ? 1 : -1];
 
-/* the car's number as a course, clockwise from north */
-static double heading_as(double raw, int how)
+/* the line's course by the rules shared with Android Auto (aa_heading.h) on the state in struct loc; < 0 none */
+static double heading_read(struct loc* l, long long at, const struct loc_fix* f)
 {
-    const double turn = how == LOC_H_256 || how == LOC_H_256_CW ? raw * 1.40625 : raw;
-    return fmod(how == LOC_H_256 || how == LOC_H_DEG ? 720.0 - turn : turn, 360.0);
-}
-
-static void heading_use(struct loc* l, int how)
-{
-    const int was = l->heading, cw = how == LOC_H_256_CW || how == LOC_H_DEG_CW;
-    if (was == how)
-        return;
-    l->heading = how;
-    l->course = -1;
-    l->dr.bend.on = l->dr.heading_ok = 0;
-    if (how != LOC_H_WAY && cw != (was == LOC_H_256_CW || was == LOC_H_DEG_CW))
-        l->dr.sign = l->dr.agree[0] = l->dr.agree[1] = 0;   /* the yaw's sign was learned from a mirrored heading */
-}
-
-/* a straight piece driven forwards: where the positions went against each way of counting the heading */
-static void heading_check(struct loc* l, long long at, const struct loc_fix* f, double raw)
-{
-    const double y = (f->lat_e7 - l->leg.lat_e7) * 1e-7 * 111194.93,
-                 x = (f->lon_e7 - l->leg.lon_e7) * 1e-7 * 111194.93 * cos(f->lat_e7 * 1e-7 * 0.017453292519943295);
-    int i, best = -1;
-    if (l->dr.reverse || (f->speed >= 0 && f->speed < 2)) {
-        l->leg.on = 0;
-        return;
+    const int was = l->heading;
+    struct aa_heading h;
+    double course;
+    h.course = l->course;
+    h.heading = l->heading;
+    h.degrees = l->degrees;
+    h.way = l->way;
+    memcpy(h.off, l->h_off, sizeof(h.off));
+    h.weight = l->h_weight;
+    h.checks = l->h_checks;
+    h.leg.on = l->leg.on;
+    h.leg.at = l->leg.at;
+    h.leg.lat_e7 = l->leg.lat_e7;
+    h.leg.lon_e7 = l->leg.lon_e7;
+    h.leg.raw = l->leg.raw;
+    course = aa_heading_read(&h, at, f->lat_e7, f->lon_e7, f->speed, f->course, l->dr.reverse);
+    l->course = h.course;
+    l->heading = h.heading;
+    l->degrees = h.degrees;
+    l->way = h.way;
+    memcpy(l->h_off, h.off, sizeof(l->h_off));
+    l->h_weight = h.weight;
+    l->h_checks = h.checks;
+    l->leg.on = h.leg.on;
+    l->leg.at = h.leg.at;
+    l->leg.lat_e7 = h.leg.lat_e7;
+    l->leg.lon_e7 = h.leg.lon_e7;
+    l->leg.raw = h.leg.raw;
+    if (l->heading != was) {
+        const int cw = l->heading == LOC_H_256_CW || l->heading == LOC_H_DEG_CW;
+        l->dr.bend.on = l->dr.heading_ok = 0;
+        if (l->heading != LOC_H_WAY && cw != (was == LOC_H_256_CW || was == LOC_H_DEG_CW))
+            l->dr.sign = l->dr.agree[0] = l->dr.agree[1] = 0;   /* the yaw's sign was learned from a mirrored heading */
     }
-    if (l->leg.on && at - l->leg.at <= LEG_MS && (raw < 0 || apart(raw * 1.40625, l->leg.raw * 1.40625) <= 8)) {
-        if (x * x + y * y < (double)LEG_M * LEG_M)
-            return;
-        l->way = fmod(atan2(x, y) * 57.29577951308232 + 360.0, 360.0);
-        if (raw >= 0) {
-            l->h_weight = l->h_weight * 0.9 + 1;
-            ++l->h_checks;
-            for (i = 0; i < 4; ++i) {
-                l->h_off[i] = l->h_off[i] * 0.9 + apart(heading_as((raw + l->leg.raw) / 2, i), l->way);
-                if (!(l->degrees && (i == LOC_H_256 || i == LOC_H_256_CW)) && (best < 0 || l->h_off[i] < l->h_off[best]))
-                    best = i;
-            }
-            if (l->h_checks >= H_CHECKS) {
-                if (l->h_off[best] > 30 * l->h_weight)
-                    heading_use(l, LOC_H_WAY);
-                else if (l->heading == LOC_H_WAY || l->h_off[best] + 10 * l->h_weight < l->h_off[l->heading])
-                    heading_use(l, best);   /* clearly better: near north and south several fit */
-            }
-        }
-    }
-    l->leg.on = 1;
-    l->leg.at = at;
-    l->leg.lat_e7 = f->lat_e7;
-    l->leg.lon_e7 = f->lon_e7;
-    l->leg.raw = raw;
+    return course;
 }
 
 void loc_gps(struct loc* l, long long at, const struct loc_fix* line)
 {
-    struct loc_fix g = *line;
-    const struct loc_fix* f = &g;
-    const double raw = line->course < 0 ? -1 : line->course > 0 ? 360.0 - line->course : 0;   /* the car's own number */
+    struct loc_fix f = *line;
     if (l->dr_fix.at)
         feed_dr(l, l->dr_fix.at + DR_WAIT_MS);   /* the one before still waits */
-    if (raw > 255.5 && !l->degrees) {
-        l->degrees = 1;
-        if (l->heading == LOC_H_256)
-            heading_use(l, LOC_H_DEG);
-    }
-    heading_check(l, at, line, raw);
-    if (l->heading == LOC_H_WAY)
-        g.course = l->way;
-    else if (raw >= 0)
-        g.course = heading_as(raw, l->heading);
-    l->fix = *f;
+    f.course = heading_read(l, at, line);
+    l->fix = f;
     l->fix_at = at;
     l->fix_known = 1;
     ++l->win_fix;
-    if (f->course >= 0)
-        l->course = f->course;
     l->dr_fix.at = at;
-    l->dr_fix.f = *f;
+    l->dr_fix.f = f;
 }
 
 static void direction(struct loc* l, long long at, int reverse)
@@ -538,9 +506,7 @@ int loc_report(struct loc* l, char* out, unsigned size, long long now)
     else
         put(out, size, &at, "gps: absent (no line from the plugin yet)\n");
     if (l->course >= 0) {
-        static const char* const how[] = {"0..255 counter-clockwise", "degrees counter-clockwise", "0..255 clockwise",
-                                          "degrees clockwise", "not used, the way driven instead"};
-        put(out, size, &at, "heading: %.0f (the car's number: %s)", l->course, how[l->heading]);
+        put(out, size, &at, "heading: %.0f (the car's number: %s)", l->course, aa_heading_how(l->heading));
         if (l->way >= 0)
             put(out, size, &at, ", last straight driven %.0f", l->way);
         if (l->h_checks && l->heading != LOC_H_WAY)

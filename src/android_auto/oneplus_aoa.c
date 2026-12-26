@@ -43,13 +43,14 @@ static int window_active(void) {
     static const char* const paths[] = {
         "/opt/mm/bin/aoap-switch", "/fs/sda0/opt/mm/bin/aoap-switch",
         "/opt/mm/bin/devc-serusb-aoap", "/fs/sda0/opt/mm/bin/devc-serusb-aoap"
-    };   /* the paths accessory_window always covers (io-fs-media no longer: car 2026-11-12, Bluetooth audio) */
+    };   /* the paths accessory_window always covers (io-fs-media no longer: car 2026-11-12, Bluetooth audio); early NBT
+          * software (001_007_033) has neither program */
     unsigned i;
     if (geteuid() != 0) return 0;
     for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
         int fd = open(paths[i], O_RDONLY);
         if (fd >= 0) { close(fd); return 0; }
-        if (errno != EACCES) return 0;
+        if (errno != EACCES && errno != ENOENT) return 0;
     }
     return 1;
 }

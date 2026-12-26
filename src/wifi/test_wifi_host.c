@@ -714,7 +714,7 @@ static void test_ap(void)
     {
         unsigned char eth[100], back[300];
         unsigned long long pn = 0;
-        int r;
+        int r, seq;
         memcpy(eth, IPHONE, 6);
         memcpy(eth + 6, BSSID, 6);
         eth[12] = 0x86;
@@ -726,6 +726,7 @@ static void test_ap(void)
         check("Ethernet frame to the iPhone: QoS data, FromDS, CCMP with the TK, MCS 7",
               r == 26 + 8 + 10 && g_out[0].f[0] == 0x88 && (g_out[0].f[1] & 0x42) == 0x42 &&
               !memcmp(back + 26 + 6, "\x86\xdd", 2) && g_out[0].rate == 12 + 7 && pn == 1);
+        seq = g_out[0].f[22] | g_out[0].f[23] << 8;
         memcpy(eth, "\x01\x00\x5e\x00\x00\xfb", 6);
         g_nout = 0;
         ap_from_stack(&ap, eth, 24);
@@ -733,6 +734,7 @@ static void test_ap(void)
         check("multicast (mDNS) to the one station: unicast to it under the TK, ACKed, the IP packet unchanged",
               r == 26 + 8 + 10 && !g_out[0].mcast && !memcmp(g_out[0].f + 4, IPHONE, 6) &&
               !memcmp(back + 26 + 8, "\x60ipv6-data", 10));
+        check("the next frame has the next sequence number", (g_out[0].f[22] | g_out[0].f[23] << 8) == seq + 16);
         (void)gtk;
         memcpy(eth, "\x5a\x00\x00\x00\x00\x01", 6);
         g_nout = 0;

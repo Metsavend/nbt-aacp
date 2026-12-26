@@ -76,7 +76,7 @@ def tool(name):
 # the only functions the plugin's loader may take from outside (all in libc.so.3, which iDrive itself runs on)
 LOADER_IMPORTS = {"access", "chmod", "close", "closedir", "dlopen", "dlsym", "fsync", "lstat", "memcpy", "mkdir",
                   "open", "opendir", "pathmgr_symlink", "pathmgr_unlink", "read", "readdir", "rename", "rmdir",
-                  "snprintf", "stat", "strcmp", "strlen", "strncmp", "sync", "unlink", "write"}
+                  "snprintf", "stat", "strcmp", "strlen", "strncmp", "strstr", "sync", "unlink", "write"}
 
 
 def loader_command(qcc, output):

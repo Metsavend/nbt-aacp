@@ -35,6 +35,24 @@ inline bool listsC01(const uint8_t* d, size_t len) {
     return false;
 }
 
+// Where the last range of the FktIDs answer that holds a C0x starts: C00, C01, C03; 0 none. It tells the 6WAs apart (ghreyy59,
+// PR 304). In the 82 log files of the discussions, each cluster's the same at every start:
+//   C00-C07  F10, F11, F15, F25: the display all the way across, the colour layout (area 0x15 = 286 x 150), also on
+//            tofandao-stack's F10 at the starts where it refused 0x15
+//   C01-C0A  F30, F31, F34, F36, F82: the display on the right half, a car with a head-up display (the 4 whose form says). A 6WB's too
+//   C03-C0A  logisk's F31 and Shadow-Ulli's car: the same without a head-up display
+inline unsigned listStart(const uint8_t* d, size_t len) {
+    const size_t nvals = (len * 2) / 3;
+    unsigned found = 0;
+    for (size_t k = 1; k + 1 < nvals; k += 2) {
+        const size_t b = (3 * k) / 2;   // k is odd: a range's start is a low nibble and a byte
+        const unsigned s = (((unsigned)d[b] & 0x0Fu) << 8) | d[b + 1];
+        if ((s & 0xFF0u) == 0xC00u) found = s;
+    }
+    return found;
+}
+enum { kWideList = 0xC00 };
+
 // a C04 answer's op as c04 below: 1 ResultAck (D), 0 an error (9 ErrorAck, F Error), -1 not an answer (A ProcessingAck, ...)
 inline int c04Answer(int op) { return op == 0xD ? 1 : (op == 0x9 || op == 0xF) ? 0 : -1; }
 
@@ -55,5 +73,48 @@ inline int colourLayout(int op, const uint8_t* d, size_t len) {
     const size_t at = len >= 7 ? 3 : 2;
     return ((d[at] << 8) | d[at + 1]) == 286 && ((d[at + 2] << 8) | d[at + 3]) == 150 ? 1 : 0;
 }
+
+// A refusal to ask again after: an ErrorAck (9). A plain 6WA refuses with an Error (F, after 70 ms: 3 cars' logs) and
+// keeps its answer; the clusters that have this layout refused with an ErrorAck [00 15 ..] after 225 ms at some starts and
+// answered 286 x 150 at others (discussion 102: tofandao-stack, denisvmedia).
+inline bool askAgain(int op) { return op == 0x9; }
+
+// The cluster answered neither question: it was not awake yet (GeorJon4's F25, discussion 287: "FktIDs=0 C01=0
+// C04(17)=-1" at one start, answers at the next), so it is asked again before it counts as a 6WB.
+inline bool silent(bool fktDone, int c04) { return !fktDone && c04 < 0; }
+
+// The 6WB's navigation area 0x17 answered with its size (ResultAck). On a cluster forced to 6WA that means a 6WB whose head
+// unit's navigation draws a 6WA's areas, by its coding (znaximus' F30, a retrofit in an F11, discussion 156): it shows
+// 0x05 / 0x06, not a 6WA's wide area. Not found by itself: CichyBobo's car (42) answers like znaximus' to every question,
+// and its report says that the guidance works as a 6WB's.
+inline bool has17(int op, const uint8_t* d, size_t len) { return op == 0xD && len >= 6 && d[0] == 0x00 && d[1] == 0x17; }
+
+// The device has no such block (MOST error 01, "FBlock not available"): it is not the cluster. ErrorAck (9): our first two
+// bytes, then the code; Error (F): the code first. T3GGS' F26 got it from 0101 for every command, the cluster was 0102
+// (discussion 287)
+inline bool notHere(int op, const uint8_t* d, size_t len) {
+    return (op == 0x9 && len >= 3 && d[2] == 0x01) || (op == 0xF && len >= 1 && d[0] == 0x01);
+}
+// A refused (ErrorAck) command to a field that every plain 6WA has: the street, distance, unit and arrow areas. In the
+// 82 log files of the discussions only two cars refuse those, both of the kind with the colour layout, drawn with the plain one
+// (tofandao-stack's F10, 102, and GeorJon4's F25, 287: that one at another address, see notHere); no plain 6WA does.
+inline bool plainRefused(unsigned fkt, const uint8_t* d, size_t len) {
+    if (len < 2 || d[0] != 0x00 || notHere(0x9, d, len) || (fkt != 0x210 && fkt != 0x204 && fkt != 0x220 && fkt != 0x21D)) return false;
+    return (d[1] >= 0x02 && d[1] <= 0x06) || d[1] == 0x09 || d[1] == 0x0A;
+}
+enum { kRefusals = 3 };   // so many in one guidance: the other layout
+
+// The size of the drawing area the cluster tells the navigation (52/00 fkt CFF, [01][h][w][..]) whenever the guidance
+// moves between the head-up display (184 x 94) and the cluster (226 x 160) (Deadlesszombie's F82, discussion 268). Only the
+// cluster's own word counts (from 0101, a SetGet, op 2): what the navigation holds before that is not known, and a 6WA
+// without a HUD must keep its size
+inline bool navSize(const uint8_t* d, size_t len, int& w, int& h) {
+    if (len < 5) return false;
+    const int hh = (d[1] << 8) | d[2], ww = (d[3] << 8) | d[4];
+    if (hh < 40 || hh > 400 || ww < 80 || ww > 600) return false;
+    w = ww; h = hh;
+    return true;
+}
+inline bool hudSized(int w, int h) { return w > 0 && w <= 200 && h > 0 && h <= 120; }
 
 }  // namespace cdetect

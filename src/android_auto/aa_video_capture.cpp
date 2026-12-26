@@ -14,6 +14,7 @@
 //   input.fifo (nbt_knob) --> handle_input() --> AASession key / rotary events
 //   AASession navigation callback --> nav_status() --> /fs/ram3/nbt-aa-native/nav.state
 #include "aa_video_capture.h"
+#include "aa_heading.h"
 #include "aa_session.hpp"
 #include "aa_media_out.hpp"
 #include "aa_mic.hpp"
@@ -806,10 +807,10 @@ const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 
 // Car day/night for Android Auto's night mode (dark maps at night). "Color scheme" in Advanced (user 2026-12-06:
 // color-scheme in the package, "day" / "night") forces it; Automatic (no file) follows the headlights, as before: this
-// NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile as
+// NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile (nightPoll) as
 // '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
 // headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
-const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-headlights";
+const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-night";
 const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
 int car_night()
 {
@@ -846,7 +847,19 @@ int car_night()
 // The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;
 // Rainer Tok's, discussion 56, 2026-12-14): the plugin's line in /fs/ram3/nbt-aa-gps (aa_entry_plugin.cpp gpsLine)
 // goes to the session once a second while it is at most 30 s old; patches/nbt-aad-zz-sensor-gps.patch declares the
-// LOCATION sensor and sends it once the phone has started it.
+// LOCATION sensor and sends it once the phone has started it. The line's heading is the car's number taken as degrees:
+// it is read the way that fits the way driven, as nbt_carplay does (aa_heading.h); the gear for that comes from the
+// plugin's /fs/ram3/nbt-aa-vehicle. The log says how it is read when that is settled and when it changes, never a
+// heading.
+struct CarHeading {
+    aa_heading h;
+    int said;
+    time_t mtime;
+    char line[128];
+    CarHeading() : said(-1), mtime(0) { aa_heading_init(&h); line[0] = 0; }
+};
+CarHeading g_heading;
+
 void car_position(nbt::AASession& session)
 {
     const int fd = open("/fs/ram3/nbt-aa-gps", O_RDONLY);
@@ -858,8 +871,26 @@ void car_position(nbt::AASession& session)
     const ssize_t n = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 30 ? read(fd, b, sizeof(b) - 1) : 0;
     close(fd);
     b[n > 0 ? n : 0] = 0;
-    if (sscanf(b, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) == 7)
-        session.postLocation(v[0], v[1], v[2], v[3], v[4] != 0, v[5], v[6] != 0);
+    if (sscanf(b, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7)
+        return;
+    int bearing = 0;
+    bool has = false;
+    if (st.st_mtime != g_heading.mtime || strcmp(b, g_heading.line)) {   // a new line (read once a second)
+        char g[800];
+        const int vfd = open("/fs/ram3/nbt-aa-vehicle", O_RDONLY);
+        const ssize_t gn = vfd >= 0 ? read(vfd, g, sizeof(g) - 1) : 0;
+        if (vfd >= 0)
+            close(vfd);
+        g[gn > 0 ? gn : 0] = 0;
+        g_heading.mtime = st.st_mtime;
+        snprintf(g_heading.line, sizeof(g_heading.line), "%s", b);
+        has = aa_heading_line(&g_heading.h, now_ms(), v, aa_heading_reverse(g), &bearing) != 0;
+        char t[160];
+        if (aa_heading_said(&g_heading.h, &g_heading.said, t, sizeof(t)))
+            printf("AA_GPS %s\n", t);
+    } else
+        has = aa_heading_bearing(&g_heading.h, &bearing) != 0;
+    session.postLocation(v[0], v[1], v[2], bearing, has, v[5], v[6] != 0);
 }
 
 bool allowed_key(unsigned k)

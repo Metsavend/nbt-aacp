@@ -598,7 +598,7 @@ bool onGear(void*,const bmw::BasicString<unsigned short>& v){
 // Night mode (user 2026-11-17: Waze stayed white at night): the core advertises the NIGHT_MODE sensor but nothing fed it,
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
-// to /fs/ram3/nbt-aa-headlights, read by the session: headlights on = night.
+// to /fs/ram3/nbt-aa-headlights: headlights on = night (for the phones: nightPoll).
 // CDS vehicle.VIN: its last 7 characters for nbt_wifi's access point, named "BMW " and the last 5 of them (vin7.h); the VIN itself is neither kept
 // nor logged
 bool onVin(void*,const bmw::BasicString<unsigned short>& v){
@@ -613,7 +613,6 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
     if(ok&&rename(VIN7_FILE ".tmp",VIN7_FILE)==0){strcpy(last,vin7);plog("vehicle.VIN: its last 7 characters given to nbt_wifi",0);}
     return true;
 }
-bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
 long long g_modeMs=-100000;   // its last change (drivePopup)
@@ -683,6 +682,23 @@ bool onKeyPosition(void*,const bmw::BasicString<unsigned short>& v){
     if(off&&!wasOff){g_keyOffMs=now_ms();switchOffMenu();}
     wasOff=off;
     return true;}
+// The phones' day / night: the headlights', but "off" has to stand for 2 s with the ignition on. The ignition takes the
+// lights with it, 0.1 s before or after its own keyPosition, and at night the phone turned white with the driver still in
+// the car (JayJay3071/nbt-android-auto#262, car 2026-12-18); at the next start they came on up to 1.2 s after it. nbt_cluster
+// reads the lights themselves: it draws everything again when they change.
+int g_lights=-1,g_night=-1;   // the car's last value, the phones'
+long long g_lightsMs=0;
+void nightPoll(){
+    const long long now=now_ms();
+    if(g_lights==g_night||(g_night>0&&!g_lights&&(!g_keyRunning||now-g_lightsMs<2000||now-g_lastPowerChangeMs<2000)))return;
+    if(FILE* f=fopen("/fs/ram3/nbt-aa-night","w")){fprintf(f,"{\"headlights\":%d}\n",g_lights);fclose(f);g_night=g_lights;}
+}
+bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);
+    char text[160];cdsText(v,text,sizeof(text));
+    if(strstr(text,"\"headlights\":")){g_lights=carNumber(text);g_lightsMs=now_ms();nightPoll();}
+    return true;
+}
 bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
     static char last[160]="";powerValue("hmi.display","/fs/ram3/nbt-aa-hmidisplay",v,last,sizeof(last));return true;}
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
@@ -855,6 +871,16 @@ bool cdsNum(const char* t,const char* key,double* v){
     *v=strtod(p+n,&e);
     return e!=p+n;
 }
+// one write in place, whole for its readers, as the speed changes all the time while driving: a new file and a rename each
+// time also gave /fs/ram3 a new time stamp, and nbt_knob reads the directory again at each (flagsNew). Never shorter than
+// before (empty lines), so nothing old stays behind the text
+void tripFile(char* b,size_t n){
+    static const int fd=open("/fs/ram3/nbt-aa-trip",O_WRONLY|O_CREAT|O_TRUNC,0644);
+    static size_t longest;
+    while(n<longest)b[n++]='\n';
+    longest=n;
+    pwrite(fd,b,n,0);
+}
 template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     cdsText(v,g_trip[I],sizeof(g_trip[I]));
     if(!g_tripLogged[I]){
@@ -865,8 +891,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     char buf[kTrips*200];size_t n=0;
     for(int i=0;i<kTrips;++i)
         if(g_trip[i][0])n+=snprintf(buf+n,sizeof(buf)-n,"%s %s\n",kTripNames[i],g_trip[i]);
-    int fd=open("/fs/ram3/nbt-aa-trip.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd>=0){write(fd,buf,n);close(fd);rename("/fs/ram3/nbt-aa-trip.new","/fs/ram3/nbt-aa-trip");}
+    tripFile(buf,n);
     if(I==6&&g_gpsOn){   // driving.speedActual
         double s;
         if(cdsNum(g_trip[6],"speedActual",&s)&&vfeed::speed(g_vehicle,s,now_ms()))vehicleFile();
@@ -2002,6 +2027,7 @@ void TargetPoll::run() {
     if(!app||!e||e->stopping){active=false;return;}
     oeDeferredTick();   // deferred OE hold-state registration & text-id row label once integration finishes
     oeProcessLeaveBack(e);
+    nightPoll();
     bool running=false;
     readStatus(&running);
     e->holdLines(running);

@@ -167,11 +167,12 @@ Actions > Secrets):
 | `VM_ARCHIVE_URL` | where `local.7z` is downloaded from (the name is from when it held a VM disk) |
 | `RES_7Z_PASSWORD` | its password |
 
-On the default branch the workflow also publishes a release `v<date>.<run number>-<first 8 characters of the commit>`:
+On the default branch the workflow also publishes a pre-release `v<date>.<run number>-<first 8 characters of the commit>`:
 the Windows installer `NBT-AndroidAuto-Installer-<version>.exe` (one file, the payload inside; built with
 `installer/build_windows.ps1`), the Python installer (`nbt_aa_installer.py`, `requirements.txt`, its README and
 the `payload/` made by `installer/make_payload.py --built`) as one ZIP, and `SHA256SUMS.txt`. The description links every commit since the previous release of the workflow.
-GitHub adds the source archives to every release itself.
+GitHub adds the source archives to every release itself. Once a pre-release has proven itself in a few cars, one of us
+makes it the latest release: **Edit** on its page, untick **Set as a pre-release**, tick **Set as the latest release**.
 
 The workflow runs on pushes and by hand ("Run workflow"), never for pull requests, so other people's code never gets
 the secrets.

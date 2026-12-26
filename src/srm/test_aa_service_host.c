@@ -18,6 +18,9 @@
 
 #include "aa_service.h"
 
+#define OUR_CFG "<SRM-config><EnvSpec><Value>/var/opt/sys/libnbt_aa_guard.so</Value></EnvSpec></SRM-config>"
+#define SSH_CFG "<SRM-config><ToolSpec><Name>/../var/opt/sys/libsrm</Name></ToolSpec></SRM-config>"
+
 static int g_n = 0, g_fail = 0;
 
 static void check(const char *what, int ok)
@@ -82,7 +85,7 @@ static void stage_package(const char *ver, int with_srm)
     write_str(AA_SVC_DIR "/rt/wifi-firmware/fw.bin", "fwdata", 0644);
     if (with_srm) {
         write_str(AA_SVC_DIR "/sys/libnbt_aa_guard.so", "guard", 0755);
-        write_str(AA_SVC_DIR "/sys/srm.cfg", "cfg", 0644);
+        write_str(AA_SVC_DIR "/sys/srm.cfg", OUR_CFG, 0644);
     }
 }
 
@@ -133,7 +136,7 @@ int main(void)
     check("slot file now a", file_eq(AA_SVC_RT "/slot", "a\n"));
     check("srm guard installed", file_eq(AA_SVC_SRM "/libnbt_aa_guard.so", "guard"));
     check("srm guard mode 755", file_mode(AA_SVC_SRM "/libnbt_aa_guard.so") == 0755);
-    check("srm.cfg installed", file_eq(AA_SVC_SRM "/srm.cfg", "cfg"));
+    check("srm.cfg installed", file_eq(AA_SVC_SRM "/srm.cfg", OUR_CFG));
     check("legacy global hook removed", !aa_svc_exists(AA_SVC_SRM "/libnbt_aa_hook.so"));
 
     /* 5. Corrupt/incomplete staging (missing libNbtAndroidAutoMain.so) fails safely and clears request */
@@ -191,6 +194,16 @@ int main(void)
     check("plugin gone", !aa_svc_exists(AA_SVC_PLUGIN));
     check("rt gone", !aa_svc_exists(AA_SVC_RT));
     check("update dir gone", !aa_svc_exists(AA_SVC_DIR));
+
+    /* 7. A srm.cfg that isn't ours (an SSH tool's) outlives an install without SRM and its uninstall */
+    write_str(AA_SVC_SRM "/srm.cfg", SSH_CFG, 0644);
+    stage_package("v5\n", 0);
+    write_str(AA_SVC_REQUEST, "install auto\n", 0644);
+    check("install next to a foreign srm.cfg", aa_service_process() == AA_SVC_INSTALLED);
+    write_str(AA_SVC_REQUEST, "uninstall\n", 0644);
+    check("uninstall next to a foreign srm.cfg", aa_service_process() == AA_SVC_UNINSTALLED);
+    check("foreign srm.cfg kept", file_eq(AA_SVC_SRM "/srm.cfg", SSH_CFG));
+    check("rt gone, foreign srm.cfg", !aa_svc_exists(AA_SVC_RT));
 
     aa_svc_rm_rf(ROOT);
     printf("%d checks, %d failed\n", g_n, g_fail);

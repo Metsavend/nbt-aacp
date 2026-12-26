@@ -10,7 +10,9 @@
  * stays as it was. A slot used again by a later manoeuvre forgets the old one's angle and side. The indices of manoeuvres
  * and lane pictures count up over the whole route, past the slots there are (issue 249, BugTan: no arrows from 64 on).
  * A manoeuvre named before it came shows no arrow, then at once its own; a route's end forgets its manoeuvres; a message
- * without a type takes nothing away; a whole route sent ahead fits (issue 249, BugTan's five cases).
+ * without a type takes nothing away; a whole route sent ahead fits (issue 249, BugTan's five cases). The tunnel an iPhone
+ * leaves unused ends after 60 s without taking the Bluetooth link's arrow along (PR 304, tofandao-stack); that link's
+ * own end takes it then.
  */
 #define NAV_STATE "/tmp/nbt-tests/iap2_nav.state"
 #include "cp_iap2.c"
@@ -20,7 +22,8 @@ volatile int g_stop;
 void say(const char* fmt, ...) { (void)fmt; }
 void hexdump(const char* w, const void* b, unsigned n) { (void)w; (void)b; (void)n; }
 void cp_step(int rank, const char* fmt, ...) { (void)rank; (void)fmt; }
-long long ms_now(void) { return 0; }
+static long long g_now;
+long long ms_now(void) { return g_now; }
 void put16(unsigned char* p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
 void put32(unsigned char* p, unsigned v) { put16(p, v >> 16); put16(p + 2, v & 0xffff); }
 unsigned get16(const unsigned char* p) { return (unsigned)p[0] << 8 | p[1]; }
@@ -147,6 +150,27 @@ static void check(const char* what, int type, int angle, int side, const char* k
     turn(0, type, angle, side);
     guide(0, 1, 0);
     expect(what, key, want);
+}
+
+/* a tunnel in which the iPhone says nothing: 61 s, or until the session's end */
+static int silent_write(void* ctx, const unsigned char* b, unsigned n) { (void)ctx; (void)b; (void)n; return 0; }
+static int silent_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
+{
+    (void)b; (void)n; (void)ms;
+    g_now += 61000;
+    return *(int*)ctx;
+}
+
+/* the link over Bluetooth: beside it such a tunnel for 60 s, then its own end */
+static int bluetooth_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
+{
+    static const struct iap2_carplay cp;
+    int ret = 0;
+    const struct iap2_io io = {silent_write, silent_read, &ret};
+    (void)ctx; (void)b; (void)n; (void)ms;
+    iap2_run(&io, &cp, IAP2_TUNNEL);
+    expect("the unused tunnel over after 60 s, Bluetooth goes on", "road", "R1");
+    return -1;
 }
 
 int main(void)
@@ -289,6 +313,19 @@ int main(void)
     expect("130 ahead, manoeuvre 1", "road", "R1");
     expect("130 ahead, manoeuvre 1", "lanes", "5h");
     expect("130 ahead, then 129", "road2", "R129");
+    {
+        static const struct iap2_carplay cp;
+        int ret = -1;
+        const struct iap2_io io = {silent_write, silent_read, &ret}, bluetooth = {silent_write, bluetooth_read, 0};
+        iap2_run(&bluetooth, &cp, IAP2_BLUETOOTH);
+        expect("the link over Bluetooth over, it was the only one", "road", "");
+        g_road = "Again";
+        turn(6, 1, -90, NONE);
+        guide(6, 7, 6);
+        expect("the next session", "road", "Again");
+        iap2_run(&io, &cp, IAP2_TUNNEL);
+        expect("the session over", "road", "");
+    }
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

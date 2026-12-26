@@ -43,15 +43,17 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
      rebooting the head unit (removed on the next start).
    Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` / `TERMINAL_UI` coded; the installer then
    also writes `/var/opt/sys/srm.cfg` and `libnbt_aa_guard.so` so SRM preloads the guard into `HmiMain3D` before
-   iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`).
+   iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`). A `srm.cfg` that is already there is
+   replaced: with HU Tool's, SSH on port 31 is gone from the next start on.
 4. Restart iDrive — click **Reboot head unit** or hold the power button for about 30 s.
 5. Plug in the phone and tick it once: hold <kbd>BACK</kbd>, <kbd>OPTION</kbd>, **Settings > Connections**. From then on it comes up by itself at
    the first connection after the car starts.
 
 **Update:** run the installer of the new release the same way; settings are kept. The installer stages the update
 and the boot service applies it before the plugin loads on the next start. **Uninstall** (SSH or USB) queues the same
-uninstall request; the next start removes the two installed folders, the SRM guard/`srm.cfg` (if present) and any
-legacy global hook. **Save diagnostic logs** downloads the logs as a zip, e.g. for a bug report.
+uninstall request; the next start removes the two installed folders, the SRM guard and our `srm.cfg` (if present;
+one that isn't ours stays) and any legacy global hook. **Save diagnostic logs** downloads the logs as a zip, e.g. for a
+bug report.
 
 ## Slots and the USB stick
 

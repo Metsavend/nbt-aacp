@@ -13,7 +13,7 @@
  *            swaps Plugins/NbtAndroidAuto, copies shared rt files into NbtAndroidAutoRT, global SRM files into
  *            /var/opt/sys, writes the slot file and removes the update directory. A proven/new slot then goes
  *            through the usual unproven -> 2-minute proof in the loader/guard/plugin.
- *   uninstall: removes srm.cfg first, then the guard/hook, the plugin folder, NbtAndroidAutoRT and the update dir.
+ *   uninstall: removes our srm.cfg first, then the guard/hook, the plugin folder, NbtAndroidAutoRT and the update dir.
  * Return: AA_SVC_NONE (no request), AA_SVC_INSTALLED (continue starting the plugin), AA_SVC_UNINSTALLED or
  * AA_SVC_ERROR (do not load the plugin).
  */
@@ -359,7 +359,10 @@ static int aa_svc_do_install(char slot)
 
 static int aa_svc_do_uninstall(void)
 {
-    (void)unlink(AA_SVC_SRM "/srm.cfg");
+    char cfg[4096];
+    /* A srm.cfg without our guard is somebody else's: HU Tool's opens SSH on port 31 (discussion 294). */
+    if (aa_svc_read_trimmed(AA_SVC_SRM "/srm.cfg", cfg, sizeof(cfg)) && strstr(cfg, "libnbt_aa_guard.so"))
+        (void)unlink(AA_SVC_SRM "/srm.cfg");
     /* Never delete the guard while srm.cfg is still present (ldqnx fatal preload error on next boot). */
     if (!aa_svc_exists(AA_SVC_SRM "/srm.cfg"))
         (void)unlink(AA_SVC_SRM "/libnbt_aa_guard.so");

@@ -36,17 +36,53 @@
 #include "most/msg.hpp"
 
 namespace host {
-struct Setup { const char* name; const char* args[4]; const char* files[4]; bool hud, f15; };
-// files: "name=content" in the package folder. hud: a HUD terminal 82/02 answers; f15: area 0x15 answers 286 x 150
+// kind: a car of the discussions that nbt_cluster has to find out by itself
+enum Kind { kUsual,
+            kSilent,     // a plain 6WA that answers nothing until its third question (287)
+            kRefuses,    // the colour layout's kind: no list, refuses area 0x15 and a plain 6WA's fields (102, 287)
+            kIs6wb,      // answers as a 6WB, and the iDrive navigation builds a 6WA's areas (156, 42)
+            kMoves,      // a 6WA with a HUD: the guidance starts in the cluster, moves to the HUD and back (268)
+            kNavSays,    // a 6WA without a HUD whose navigation (not the cluster) names the HUD's size
+            kFound,      // a plain 6WA found by its answers, its list as a car's with a HUD (C01-C0A)
+            kNoHud,      // ... as one without (C03-C0A): never asked where the guidance shows
+            kWide,       // the colour layout's list (C00-C07), but area 0x15 refused every time (tofandao-stack, 102)
+            kElsewhere,  // the colour layout's kind at 0102; 0101 has no such block (T3GGS' F26, GeorJon4's F25, 287)
+            kRouted,     // ... and what goes to 0101 on transmission type 4 reaches it all the same (T3GGS)
+            kMoody };    // a plain 6WA by its list (C03-C0A) that refuses its fields all the same (denisvmedia, PR 304)
+struct Setup { const char* name; const char* args[4]; const char* files[4]; bool hud, f15; int later; Kind kind; };
+// files: "name=content" in the package folder. hud: a HUD terminal 82/02 answers; f15: area 0x15 answers 286 x 150;
+// later: ... after that many refusals with an ErrorAck (9)
 const Setup kSetups[] = {
-    { "6wb", { "--6wb", 0 }, { 0 }, false, false },
-    { "6wb-hud", { "--6wb", 0 }, { "hud.on=", 0 }, true, false },
-    { "6wb-hud-auto", { "--6wb", 0 }, { "hud.on=0101 02 1 auto\n", 0 }, true, false },
-    { "6wb-hud-found", { "--6wb", 0 }, { 0 }, true, false },            // no hud.on: the HUD found by its answer
-    { "6wa", { "--6wa", 0 }, { 0 }, false, false },
-    { "6wa-f15", { "--6wa", "--f15-hud", 0 }, { 0 }, false, true },
-    { "6wa-f15-found", { "--6wa", 0 }, { 0 }, false, true },            // no --f15-hud: the layout found by its answer
-    { "6wa-hud05", { "--6wa", 0 }, { "hud-6wa-05=", 0 }, false, false },
+    { "6wb", { "--6wb", 0 }, { 0 }, false, false, 0 },
+    { "6wb-hud", { "--6wb", 0 }, { "hud.on=", 0 }, true, false, 0 },
+    { "6wb-hud-auto", { "--6wb", 0 }, { "hud.on=0101 02 1 auto\n", 0 }, true, false, 0 },
+    { "6wb-hud-found", { "--6wb", 0 }, { 0 }, true, false, 0 },            // no hud.on: the HUD found by its answer
+    { "6wa", { "--6wa", 0 }, { 0 }, false, false, 0 },
+    { "6wa-f15", { "--6wa", "--f15-hud", 0 }, { 0 }, false, true, 0 },
+    { "6wa-f15-found", { "--6wa", 0 }, { 0 }, false, true, 0 },            // no --f15-hud: the layout found by its answer
+    { "6wa-f15-later", { "--6wa", 0 }, { 0 }, false, true, 9 },         // refused at first, found during a route
+    { "6wa-f15-never", { "--6wa", 0 }, { 0 }, false, true, 1000000 },   // refused every time: the plain layout stays
+    { "6wa-hud05", { "--6wa", 0 }, { "hud-6wa-05=", 0 }, false, false, 0 },
+    { "6wa-silent", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kSilent },
+    { "6wa-refuses", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kRefuses },
+    { "6wb-found", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kIs6wb },   // stays a 6WB
+    { "6wb-forced6wa", { "--6wa", 0 }, { 0 }, false, false, 0, kIs6wb },
+    { "6wa-found", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kFound },
+    { "6wa-nohud", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kNoHud },
+    { "6wa-wide", { "--seconds", "99999", 0 }, { 0 }, false, true, 1000000, kWide },
+    { "6wa-wide-forced", { "--6wa", 0 }, { 0 }, false, true, 1000000, kWide },
+    { "6wa-wide-off", { "--seconds", "99999", 0 }, { "cluster-f15-hud-off=", 0 }, false, true, 1000000, kWide },
+    { "6wa-wide-forced-off", { "--6wa", 0 }, { "cluster-f15-hud-off=", 0 }, false, true, 1000000, kWide },
+    { "6wa-f15-off", { "--6wa", 0 }, { "cluster-f15-hud-off=", 0 }, false, true, 0 },
+    { "6wa-refuses-off", { "--seconds", "99999", 0 }, { "cluster-f15-hud-off=", 0 }, false, false, 0, kRefuses },
+    { "at0102", { "--seconds", "99999", 0 }, { 0 }, false, true, 0, kElsewhere },
+    { "at0102-routed", { "--seconds", "99999", 0 }, { 0 }, false, true, 0, kRouted },
+    { "at0102-6wa", { "--6wa", 0 }, { 0 }, false, true, 0, kElsewhere },
+    { "at0102-f15", { "--6wa", "--f15-hud", 0 }, { 0 }, false, true, 0, kElsewhere },
+    { "at0102-6wb", { "--6wb", 0 }, { 0 }, false, false, 0, kElsewhere },
+    { "6wa-moody", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kMoody },
+    { "6wa-moves", { "--6wa", 0 }, { 0 }, false, false, 0, kMoves },
+    { "6wa-navsays", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kNavSays },
 };
 const size_t kSetupCount = sizeof(kSetups) / sizeof(kSetups[0]);
 const Setup* g_setup = 0;
@@ -54,6 +90,7 @@ std::string g_root;                 // stands for "/"
 FILE* g_out = 0;                    // the stream
 long long g_ms = 1000000;           // the clock
 long g_iter = 0;                    // the main loop's sleeps so far
+int g_asked15 = 0;                  // the questions for area 0x15 so far
 std::map<std::string, long> g_mtime;   // files the script wrote: when, in the clock's seconds
 long nowS() { return (long)(1700000000 + g_ms / 1000); }
 
@@ -83,6 +120,8 @@ struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, f
 std::vector<Step> g_script;
 size_t g_next = 0;
 long g_end = 0;
+void (*g_inject)(long iter) = 0;    // what a Kind's car sends by itself, by the loop's iteration
+int g_askedIds = 0;                 // the questions for FktIDs so far
 void (*g_foreign)() = 0;            // injects results the program did not ask for (set after the stub exists)
 
 void runScript() {
@@ -99,6 +138,7 @@ void runScript() {
         if (s.stale) g_mtime[kNavFile] = -1;   // an hour old from here on
         if (s.foreign && g_foreign) g_foreign();
     }
+    if (g_inject) g_inject(g_iter);
     // a guiding phone rewrites nav.state about every second, and the sign's reader its file
     if (g_iter % 10 == 0) {
         if (g_mtime.count(kNavFile) && g_mtime[kNavFile] >= 0) g_mtime[kNavFile] = nowS();
@@ -239,30 +279,74 @@ public:
         v.rxMs = 0;
         if (tap_) tap_(v, kNormal, user_);
     }
-    bool send(const Msg& m) {
+    bool send(const Msg& sent) {
+        Msg m = sent;
         fprintf(host::g_out, "%03X op%X tx%u %04X %02X/%02X:", m.fkt, m.opType, (unsigned)m.txType, m.dst, m.fblock, m.inst);
         for (size_t i = 0; i < m.data.size(); ++i) fprintf(host::g_out, " %02X", m.data[i]);
         fputc('\n', host::g_out);
+        const host::Kind kind = host::g_setup->kind;
+        if (kind == host::kElsewhere || kind == host::kRouted) {
+            if (m.fblock != 0x82) return true;
+            if (kind == host::kRouted && m.txType == 4 && m.dst == 0x0101) m.dst = 0x0102;
+            if (m.dst != 0x0102) {   // "no such block"
+                std::vector<uint8_t> e;
+                if (m.opType == 6) e.assign(m.data.begin(), m.data.begin() + (m.data.size() < 2 ? m.data.size() : 2));
+                e.push_back(0x01);
+                answer(m, m.opType == 6 ? 0x9 : 0xF, e);
+                return true;
+            }
+        }
+        if (m.fblock == 0x82 && m.inst == 0 && m.fkt == 0x000 && m.opType == 1) ++host::g_askedIds;
+        if (kind == host::kSilent && host::g_askedIds < 3) return true;
+        if (m.fblock == 0x82 && m.inst == 0 && m.fkt == 0x000 && m.opType == 1 && kind != host::kUsual) {
+            if (kind == host::kRefuses) return true;
+            uint8_t ids[] = { 0x00, 0x3C, 0x01, 0xC0, 0xA0 };   // 000..003, C01..C0A: a 6WB, a plain 6WA with a HUD
+            if (kind == host::kNoHud || kind == host::kMoody) ids[2] = 0x03;   // C03..C0A
+            if (kind == host::kWide || kind == host::kElsewhere || kind == host::kRouted) { ids[2] = 0x00; ids[4] = 0x70; }   // C00..C07
+            answer(m, 0xC, std::vector<uint8_t>(ids, ids + 5));
+            return true;
+        }
         if (m.fblock != 0x82 || m.opType != 6) return true;   // a Get, a Start, another block's: no answer here
         const bool hud = m.inst == 2;
         if (hud && !host::g_setup->hud) return true;          // no such terminal: nothing comes back
         std::vector<uint8_t> d(m.data.begin(), m.data.begin() + (m.data.size() < 2 ? m.data.size() : 2));
+        if ((kind == host::kRefuses || kind == host::kMoody) && !hud && m.data.size() >= 2 && m.data[0] == 0 &&   // the areas both kinds of logs show
+            (m.fkt == 0x210 || m.fkt == 0x204 || m.fkt == 0x220) && (m.data[1] == 2 || m.data[1] == 3 || (m.data[1] == 5 && m.fkt == 0x220))) {
+            answer(m, 0x9, d);
+            return true;
+        }
         if (m.fkt == 0xC04 && m.data.size() >= 2) {   // ImageGetSize: [inst][w][h], or refused (a 6WA: Error 05)
             const unsigned area = (m.data[0] << 8) | m.data[1];
             int w = 0, h = 0;
             if (hud) { w = area == 0x1F ? 176 : area == 0x23 ? 208 : area == 0x18 || area == 0x19 ? 286 : 176;
                        h = area == 0x1F ? 116 : area == 0x23 ? 32 : area == 0x18 || area == 0x19 ? 42 : 150; }
+            else if (host::g_setup->f15 && area == 0x15 && ++host::g_asked15 <= host::g_setup->later) {
+                answer(m, 0x9, d);   // [00 15 ..] as the F10s of discussion 102
+                return true;
+            }
             else if (host::g_setup->f15 && (area == 0x15 || area == 0x16)) { w = 286; h = 150; }
-            else if (!strcmp(host::g_setup->args[0], "--6wb")) { w = 309; h = 330; }
+            else if (!strcmp(host::g_setup->args[0], "--6wb") || kind == host::kIs6wb) { w = 309; h = 330; }
             if (!w) { answer(m, 0xF, std::vector<uint8_t>(1, 0x05)); return true; }
             d.push_back((uint8_t)(w >> 8)); d.push_back((uint8_t)w); d.push_back((uint8_t)(h >> 8)); d.push_back((uint8_t)h);
         }
         answer(m, 0xD, d);
         return true;
     }
+    // the drawing area's size: the cluster's SetGet to the navigation (op 2), or the navigation's Status (C)
+    void size(uint16_t from, uint8_t op, int w, int h) {
+        Msg q; q.txType = 0; q.dst = from; q.fblock = 0x52; q.inst = 0; q.fkt = 0xCFF;
+        const uint8_t b[] = { 0x01, (uint8_t)(h >> 8), (uint8_t)h, (uint8_t)(w >> 8), (uint8_t)w, 0x03 };
+        answer(q, op, std::vector<uint8_t>(b, b + 6));
+    }
+    void says(uint16_t from, uint8_t fblock, uint16_t fkt, uint8_t op, unsigned a, unsigned b) {
+        Msg q; q.txType = 0; q.dst = from; q.fblock = fblock; q.inst = 0; q.fkt = fkt;
+        std::vector<uint8_t> d; d.push_back((uint8_t)(a >> 8)); d.push_back((uint8_t)a); d.push_back((uint8_t)(b >> 8)); d.push_back((uint8_t)b);
+        answer(q, op, d);
+    }
     // results nobody here asked for: the iDrive navigation drawing (a cursor, C06)
     void foreign() {
-        Msg q; q.txType = 0; q.dst = 0x0101; q.fblock = 0x82; q.inst = 0; q.fkt = 0xC06;
+        const host::Kind k = host::g_setup->kind;
+        Msg q; q.txType = 0; q.dst = k == host::kElsewhere || k == host::kRouted ? 0x0102 : 0x0101; q.fblock = 0x82; q.inst = 0; q.fkt = 0xC06;
         std::vector<uint8_t> d; d.push_back(0); d.push_back(0x1F);
         for (int i = 0; i < 5; ++i) answer(q, 0xD, d);
     }
@@ -298,6 +382,16 @@ private:
 #undef _exit
 
 static void foreignResults() { g_most.foreign(); }
+// as in the cars' traces: 268 (C01 5C7C / 5C78, then CFF), 156 (22B 00 01 00 05)
+static void injected(long iter) {
+    const host::Kind k = host::g_setup->kind;
+    if (k == host::kIs6wb && iter == 3) g_most.says(0x0101, 0x82, 0x22B, 0xD, 0x0001, 0x0005);
+    if (k == host::kNavSays && (iter == 2 || iter == 100)) g_most.size(0x202A, 0xC, 184, 94);
+    if (k != host::kMoves) return;
+    if (iter == 2) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C7C, 0);
+    if (iter == 100) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C78, 0); g_most.size(0x0101, 0x2, 184, 94); }
+    if (iter == 300) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C7C, 0); g_most.size(0x0101, 0x2, 226, 160); }
+}
 
 // one setup's stream into out; shapes: the navigation's bin folder, or "-" for a head unit without the files
 static int runSetup(const host::Setup& s, const std::string& shapes, const std::string& out, bool brief) {
@@ -306,6 +400,7 @@ static int runSetup(const host::Setup& s, const std::string& shapes, const std::
     host::g_root = tmp;
     host::g_setup = &s;
     host::g_foreign = &foreignResults;
+    host::g_inject = &injected;
     host::mkdirs(host::g_root + "/fs/ram3/nbt-aa-native/x");
     host::mkdirs(host::g_root + host::kPkg + "x");
     host::mkdirs(host::g_root + "/fs/sda0/opt/nav/region/x");
@@ -344,7 +439,7 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
     // a plain 6WA's near roundabout: BMW's own (its ring's red, fill colour 02) for Waze's picture with the way out,
     // ours (grey arcs, the number in the middle: no red) for one with its exit's number
     std::set<std::string> redPicture, redNumbered;
-    const unsigned area = !strcmp(s.args[0], "--6wb") ? 0x17 : 0x01;
+    const unsigned area = !strcmp(s.args[0], "--6wb") || !strcmp(s.name, "6wb-found") ? 0x17 : 0x01;
     while (getline(&line, &cap, f) > 0) {
         if (line[0] == '#') { label = line + 2; sawEnd = sawEnd || !strncmp(line, "# the end", 9); continue; }
         ++lines;
@@ -380,6 +475,72 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
     }
 }
 
+// area 0x15 of a 6WA: how often it was asked, which layout's distance field was written, and the stream from "guidance
+// again" on (a layout found late must draw what one found at the start draws)
+// badges: the sign's and the alert's points of the colour layout (without the shape files nothing else is drawn there),
+// left and right: how far they reach
+struct Area15 { int asked, plainDist, colourDist, plainAfterColour, wrongAt, badges, left, right; std::string tail; };
+static Area15 area15(const std::string& path) {
+    Area15 r; r.asked = r.plainDist = r.colourDist = r.plainAfterColour = r.wrongAt = r.badges = r.right = 0; r.left = 999;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0; bool tail = false;
+    while (getline(&line, &cap, f) > 0) {
+        if (!strncmp(line, "# guidance again", 16)) tail = true;
+        const bool q15 = !strncmp(line, "C04 ", 4) && strstr(line, "82/00: 00 15 01");
+        if (q15) ++r.asked;
+        if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 03 ")) { ++r.plainDist; if (r.colourDist) ++r.plainAfterColour; }
+        if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 10 ")) ++r.colourDist;
+        const char* poly = !strncmp(line, "21D ", 4) ? strstr(line, "82/00: 00 0") : 0;
+        if (poly && (poly[11] == '4' || poly[11] == '5')) {
+            std::vector<unsigned> d;
+            for (char* p = (char*)poly + 7; *p; ) { char* e; const unsigned long v = strtoul(p, &e, 16); if (e == p) break; d.push_back((unsigned)v); p = e; }
+            for (size_t i = 6; i + 3 < d.size(); i += 4) {
+                const int x = (int)(d[i] << 8 | d[i + 1]);
+                ++r.badges; r.left = std::min(r.left, x); r.right = std::max(r.right, x);
+            }
+        }
+        // asked together with it while the function list is not known
+        const bool qList = !strncmp(line, "000 op1", 7) && strstr(line, "82/00:");
+        if (tail && strstr(line, " 0101 82/")) ++r.wrongAt;          // of interest for a cluster at 0102
+        if (char* at = strstr(line, " 0102 82/")) at[4] = '1';       // the same stream, whatever its address
+        if (tail && !q15 && !qList) r.tail += line;
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+
+// which pairs of a 6WA the arrows went into, in their order: w the wide 0x09 / 0x0A, s the small 0x05 / 0x06, c the colour
+// layout's 0x04 / 0x05; B a 6WB's area shown; how often "guidance active" (52/00 fkt 276) went out; and BMW's bar 0x16
+// sent while the arrows went into the wide pair, and into the small one
+struct Pairs { std::string order; int active, asked01, barWide, barSmall, over, overBmw; };
+static Pairs pairs(const std::string& path) {
+    Pairs r; r.active = r.asked01 = r.barWide = r.barSmall = r.over = r.overBmw = 0;
+    bool bmw = false;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0;
+    while (getline(&line, &cap, f) > 0) {
+        char c = 0;
+        if (!strncmp(line, "# the iDrive navigation draws", 29)) bmw = true;
+        if (!strncmp(line, "276 ", 4) && strstr(line, "52/00: 01")) ++r.active;
+        if (!strncmp(line, "276 ", 4) && strstr(line, "52/00: 00")) ++(bmw ? r.overBmw : r.over);
+        if (!strncmp(line, "C01 op1", 7)) ++r.asked01;
+        if (!strncmp(line, "227 ", 4) && strstr(line, "82/00: 00 16 ") && !r.order.empty())
+            ++(r.order[r.order.size() - 1] == 's' ? r.barSmall : r.barWide);
+        if (!strncmp(line, "204 ", 4) && strstr(line, "82/00: 00 17 01")) c = 'B';
+        if (!strncmp(line, "20E ", 4)) {
+            const char* p = strstr(line, "82/00: ");
+            c = !p ? 0 : strstr(p, "00 04") ? 'c' : strstr(p, "00 06") ? 's' : strstr(p, "00 09") ? 'w' : 0;
+        }
+        if (c && (r.order.empty() || r.order[r.order.size() - 1] != c)) r.order += c;
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 || argc == 5) {
         for (size_t i = 0; i < host::kSetupCount; ++i)
@@ -393,6 +554,8 @@ int main(int argc, char** argv) {
     struct stat st;
     const bool have = stat((shapes + "/gvStyleDB").c_str(), &st) == 0;
     if (!have) printf("no shape files (%s): the checks that need them are left out\n", shapes.c_str());
+    std::map<std::string, Area15> found;
+    std::map<std::string, Pairs> went;
     for (size_t i = 0; i < host::kSetupCount; ++i)
         for (int with = have ? 1 : 0; with >= 0; --with) {
             char out[] = "/tmp/nbt-cluster-stream-out-XXXXXX";
@@ -409,8 +572,63 @@ int main(int argc, char** argv) {
             waitpid(pid, &status, 0);
             check(std::string(host::kSetups[i].name) + ": the program ended by itself", WIFEXITED(status) && WEXITSTATUS(status) == 0);
             checkStream(host::kSetups[i], out, with != 0);
+            if (!with) { found[host::kSetups[i].name] = area15(out); went[host::kSetups[i].name] = pairs(out); }
             unlink(out);
         }
+    check("a plain 6WA: area 0x15 asked once", found["6wa"].asked == 1 && !found["6wa"].colourDist);
+    check("the layout found at the start: asked once", found["6wa-f15-found"].asked == 1 && !found["6wa-f15-found"].plainDist);
+    const Area15& column = found["6wa-f15-found"];
+    check("the colour layout's sign and alert: between BMW's bar (x 14) and its arrows (x 48)",
+          column.badges > 100 && column.left > 14 && column.right < 48);
+    if (column.left <= 14 || column.right >= 48) printf("     x %d..%d, %d points\n", column.left, column.right, column.badges);
+    const Area15& later = found["6wa-f15-later"];
+    check("found later: asked until the answer, not after it", later.asked == 10);
+    check("found later: the plain layout first, then the colour one alone", later.plainDist > 0 && later.colourDist > 0 && !later.plainAfterColour);
+    check("found later: then the same stream as found at the start", !later.tail.empty() && later.tail == found["6wa-f15-found"].tail);
+    const Area15& never = found["6wa-f15-never"];
+    check("never found: the plain layout, asked now and then", !never.colourDist && never.asked > 10 && never.asked < 40);
+    check("never found: the same stream as a plain 6WA", !never.tail.empty() && never.tail == found["6wa"].tail);
+    static const struct { const char* name; const char* order; bool active; } kWent[] = {
+        { "6wa", "w", true }, { "6wa-hud05", "s", true }, { "6wa-f15", "c", false }, { "6wa-f15-found", "c", false },
+        { "6wa-f15-later", "wc", true }, { "6wa-silent", "w", true }, { "6wa-refuses", "wc", true },
+        { "6wb-found", "B", false }, { "6wb-forced6wa", "s", true }, { "6wa-moves", "wsw", true }, { "6wa-navsays", "w", true },
+        { "6wa-found", "w", true }, { "6wa-nohud", "w", true }, { "6wa-wide", "c", false }, { "6wa-wide-forced", "c", false },
+        { "6wa-wide-off", "w", true }, { "6wa-wide-forced-off", "w", true }, { "6wa-f15-off", "w", true },
+        { "6wa-refuses-off", "w", true }, { "6wa-moody", "w", true },
+        { "at0102", "c", false }, { "at0102-routed", "c", false }, { "at0102-6wa", "c", false }, { "at0102-f15", "c", false },
+        { "at0102-6wb", "B", false },
+        { "6wb", "B", false } };
+    for (size_t i = 0; i < sizeof(kWent) / sizeof(kWent[0]); ++i) {
+        const Pairs& p = went[kWent[i].name];
+        check(std::string(kWent[i].name) + ": drawn into " + kWent[i].order + ", was " + p.order, p.order == kWent[i].order);
+        check(std::string(kWent[i].name) + (kWent[i].active ? ": guidance active sent" : ": guidance active not sent"),
+              kWent[i].active ? p.active > 0 : p.active == 0);
+    }
+    check("a plain 6WA: BMW's bar", went["6wa"].barWide > 0 && !went["6wa"].barSmall);
+    check("at the HUD's size by the file: BMW's bar as often", went["6wa-hud05"].barSmall == went["6wa"].barWide && !went["6wa-hud05"].barWide);
+    check("moved to the HUD and back: BMW's bar in both", went["6wa-moves"].barWide > 0 && went["6wa-moves"].barSmall > 0);
+    check("a 6WB forced to 6WA: no bar 0x16", !went["6wb-forced6wa"].barWide && !went["6wb-forced6wa"].barSmall);
+    check("awake later: then the same stream as a plain 6WA", !found["6wa-silent"].tail.empty() && found["6wa-silent"].tail == found["6wa"].tail);
+    check("the HUD's size from the navigation alone: the same stream as a plain 6WA", !found["6wa-navsays"].tail.empty() &&
+          found["6wa-navsays"].tail == found["6wa-found"].tail && found["6wa-found"].tail == found["6wa"].tail);
+    check("a car without a HUD: the same stream, never asked where the guidance shows", found["6wa-nohud"].tail == found["6wa"].tail &&
+          !went["6wa-nohud"].asked01 && went["6wa-found"].asked01 == 1);
+    check("the wide list: the colour layout at once, without asking for area 0x15", !found["6wa-wide"].asked &&
+          !found["6wa-wide"].plainDist && found["6wa-wide"].tail == found["6wa-f15-found"].tail);
+    check("the wide list on a forced 6WA: the same stream", found["6wa-wide-forced"].tail == found["6wa-f15-found"].tail);
+    check("refused fields: then the same stream as the colour layout's", !found["6wa-refuses"].tail.empty() &&
+          found["6wa-refuses"].tail == found["6wa-f15-found"].tail);
+    check("cluster-f15-hud-off: the same stream as a plain 6WA, area 0x15 not asked for", !found["6wa-wide-off"].asked &&
+          !found["6wa-f15-off"].asked && !found["6wa"].tail.empty() && found["6wa-wide-off"].tail == found["6wa"].tail &&
+          found["6wa-wide-forced-off"].tail == found["6wa"].tail && found["6wa-f15-off"].tail == found["6wa"].tail);
+    static const char* const kAt[] = { "at0102", "at0102-routed", "at0102-6wa", "at0102-f15" };
+    for (size_t i = 0; i < 4; ++i)
+        check(std::string(kAt[i]) + ": the colour layout's stream, all of it to 0102", !found[kAt[i]].tail.empty() &&
+              !found[kAt[i]].wrongAt && found[kAt[i]].tail == found["6wa-f15-found"].tail);
+    check("at0102-6wb: a 6WB's stream, all of it to 0102", !found["at0102-6wb"].tail.empty() && !found["at0102-6wb"].wrongAt &&
+          found["at0102-6wb"].tail == found["6wb"].tail);
+    check("guidance over: sent at our hide, not once the iDrive navigation drew", went["6wa"].over > 0 && !went["6wa"].overBmw);
+    check("a plain list and refused fields: the plain layout stays", !found["6wa-moody"].colourDist);
     printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }
