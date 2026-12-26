@@ -1,0 +1,17 @@
+{
+  "version": "2026.12.26.169-f39dbcb",
+  "commit": "f39dbcb6",
+  "date": "2026-12-26",
+  "file": "nbt-aa-update.zip",
+  "size": 5799707,
+  "sha256": "d7c14fcf2d47c24ae21743536f5fd93f1a29cef99482b0a006b0356f1895e8aa",
+  "changes": [
+    "cluster: init 0x0B HUD distance bar range via fkt 229 on 6WA Standard HUD",
+    "ux: empty SSH password check, phone-enable hint on hold page, and REMOTE_HMI note",
+    "remote(cluster): match real BMW 6WB/HUD colour palettes and add 6WA preview fallback",
+    "own wifi module: never kill uaputl halfway",
+    "side cameras: no stream of ours set up beside theirs",
+    "cameras: from one to the next keeps the way back to our page",
+    "changelog: what the F10 drive showed, the speed lock"
+  ]
+}
