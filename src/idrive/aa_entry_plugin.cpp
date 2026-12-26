@@ -487,8 +487,8 @@ const unsigned kHoldCount=1;
 //   else (MENU, MEDIA, ... left the page)                           -> hide
 class Checker : public bmw::Runnable {
 public:
-    Entry* e; bool pending,popup;   // popup: the picture stays over iDrive's drive-mode popup
-    Checker():e(0),pending(false),popup(false) {}
+    Entry* e; bool pending;
+    Checker():e(0),pending(false) {}
     void run();
 };
 // Safety net: 2.5 s after a re-hold attempt a hold state must have the focus; otherwise the picture is hidden, so turns
@@ -2022,6 +2022,7 @@ void callScreenStep(Entry* e,long long now,bool running) {
 static void oeDeferredTick();
 static void oeSyncRowLabel(int kind);
 static void oeProcessLeaveBack(Entry* e);
+static void keysPoll(bool running);
 
 void TargetPoll::run() {
     if(!app||!e||e->stopping){active=false;return;}
@@ -2030,7 +2031,9 @@ void TargetPoll::run() {
     nightPoll();
     bool running=false;
     readStatus(&running);
+    keysPoll(running);
     e->holdLines(running);
+    if(e->behindOffMs&&now_ms()>=e->behindOffMs)e->behind(false);   // the driver's own way out (Checker), or our page has the focus again
     oeSyncRowLabel(g_phoneKind);
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
@@ -2268,11 +2271,19 @@ void KeyWatch::run() {
 }
 
 void Checker::run() {
-    const bool wasPopup=popup;
-    pending=popup=false;
+    pending=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
-    if(unlink(kLeave)==0){plog("check: leave key");g_driverLeftMs=now_ms();touch(kHidden);e->showUntilMs=0;e->showRetryAtMs=0;return;}
+    char key[2]={0};   // which one: nbt_knob
+    const int lfd=open(kLeave,O_RDONLY);
+    if(lfd>=0){if(read(lfd,key,1)<0)key[0]=0;close(lfd);}
+    if(unlink(kLeave)==0){
+        plog("check: leave key");
+        g_driverLeftMs=now_ms();touch(kHidden);
+        if(key[0]!='O')e->behindOffMs=now_ms()+1000;   // iDrive's page is drawn by then; OPTION's panel stands over ours
+        e->showUntilMs=0;e->showRetryAtMs=0;
+        return;
+    }
     if(e->running&&now_ms()<e->showUntilMs){
         const long long wait=1000-(now_ms()-e->lastHoldMs);       // hold() sends at most one event per second
         if(wait>0){e->check((unsigned)wait+50);plog("check: focus taken after a show request, hold in ms",(int)wait);return;}
@@ -4559,7 +4570,9 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     app->addHandler(kUninstallState,kFocus,onUninstallAsk);
     created=true;
     touch(kHidden);   // nothing is shown before the page is opened
+    unlink(kBehind);
     unlink(kShowRequest);                       // a request left from before this HMI start
+    unlink(kKeysHeld);
     plog("app start at create",app->start()?1:0);
     g_lastScreenClear.app=app;
     if(access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum-home",F_OK)==0){   // iDrive stored home at switch-off (lumHookSave)

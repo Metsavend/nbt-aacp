@@ -1945,6 +1945,7 @@ void routeState(Conn* c) {
 // both every 100 ms while the demo is on, else every 2 s.
 #define CLUSTER_DEMO RAM3 "nbt-cluster-demo"
 #define CLUSTER_LAYOUT RAM3 "nbt-cluster-layout"
+#define CLUSTER_SIM RAM3 "nbt-cluster-sim.json"
 #define CLUSTER_TUNE RT_DIR "/cluster-6wa-tune"
 // a file of key=value lines as a JSON object of strings
 Str keyValues(const Str& text) {
@@ -1966,6 +1967,11 @@ void clusterState(Conn* c) {
     readFile(CLUSTER_DEMO, &demo);
     readFile(CLUSTER_LAYOUT, &layout);
     wsSend(c, "cluster_state", "{\"demo\":" + keyValues(demo) + ",\"layout\":" + keyValues(layout) + "}");
+}
+void clusterSim(Conn* c) {
+    Str sim;
+    if (readFile(CLUSTER_SIM, &sim) && !sim.empty() && sim[0] == '{') wsSend(c, "cluster_sim", sim);
+    else wsSend(c, "cluster_sim", "{}");
 }
 // a number from the page within its bounds, as text
 Str clamped(const Str& v, double lo, double hi) {
@@ -2060,6 +2066,8 @@ void message(Conn* c, const Str& text) {
         if (!writeFile(ROUTE_FACTOR, b)) say("route simulation: the factor NOT written");
     } else if (m["action"] == "cluster_state") {
         clusterState(c);
+    } else if (m["action"] == "cluster_sim") {
+        clusterSim(c);
     } else if (m["action"] == "cluster_demo") {
         clusterDemo(a);
     } else if (m["action"] == "cluster_layout") {

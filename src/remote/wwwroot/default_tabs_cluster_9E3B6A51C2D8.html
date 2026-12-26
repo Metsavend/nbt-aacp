@@ -1,4 +1,74 @@
 <div class="tab-pane fade" id="cluster" role="tabpanel" aria-labelledby="cluster-tab">
+    <!-- Live BMW Cluster & HUD Simulator -->
+    <div class="card bg-dark text-light border-secondary my-2">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 border-secondary">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fas fa-tachometer-alt text-info"></i>
+                <span class="fw-bold">[[Cluster & HUD Simulator]]</span>
+                <span class="badge bg-secondary" id="clusterSimStatus">[[Preview]]</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="btn-group btn-group-sm" role="group" aria-label="View">
+                    <input type="radio" class="btn-check" name="simView" id="simViewDual" value="dual" checked>
+                    <label class="btn btn-outline-info" for="simViewDual">[[Dual]]</label>
+                    <input type="radio" class="btn-check" name="simView" id="simView6wa" value="6wa">
+                    <label class="btn btn-outline-info" for="simView6wa">6WA</label>
+                    <input type="radio" class="btn-check" name="simView" id="simView6wb" value="6wb">
+                    <label class="btn btn-outline-info" for="simView6wb">6WB</label>
+                    <input type="radio" class="btn-check" name="simView" id="simViewHud" value="hud">
+                    <label class="btn btn-outline-info" for="simViewHud">HUD</label>
+                </div>
+                <select class="form-select form-select-sm bg-dark text-light border-secondary" id="simTheme" style="width:auto">
+                    <option value="day" selected>[[Day (White)]]</option>
+                    <option value="night">[[Night (Amber)]]</option>
+                    <option value="sport">[[Sport (Red)]]</option>
+                    <option value="eco">[[Eco Pro (Blue)]]</option>
+                </select>
+                <select class="form-select form-select-sm bg-dark text-light border-secondary" id="simSource" style="width:auto">
+                    <option value="auto" selected>[[Auto (Live)]]</option>
+                    <option value="preview">[[Browser Preview]]</option>
+                </select>
+                <div class="form-check form-switch mb-0 ms-1">
+                    <input class="form-check-input" type="checkbox" id="simGrid">
+                    <label class="form-check-label small" for="simGrid">[[Grid]]</label>
+                </div>
+                <button class="btn btn-sm btn-outline-light" id="simExportPng" title="[[Save simulator screenshot as PNG]]">
+                    <i class="fas fa-camera"></i>&nbsp;PNG
+                </button>
+            </div>
+        </div>
+        <div class="card-body py-3" style="background:radial-gradient(ellipse at center, #14171d 0%, #090b0f 100%);">
+            <div class="row g-3 justify-content-center align-items-center">
+                <div class="col-12 col-lg-6 text-center" id="simClusterWrap">
+                    <div class="small text-secondary mb-1 d-flex justify-content-between px-1">
+                        <span id="simClusterTitle">[[Instrument Cluster (6WB)]]</span>
+                        <span class="font-monospace" id="simClusterInfo"></span>
+                    </div>
+                    <canvas id="clusterSimCanvas" width="480" height="300" class="w-100 rounded border border-secondary" style="max-width:520px;background:#050608;image-rendering:auto;"></canvas>
+                </div>
+                <div class="col-12 col-lg-6 text-center" id="simHudWrap">
+                    <div class="small text-secondary mb-1 d-flex justify-content-between px-1">
+                        <span id="simHudTitle">[[Colour HUD (Windscreen)]]</span>
+                        <span class="font-monospace" id="simHudInfo"></span>
+                    </div>
+                    <canvas id="hudSimCanvas" width="480" height="300" class="w-100 rounded border border-secondary" style="max-width:520px;background:#04070d;image-rendering:auto;"></canvas>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-2 border-top border-secondary">
+                <div class="d-flex flex-wrap gap-1">
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="right">[[Right 200 m]]</button>
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="left">[[Left 80 m]]</button>
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="rb2">[[Roundabout #2]]</button>
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="rb3">[[Roundabout #3]]</button>
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="hwy">[[4-Lane Highway]]</button>
+                    <button class="btn btn-sm btn-outline-secondary text-light" data-sim-preset="alert">[[90 + Alert]]</button>
+                    <button class="btn btn-sm btn-outline-warning" id="simCountdownBtn"><i class="fas fa-play"></i>&nbsp;[[Countdown]]</button>
+                </div>
+                <div class="small text-secondary font-monospace" id="simMetaLine">[[Waiting for nbt_cluster...]]</div>
+            </div>
+        </div>
+    </div>
+
     <div class="row g-3 py-2">
         <div class="col-12 col-lg-6">
             <div class="fw-bold mb-1">[[What the cluster shows]]</div>

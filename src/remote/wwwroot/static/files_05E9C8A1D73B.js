@@ -244,7 +244,62 @@ cbSocketOnMessage.push((event) => {
     const installedVer = (runningSlot === "a" ? "[[_slota]]" : runningSlot === "b" ? "[[_slotb]]" : "").trim();
     const installedCommit = (installedVer.match(/[0-9a-f]{7,8}/i) || [""])[0];
 
-    async function loadOtaZip(url, filename, progFill, progWrap, loadBtn, msgEl) {
+    // Pure-JS FIPS 180-4 SHA-256 fallback so verification always runs over plain HTTP (where crypto.subtle is unavailable)
+    function sha256Pure(bytes) {
+        const K = [
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+        ];
+        let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+        const len = bytes.length, bitLen = len * 8;
+        const padLen = ((len + 9 + 63) & ~63);
+        const m = new Uint8Array(padLen);
+        m.set(bytes);
+        m[len] = 0x80;
+        const dv = new DataView(m.buffer);
+        dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+        dv.setUint32(padLen - 4, bitLen >>> 0, false);
+        const w = new Int32Array(64);
+        for (let off = 0; off < padLen; off += 64) {
+            for (let i = 0; i < 16; ++i) w[i] = dv.getInt32(off + i * 4, false);
+            for (let i = 16; i < 64; ++i) {
+                const s0 = ((w[i-15] >>> 7) | (w[i-15] << 25)) ^ ((w[i-15] >>> 18) | (w[i-15] << 14)) ^ (w[i-15] >>> 3);
+                const s1 = ((w[i-2] >>> 17) | (w[i-2] << 15)) ^ ((w[i-2] >>> 19) | (w[i-2] << 13)) ^ (w[i-2] >>> 10);
+                w[i] = (w[i-16] + s0 + w[i-7] + s1) | 0;
+            }
+            let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+            for (let i = 0; i < 64; ++i) {
+                const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+                const ch = (e & f) ^ (~e & g);
+                const t1 = (h + S1 + ch + K[i] + w[i]) | 0;
+                const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+                const maj = (a & b) ^ (a & c) ^ (b & c);
+                const t2 = (S0 + maj) | 0;
+                h = g; g = f; f = e; e = (d + t1) | 0;
+                d = c; c = b; b = a; a = (t1 + t2) | 0;
+            }
+            h0=(h0+a)|0; h1=(h1+b)|0; h2=(h2+c)|0; h3=(h3+d)|0;
+            h4=(h4+e)|0; h5=(h5+f)|0; h6=(h6+g)|0; h7=(h7+h)|0;
+        }
+        return [h0,h1,h2,h3,h4,h5,h6,h7].map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("");
+    }
+
+    async function sha256Hex(blob) {
+        const buf = await blob.arrayBuffer();
+        if (window.crypto && window.crypto.subtle) {
+            const hash = await window.crypto.subtle.digest("SHA-256", buf);
+            return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        }
+        return sha256Pure(new Uint8Array(buf));
+    }
+
+    async function loadOtaZip(url, filename, expectedSha, progFill, progWrap, loadBtn, msgEl) {
         loadBtn.disabled = true;
         progWrap.classList.remove("d-none");
         progFill.style.width = "0%";
@@ -277,6 +332,13 @@ cbSocketOnMessage.push((event) => {
             }
             progFill.style.width = "100%";
             progFill.classList.add("bg-success");
+            if (expectedSha) {
+                msgEl.textContent = "Verifying SHA-256 checksum ...";
+                const gotSha = await sha256Hex(blob);
+                if (gotSha.toLowerCase() !== String(expectedSha).toLowerCase()) {
+                    throw new Error("SHA-256 mismatch (expected " + String(expectedSha).slice(0, 12) + ", got " + gotSha.slice(0, 12) + ")");
+                }
+            }
             msgEl.textContent = "Verifying package ...";
             const file = new File([blob], filename, { type: "application/zip" });
             const pkgText = document.getElementById("updateVersion");
@@ -311,7 +373,7 @@ cbSocketOnMessage.push((event) => {
         const curLabel = installedVer && !installedVer.startsWith("[") ? "Installed: " + installedVer : "";
         status.textContent = "Checking GitHub (" + repo + ") ..." + (curLabel ? " · " + curLabel : "");
         try {
-            if (repo === "Metsavend/nbt-aacp") {
+            if (repo === "Metsavend/nbt-aacp" || repo === "valinet/nbt-aacp") {
                 try {
                     const rOta = await fetch("https://raw.githubusercontent.com/" + repo + "/ota/latest.json?t=" + Date.now(), { cache: "no-store" });
                     if (rOta.ok) {
@@ -359,7 +421,7 @@ cbSocketOnMessage.push((event) => {
                         const msgEl = document.createElement("div");
                         msgEl.className = "small text-muted mt-1";
                         const zipUrl = "https://raw.githubusercontent.com/" + repo + "/ota/" + (ota.file || "nbt-aa-update.zip");
-                        loadBtn.addEventListener("click", () => loadOtaZip(zipUrl, ota.file || "nbt-aa-update.zip", progFill, progWrap, loadBtn, msgEl));
+                        loadBtn.addEventListener("click", () => loadOtaZip(zipUrl, ota.file || "nbt-aa-update.zip", ota.sha256 || "", progFill, progWrap, loadBtn, msgEl));
                         card.append(loadBtn, progWrap, msgEl);
                         out.append(card);
                     }

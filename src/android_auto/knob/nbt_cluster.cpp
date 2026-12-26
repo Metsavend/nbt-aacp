@@ -32,6 +32,7 @@
 #include "cluster_detect.hpp"
 #include "gv_shapes.hpp"
 #include "cluster_scene.hpp"
+#include "cluster_sim.hpp"
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -502,6 +503,7 @@ void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>
         pthread_mutex_unlock(&g_mx);
     }
     g_most.send(m);
+    csim::record(hud, fkt, data);
     usleep(15000);                                   // a few ms between commands, like the NBT's own bursts
 }
 // the HUD copy of a polygon of ours in 0x1F / 0x20 (the speed sign, hudSign): scaled and moved into the part the HUD
@@ -2913,6 +2915,9 @@ int main(int argc, char** argv) {
             shown = false;
         }
         sceneFlush(nowMs());
+        csim::setMeta(g_6wa ? (g_wide6wa ? "6wa_wide" : g_small6wa ? "6wa_small" : "6wa_hud") : "6wb",
+                      g_hudDev != 0, drawnHudLayout, g_navW, g_navH);
+        csim::flush(nowMs());
         usleep(100000);   // 100 ms poll: ~75 ms less average lag between nav.state / speedlimit and cluster update
     }
     if (shown && !(nowMs() < g_bmwUntil)) {
