@@ -142,9 +142,10 @@ Verified live on real BMW NBT head units — you only need a **FAT32 (MBR) USB s
 
 - [ ] **BMW with the original NBT**: a map name with **NEXT** and **HU_NBT** in coding tools (see the caution box above). CIC,
   NBT Evo and EntryNav are not supported.
-- [ ] **REMOTE_HMI and TERMINAL_UI turned on in the HU_NBT coding.** The CarPlay / Android Auto page runs as a TerminalUI
-  page inside iDrive's remote HMI, so without these two iDrive won't load it and nothing shows up. You can code them
-  with E-Sys or any other coding tool.
+- [ ] **REMOTE_HMI turned on in the HU_NBT coding** *(or tick **Install with SRM** in the installer — no coding needed)*.
+  The CarPlay / Android Auto page runs inside iDrive's remote HMI. `REMOTE_HMI` alone has been confirmed to work on
+  real cars even when `TERMINAL_UI` is not active (and without `6NR`), though some units may also need `TERMINAL_UI`
+  enabled. You can code them with E-Sys or BimmerCode if not using SRM.
 - [ ] **A Windows laptop.** Other systems can use the Python version of the installer.
 - [ ] **An ENET cable** from the laptop to the OBD port, with the ignition on.
   - The NBT is normally at `169.254.199.99`.
@@ -304,8 +305,9 @@ The menu has one page per topic. Options marked **\*** only take effect after th
 
 **There's no CarPlay / Android Auto in Multimedia, and holding <kbd>BACK</kbd> does nothing.** CarPlay / Android Auto
 isn't running at all. Check that:
-- REMOTE_HMI and TERMINAL_UI are active in the HU_NBT coding. Some units only showed it after 6NR was added to the
-  vehicle order.
+- `REMOTE_HMI` is active in the HU_NBT coding (or reinstall with **SRM** ticked). `REMOTE_HMI` alone works on many
+  units even without `TERMINAL_UI` or `6NR`, though some older units also needed `TERMINAL_UI` or `6NR` in the vehicle
+  order.
 - you restarted the head unit after installing.
 - the 2-minute check after the first start wasn't cut short.
 

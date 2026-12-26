@@ -379,8 +379,8 @@
                second line stays empty otherwise (plugin) -->
           <label id="1084" model="1086" text=""><properties><property id="3" value="false"/></properties></label>
           <label id="1085" model="1087" text=""/>
-          <label id="848" model="762" text="                              Press OPTION for"/>
-          <label id="849" model="763" text="                              Settings."/>
+          <label id="848" model="762" text="                              Press OPTION > Settings"/>
+          <label id="849" model="763" text="                              to enable your phone."/>
           <label id="987" model="988" text="                              Hold BACK to go to"/>
           <label id="989" model="990" text="                              previous screen in iDrive."/>
           <!-- BMW's blue sides of this page type, left ("press MENU to exit") and right; off with the lines while the

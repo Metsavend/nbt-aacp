@@ -265,6 +265,8 @@ T = {
     'port': ('Port', 'Port'),
     'user': ('Benutzer', 'User'),
     'password': ('Passwort', 'Password'),
+    'empty_password': ('Bitte das NBT root-Passwort eingeben.',
+                       'Enter the NBT root password.'),
     'install': ('Installieren / Aktualisieren', 'Install / Update'),
     'uninstall': ('Deinstallieren', 'Uninstall'),
     'logs': ('Diagnose-Logs speichern', 'Save diagnostic logs'),
@@ -363,6 +365,8 @@ class Nbt:
         self.log = log
         self.root = ''          # install / uninstall / save_logs set it (a test directory below which they work)
         self.dry_run = dry_run
+        if not password and not key_file:
+            raise InstallError(tr('empty_password'))
         self.client = paramiko.SSHClient()
         # Lay users cannot verify host keys; the link is a direct cable to the car. The fingerprint is logged.
         self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -1572,6 +1576,9 @@ def run_gui(args):
             messagebox.showerror(tr('error'), 'Port?')
             return
         host, user, password = fields['host'].get().strip(), fields['user'].get().strip(), fields['password'].get()
+        if not password and not args.key:
+            messagebox.showerror(tr('error'), tr('empty_password'))
+            return
         slot = {'A': 'a', 'B': 'b'}.get(fields['slot'].get())
         srm = bool(fields['srm'].get())
         working = True
