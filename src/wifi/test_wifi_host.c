@@ -1039,8 +1039,9 @@ static void test_ampdu_and_hwcrypto(void)
     f[n++] = (unsigned char)((100u & 0x0fu) << 4);
     f[n++] = (unsigned char)(100u >> 4);
     ap_rx(&ap, f, n);
-    check("ADDBA accepted (status 0, win 32, SSN 100)",
+    check("ADDBA accepted (status 0, win 32, SSN 100, A-MSDU bit cleared)",
           g_nout == 1 && g_out[0].f[25] == 1 && g_out[0].f[26] == 9 && (g_out[0].f[27] | g_out[0].f[28]) == 0 &&
+          (g_out[0].f[29] & 0x01) == 0 && (g_out[0].f[29] & 0x02) != 0 &&
           ((unsigned)(g_out[0].f[29] | (g_out[0].f[30] << 8)) >> 6) == AP_BA_SIZE &&
           ap.sta.ba[0].active && ap.sta.ba[0].head_ssn == 100);
 

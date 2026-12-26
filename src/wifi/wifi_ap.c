@@ -966,7 +966,9 @@ static void action(struct ap* ap, const unsigned char* f, unsigned n)
                 ba->last_rx_ms = now(ap);
                 s->ba_active_mask |= 1u << tid;
                 status = 0;
-                resp_param = (req_param & 0x0001u) | 0x0002u | (tid << 2) | (win << 6);
+                /* Clear A-MSDU Supported (bit 0): data_in() drops frames > 2400 B, whereas two full-size
+                 * MSDUs in an A-MSDU inside an A-MPDU reach ~3090 B and would be lost after HW ACK. */
+                resp_param = 0x0002u | (tid << 2) | (win << 6);
                 say(ap, "%s RX A-MPDU BA active on TID %u (SSN %u, win %u)", mac_text(s->mac, m), tid, ssn, win);
             }
         }
