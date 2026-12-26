@@ -91,6 +91,7 @@
       <raAction id="4152"/>
       <combinedAction id="4154"><actions><raAction id="4155"/><hmiAction id="4156" target="78"/></actions></combinedAction>
       <raAction id="4407"/>
+      <raAction id="4531"/>
       <raAction id="723"/>
       <raAction id="703"/>
       <raAction id="931"/>
@@ -251,6 +252,7 @@
       <textIdModel id="6038" textId="268" preinst="false"/>
       <textIdModel id="6039" textId="269" preinst="false"/>
       <raBoolModel id="4408"/>
+      <raBoolModel id="4532"/>
       <raBoolModel id="798"/>
       <textIdModel id="6047" textId="277" preinst="false"/>
       <raBoolModel id="791"/>
@@ -544,6 +546,8 @@
           <checkbox id="838" action="736" model="788" text="Rounded corners in CarPlay"/>
           <!-- favourites-first: the CarPlay-only call mode's PHONE key; greyed out while the telephone is always kept -->
           <checkbox id="845" action="739" model="782" text="Phone button shows Favourites first"/>
+          <!-- speedlock-exempt: register PluginApp as SecurityMenu (CSpecialAppsHelper::getPreventSpeedLock) for AU/HK/TW units -->
+          <checkbox id="4530" action="4531" model="4532" text="Bypass AU/HK app speed-lock *"/>
           <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
           <gauge action="1105" id="1104" model="1107" textModel="1106"/>
         </components>
