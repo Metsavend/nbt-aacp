@@ -26,12 +26,24 @@ function Sim_Palette(idx, theme, isHud, is6wa) {
             0x0C: "#F59E0B", 0x0D: "#22C55E", 0x0E: "#38BDF8", 0x0F: "#D1D5DB"
         };
         if (p6wa[idx] !== undefined) return p6wa[idx];
+    } else if (isHud) {
+        // Real BMW Colour HUD palette (verified on F10/F11/F15 & NBTemu):
+        // 0x04=primary, 0x02=BMW amber-orange, 0x05=traffic-sign red, 0x07=pure white, 0x09=jet black, 0x0D=slate grey
+        const pHud = {
+            0x00: "#000000", 0x01: "#2A2E35", 0x02: "#FF8C00", 0x03: "#3A404B",
+            0x04: primary,   0x05: "#E52424", 0x06: "#6B7280", 0x07: "#FFFFFF",
+            0x08: "#8B1D24", 0x09: "#0D0F12", 0x0A: "#0A0C10", 0x0B: "#FF8C00",
+            0x0C: accent,    0x0D: "#8A94A6", 0x0E: "#60A5FA", 0x0F: "#CBD5E1"
+        };
+        if (pHud[idx] !== undefined) return pHud[idx];
     } else {
+        // Real BMW 6WB Cluster palette (verified on real 6WB & NBTemu):
+        // 0x04=primary, 0x02=metallic silver, 0x03=charcoal asphalt, 0x05=red, 0x06=mid slate, 0x09=black, 0x0B=BMW orange
         const p6wb = {
-            0x00: "#000000", 0x01: "#333942", 0x02: "#E12237", 0x03: "#5A6270",
-            0x04: primary,   0x05: isHud ? "#EF3340" : muted, 0x06: "#6E7684", 0x07: "#FFFFFF",
-            0x08: "#8B1D24", 0x09: "#38BDF8", 0x0A: "#0A0C10", 0x0B: "#E52424",
-            0x0C: accent,    0x0D: "#22C55E", 0x0E: "#60A5FA", 0x0F: "#CBD5E1"
+            0x00: "#000000", 0x01: "#2A2E35", 0x02: "#B8C0CC", 0x03: "#373D47",
+            0x04: primary,   0x05: "#E52424", 0x06: "#6B7280", 0x07: "#FFFFFF",
+            0x08: "#8B1D24", 0x09: "#0D0F12", 0x0A: "#0A0C10", 0x0B: "#FF8C00",
+            0x0C: accent,    0x0D: "#8A94A6", 0x0E: "#60A5FA", 0x0F: "#CBD5E1"
         };
         if (p6wb[idx] !== undefined) return p6wb[idx];
     }
@@ -620,7 +632,10 @@ function Sim_Render() {
     hWrap.className = (view === "dual" ? "col-12 col-lg-6" : "col-12 col-lg-8") + " text-center" + ((view === "6wa" || view === "6wb") ? " d-none" : "");
 
     const hasLive = !!(cluster_sim && cluster_sim.seq > 0);
-    const useLive = (srcPref === "auto" && hasLive);
+    const liveIs6wa = hasLive && (cluster_sim.hw || "").startsWith("6wa");
+    // If user explicitly picks 6WA while connected to a 6WB (or vice versa), fall back to Browser Preview for that view
+    const mismatchHw = (view === "6wa" && !liveIs6wa) || (view === "6wb" && liveIs6wa);
+    const useLive = (srcPref === "auto" && hasLive && !mismatchHw);
     const badge = document.getElementById("clusterSimStatus");
     if (useLive) {
         badge.className = "badge bg-success";
