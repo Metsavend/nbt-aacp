@@ -60,9 +60,12 @@ static const char* program(const char* name, char* path, size_t size)
     return 0;
 }
 
-/* argv[0] (looked for in DIRS) run for at most 10 s, what it prints into out; its exit status, -1 = not run, killed. No
+/* argv[0] (looked for in DIRS) run for at most 20 s, what it prints into out; its exit status, -1 = not run, killed. No
  * shell: the name and the passphrase are arguments as they are. spawn(): QNX has no fork() in a program with threads.
- * secret: nothing of what it prints in the log */
+ * secret: nothing of what it prints in the log.
+ * uaputl is never cut short: BMW's driver gives the command up at once when its caller dies, the module goes on with it and
+ * the next one runs into it (car 2026-12-26: io-pkt, the head unit's network, crashed). So a process group of its own, which
+ * a signal to ours does not reach, and more time than the driver's longest wait: 15 s, bss_start (usually 6.6 s) */
 static int run(char* argv[], char* out, size_t size, int secret)
 {
     char path[64];
@@ -71,7 +74,7 @@ static int run(char* argv[], char* out, size_t size, int secret)
     int p[2], map[3], status = 0, nul;
     size_t n = 0;
     pid_t pid, ended = 0;
-    const long long until = now_ms() + 10000;   /* whatever it prints, and also when it closes its output and stays */
+    const long long until = now_ms() + 20000;   /* whatever it prints, and also when it closes its output and stays */
     out[0] = 0;
     if (!program(argv[0], path, sizeof(path))) {
         say("onboard: %s not found", argv[0]);
@@ -87,7 +90,7 @@ static int run(char* argv[], char* out, size_t size, int secret)
     map[0] = nul;
     map[1] = map[2] = p[1];
     memset(&inh, 0, sizeof(inh));
-    inh.flags = SPAWN_SETSIGDEF | SPAWN_SETSIGMASK;
+    inh.flags = SPAWN_SETGROUP | SPAWN_SETSIGDEF | SPAWN_SETSIGMASK;   /* pgroup 0: a new one */
     sigfillset(&inh.sigdefault);
     sigemptyset(&inh.sigmask);
     pid = spawn(path, 3, map, &inh, argv, env);

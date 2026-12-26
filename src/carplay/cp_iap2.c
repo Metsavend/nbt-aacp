@@ -904,7 +904,7 @@ static void lists(struct link* l, const unsigned char* p, unsigned n)
 
 /* nbt_knob's commands for the iPhone (/fs/ram3/nbt-cp-cmd, one line; taken by the first link that reads it):
  *   dial <number>   InitiateCall (415a): 0 type 0 (a destination), 1 the number, 2 service 1 (telephony)
- *   end             EndCall (415c): 0 the call's UUID, 1 action 0 (end / decline)
+ *   end             EndCall (415c): 0 action 0 (end / decline), 1 the call's UUID
  *   redial          InitiateCall (415a): 0 type 2 (redial)
  * Checked every loop round (at most 300 ms) on a link that has started, never with the basic identification. */
 static void commands(struct link* l)
@@ -940,8 +940,8 @@ static void commands(struct link* l)
             say("%s: EndCall asked, but no call known", l->name);
             return;
         }
-        at = prm(b, 0, 0, g_call.uuid, g_call.uuid_n);
-        at = prm_u8(b, at, 1, 0);
+        at = prm_u8(b, 0, 0, 0);
+        at = prm(b, at, 1, g_call.uuid, g_call.uuid_n);
         say("%s: EndCall (nbt_knob, the cluster's list)", l->name);
         csm_send(l, 0x415c, b, at);
     } else

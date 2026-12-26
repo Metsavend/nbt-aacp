@@ -75,8 +75,9 @@ Inside `nbt_decoder`:
 - **Window policy:** shown while the Android Auto page is in front (no `/fs/ram3/nbt-aa-hidden`), the session runs
   (`/fs/ram3/nbt-aa-state` says `state=running` and is at most 5 s old; a stop counts after 1.5 s), the session has
   sent its first picture and pictures keep coming (`decoder.stale`), or, with CarPlay on a still screen, the iPhone's
-  keep-alive does (`CP_ALIVE`: nbt_carplay writes one into the FIFO at each of its empty screen messages, one a second). Hiding waits 400 ms so short page changes do not
-  blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
+  keep-alive does (`CP_ALIVE`: nbt_carplay writes one into the FIFO at each of its empty screen messages, one a second;
+  with Android Auto aa_video_capture.cpp writes it once a second while the phone's data keeps coming and its last picture is the one shown).
+  Hiding waits 400 ms so short page changes do not blink, except for BMW's camera: with reverse just engaged (`/fs/ram3/nbt-aa-gear` turns 2, for 1 s) or the parking
   assistant on (`/fs/ram3/nbt-aa-pdc` is 1) the picture goes at once (see below). The plugin takes the hidden flag away
   first thing when its page is back. Position, size, z-order and visibility are set again every 2 s.
 - **Under iDrive's popups:** in front of iDrive's window (z 64; iDrive's is 256, the lower one is in front) the picture
@@ -121,7 +122,26 @@ window server's code run as a model, 2026-12-22: a stop in 4 to 10 of 10 tries w
 the close, none after it; the car's one recorded exit had it after). So the decoder listens to the window server
 (`wal::WalListener`, its "window created / destroyed" events go to every client) and shows our window again only once the
 stream of window 1052 is closed, at most 3 s after our page is back. Its log says "BMW's video: stream closed" before
-"window: shown". Not tried in the car.
+"window: shown". The events come in the car (F10, 23 to 25 December 2026).
+
+**The front side cameras.** Their picture carries a number that changes about every 80 ms. The window server looks at it each
+time it draws: the same number as before counts 1, a new one takes 2 off, above 14 it gives the camera up and the picture is
+grey till it is opened again. It draws at the pace of the only video stream there is, 30 a second for the camera alone, and
+with a second stream open at 60, whether that one is shown or not. At 60 it looks 4 to 7 times at the same number and the
+count is above 14 after about half a second; the rear camera never got there in our logs.
+
+So our stream is closed while the side cameras are open (`side_camera`). The plugin writes 100 into `/fs/ram3/nbt-aa-pdc`
+when iDrive opens them. The stream goes only while the window server's events say that BMW's is closed (it comes 0.5 to
+1.1 s after the button; from one camera to another there is a gap of about 0.6 s), because closing ours beside it resets the
+head unit. On the way back nothing is read from the phone until BMW's stream is closed, then the next key frame sets up a
+new stream: 140 to 180 ms in the F10, the first picture 0.7 to 1.1 s after the phone was asked for one. Closed again
+within half a second, the phone's side has not seen the page go, so `nbt_decoder` leaves `decoder.key` in its RAM folder and a
+key frame is asked for all the same (18 s of black in the F10 without it, 26 December 2026). A phone that connects while they
+are open gets no stream until they are closed, and is asked for a new key frame then. Kept as before with
+`decoder.bgvideo`, and where the window server's events don't come. Log: "side cameras: our stream handed back in .. ms".
+Closing a stream and opening another in one process needs BMW's own order (method 18 first, then the buffers, the stream,
+the close) and the field at `CVideo+0x5c` cleared after the second VideoOpen; both from PCichowczyc's F11 (discussion 120).
+Four times in the F10, 26 December 2026: not grey.
 
 `nbt_decoder --bench FILE` decodes a recorded stream as fast as possible and prints the rate, without the display.
 

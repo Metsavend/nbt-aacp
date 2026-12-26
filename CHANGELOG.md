@@ -13,8 +13,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (right half or all the way
   across), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
-  `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 with the full 6WA; an X3
-  F25 with the files still set), the right half one not driven yet.
+  `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
+  the full 6WA, F32 with the right half one, no files set).
 - **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
@@ -22,6 +22,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
 - **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
   up over it and stayed (found by bartekbilin, discussion 40): host.
+- **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
+  way round (bartekbilin's log and logisk's hint, discussion 40): host.
+- **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
+  (`KOMBI_AUFLOESUNG` in HU_NBT 3000) and never asks the cluster; ours follows it now, no `cluster-6wa` file needed (znaximus and
+  5yjd48s9v2-commits, discussion 156): host. Coding it to active gives the full 6WB layout.
 
 ### Early NBT software (2012, early 2013)
 
@@ -31,15 +36,62 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
   in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
 
+### Cameras
+
+- **Front side cameras over CarPlay or Android Auto stay on.** They went grey after about a second: with our video stream open
+  next to theirs, BMW's window server takes the camera for frozen. Ours is closed while they are open now (Selberg666;
+  PCichowczyc worked out how to close and reopen it in an F11, discussion 120), also when another camera view was open before
+  them, with or without a phone (logisk): car (F10, wireless CarPlay), Android Auto not driven yet. The first try in that F10
+  stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too, and when it
+  connects while they are open: host.
+
+- **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
+  The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
+
 ### Phone and Wi-Fi
 
+- **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
+  and with a phone ticked for wireless, the car's own Wi-Fi module is started 10 s after the cable phone is gone. When the
+  phone came back within the 7 s that takes, we killed BMW's tool halfway, and the head unit's network program crashed
+  (Ayhan5818's log, discussion 301; in every version since 2026-12-17). The tool may finish now, then the module is switched
+  off: host.
+- **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
+  #312): car (CarPlay, F32, each on an older build with the ID added).
+- **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
+  new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
+  seen in a car's log, F36, NBT_L15184A).
+- **RTL8812BU sticks (T3U, T3U Nano, MA30N): less work for the head unit.** The stick encrypts and decrypts by itself now, which
+  our program did on the CPU, and the phone may send up to 32 packets in one go (Metsavend, #308): car (Android Auto, F11,
+  MA30N, two drives of 40 minutes; CarPlay, F10, T3U, 5 minutes, no sound packet lost). The files `wifi-no-hwcrypto` and `wifi-no-ampdu` in
+  `NbtAndroidAutoRT` switch either off.
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
+- **Wi-Fi sticks are read without gaps.** The next read is waiting before the last one is worked off, and a busy CarPlay
+  program no longer holds the stick up, so fewer pictures should get lost on the way (f31labs, #306): car (F10, T3U, CarPlay).
 - **Android Auto with the car's GPS: the map points the right way.** The heading was up to 105 degrees off. It is read as
   CarPlay reads it now and checked against the way driven; the `AA_GPS` log line says how the car counts, never a heading
   (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
 - **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+- **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
+  less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
+- **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+
+### Australian and Hong Kong cars
+
+- **The picture can show outside Park.** Developer Options > "Bypass AU/HK app speed-lock", off by default, after a restart
+  (Metsavend, #321; tested by jacksonattwood, discussion 320): car (Android Auto, F15, about an hour).
+
+### Installer and web page
+
+- **"Save diagnostic logs" takes personal data out of the zip:** street names, phone names and numbers, Wi-Fi names, addresses
+  and the VIN. `privacy.txt` in it lists the places; look through it before you post it all the same (Nagaraaa, #226, after an
+  idea of Kammelleon's): host. The logs downloaded from the web page are not covered.
+- **Cable pulled out or ignition off in the middle:** the installer says so and what to do, and no longer reports "removed" or
+  "saved" for something that was cut off (Nagaraaa, #227): host.
+- **USB sticks over 32 GB can be formatted** as FAT32, up to 2 TB, on Windows 11 24H2 and later (Metsavend, #246): tried on a
+  120 GB stick.
+- **The web page asks an iPhone for the password once,** not every few seconds (Metsavend, #247): car (F30, iPhone 16 Pro).
 
 ### Under the hood
 
@@ -48,6 +100,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   program 50 % less: host.
 - **Uninstall leaves HU Tool's `srm.cfg` alone,** the file that opens SSH on port 31. It only deletes our own now (found by
   buzzer, discussion 294): host.
+- **Android Auto's log is about two thirds smaller:** pings, navigation and voice frames are logged now and then, not every
+  one, so the start of a session stays in it longer (willytheazn, #183): host.
 - **Save logs:** `overview.txt` lists the CPU time of every thread.
 
 ## 2026.12.25.154

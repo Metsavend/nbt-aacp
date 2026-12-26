@@ -7,7 +7,8 @@
  *
  * - "there" only when the module answers: a driver that ends every command in EIO (slog: mv8688uap_arm_command_func()
  *   /1705: END(EIO)) is not, though uaputl and uap0 exist;
- * - no access point when its name or WPA2 could not be set (it would come up with the module's earlier security).
+ * - no access point when its name or WPA2 could not be set (it would come up with the module's earlier security);
+ * - every uaputl in a process group of its own: a stop of ours never cuts it short.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -30,8 +31,11 @@
 /* QNX's, as far as wifi_onboard.c uses them */
 struct inheritance {
     unsigned long flags;
+    pid_t pgroup;
     sigset_t sigmask, sigdefault;
 };
+#define SPAWN_SETGROUP 4
+#define SPAWN_NEWPGROUP 0
 #define SPAWN_SETSIGDEF 1
 #define SPAWN_SETSIGMASK 2
 struct sockaddr_dl {
@@ -80,6 +84,7 @@ static const unsigned char GOOD[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};   /* 
 static unsigned char g_uap0[6];
 static struct sockaddr_dl g_dl;
 static struct ifaddrs g_if;
+static int g_in_group;        /* a program was started in our process group */
 static int g_failed, g_checks;
 
 void say(const char* fmt, ...)
@@ -94,8 +99,8 @@ static pid_t fake_spawn(const char* path, int n, const int map[], const struct i
     const size_t at = strlen(g_ran);
     (void)path;
     (void)n;
-    (void)inh;
     (void)env;
+    g_in_group |= !(inh->flags & SPAWN_SETGROUP) || inh->pgroup != SPAWN_NEWPGROUP;
     if (argv[1] && strstr(argv[1], "mac_address"))
         snprintf(g_ran + at, sizeof(g_ran) - at, "%s %s %s;", argv[0], argv[1], argv[2] ? argv[2] : "");
     else
@@ -204,6 +209,7 @@ int main(void)
 {
     test_present();
     test_security();
+    check("every program in a process group of its own", !g_in_group);
     printf("%d checks: %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

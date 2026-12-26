@@ -54,6 +54,8 @@ and the boot service applies it before the plugin loads on the next start. **Uni
 uninstall request; the next start removes the two installed folders, the SRM guard and our `srm.cfg` (if present;
 one that isn't ours stays) and any legacy global hook. **Save diagnostic logs** downloads the logs as a zip, e.g. for a
 bug report.
+Street names, phone names and numbers, device addresses, the Wi-Fi name and the VIN are removed from it where the
+installer knows them (`privacy.txt` in the zip lists the places); still look through the zip before you post it.
 
 ## Slots and the USB stick
 

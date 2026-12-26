@@ -125,8 +125,9 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
 - A cluster that answers nothing at the start is asked again, up to nine times (287).
 - A 6WA whose list is not known and that refuses area 0x15 with an ErrorAck is asked again while a phone is connected (102). One that refuses the
   plain layout's own fields gets the colour layout (102, 287): no plain 6WA refused them in any log.
-- A 6WB forced to 6WA (`cluster-6wa`), for a head unit whose own navigation draws a 6WA's areas (156), gets the arrow in
-  0x05 / 0x06 at its full size. That is not found by itself: one car that answers the same way works as a 6WB (42).
+- A 6WB in a car whose head unit is coded for a 6WA (a retrofit; HU_NBT 3000 `KOMBI_AUFLOESUNG` not active) shows only a 6WA's
+  areas, in BMW's own navigation too (156, 301). The plug-in reads that value and the arrow goes into 0x05 / 0x06 at its full
+  size, as with `cluster-6wa`. Coding it to active gives BMW's 6WB layout and ours.
 - A plain 6WA with a head-up display: the cluster tells the navigation the size of the drawing area (52/00 fkt CFF), 184 x
   94 on the HUD, 226 x 160 in the cluster. The picture follows it, and is drawn again when the guidance moves (268).
   The HUD's size is then `0.66,58,45`, which fits on an F34, an F82 and two F32s (69, 70, 240, 45).

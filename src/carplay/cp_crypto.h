@@ -8,7 +8,8 @@
 /* HKDF-SHA-512 with text salt and info */
 void hkdf512(const unsigned char* ikm, unsigned ikmn, const char* salt, const char* info, unsigned char* out,
              unsigned outn);
-/* ChaCha20-Poly1305 (IETF): out = ciphertext + 16-byte tag; open: in includes the tag, 0 = authentic */
+/* ChaCha20-Poly1305 (IETF): out = ciphertext + 16-byte tag; open: in includes the tag, 0 = authentic,
+ * out may be in (cp_screen.c opens a frame in place) */
 int aead_seal(const unsigned char key[32], const unsigned char nonce[12], const unsigned char* aad, unsigned aadn,
               const unsigned char* in, unsigned n, unsigned char* out);
 int aead_open(const unsigned char key[32], const unsigned char nonce[12], const unsigned char* aad, unsigned aadn,

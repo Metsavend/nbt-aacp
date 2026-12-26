@@ -53,6 +53,8 @@
 
 const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x011e, "RTL8821AU", 0},   /* TP-Link Archer T2U Nano (FreeBSD rtwn: RTL8821AU) */
+    {0x2357, 0x011f, "RTL8821AU", 0},   /* TP-Link Archer T2U v3 */
+    {0x2357, 0x0120, "RTL8821AU", 0},   /* TP-Link Archer T2U Plus (FreeBSD rtwn: RTL8821AU) */
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
     {0x2357, 0x012e, "RTL8812BU", 1},   /* TP-Link Archer T3U Nano */
     {0x2c4e, 0x010a, "RTL8812BU", 1},   /* Mercusys MA30N AC1300 Nano (Linux rtw88: rtw8822bu) */
@@ -213,7 +215,7 @@ static unsigned char g_lease[10];
 static volatile int g_lease_valid;
 
 /* What goes to nbt_carplay waits here for link_writer(): the thread that reads the stick never waits for nbt_carplay
- * (2026-12-24; its socket holds little, and what the stick receives meanwhile it has to keep in 9 KB) */
+ * (2026-12-24; its socket holds little, and the stick has to keep what it receives meanwhile, the RTL8188EU in 9 KB) */
 #define LINKQ (512u * 1024u)
 #define LINKQ_KEEP 8192u   /* of it for the other records when frames have filled it */
 static unsigned char g_lq[LINKQ];
@@ -899,7 +901,13 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         }
         if (t >= next_stats) {
             char air[160] = "";
+            unsigned most, dropped;
             next_stats = t + 30000;
+            pthread_mutex_lock(&g_link_m);
+            most = g_lq_most;
+            dropped = g_lq_dropped;
+            g_lq_most = g_lq_dropped = 0;
+            pthread_mutex_unlock(&g_link_m);
             if (g_rtw88) {
                 int dbm;
                 unsigned rate, failed;
@@ -911,9 +919,11 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             }
             /* the station's own frames and everything heard (a busy channel: others' beacons and data) */
             say("wifi: %llu transfers in, %llu frames (%llu management, %llu data, %llu other), %llu reports; station %s, "
-                "%llu frames in (%llu never came), %llu out (%llu dropped while it dozed)%s", g_rx_transfers, g_rx_frames,
+                "%llu frames in (%llu never came), %llu out (%llu dropped while it dozed)%s; to nbt_carplay in these 30 s: "
+                "%u KB waited at most, %u dropped", g_rx_transfers, g_rx_frames,
                 g_ap.rx_mgmt, g_ap.rx_data, g_ap.rx_other, g_rx_c2h, g_ap.sta.state == 3 ? "connected" : g_ap.sta.state ? "joining" : "none",
-                g_ap.sta.rx_frames, g_ap.sta.rx_missed, g_ap.sta.tx_frames, g_ap.sta.ps_dropped, air);
+                g_ap.sta.rx_frames, g_ap.sta.rx_missed, g_ap.sta.tx_frames, g_ap.sta.ps_dropped, air, (most + 1023) / 1024,
+                dropped);
         }
         usleep(20000);
     }

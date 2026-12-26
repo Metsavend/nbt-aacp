@@ -23,12 +23,14 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 ## What it needs
 
-**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these four USB IDs and no
+**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these six USB IDs and no
 other (`WUSB_IDS` in `nbt_wifi.c`):
 
 | USB ID | Stick | Chip | Driver | In a car |
 | --- | --- | --- | --- | --- |
 | 2357:011e | TP-Link Archer T2U Nano AC600 | RTL8821AU | the RTL8821AU part of FreeBSD's rtwn(4), ported (`src/wifi/rtwn/`), 20 MHz | CarPlay, F30 |
+| 2357:011f | TP-Link Archer T2U v3 | RTL8821AU | the same as the T2U Nano | CarPlay, F32 |
+| 2357:0120 | TP-Link Archer T2U Plus | RTL8821AU | the same (FreeBSD and Linux list it beside the T2U Nano) | CarPlay, F32 (channel 36) |
 | 2357:012d | TP-Link Archer T3U AC1300 | RTL8812BU | Linux's rtw88 (GPL-2.0 OR BSD-3-Clause), 40 MHz, two streams | CarPlay, F10 (2026-12-18, 2026-12-22) |
 | 2357:012e | TP-Link Archer T3U Nano | RTL8812BU | the same | CarPlay, X5 F15 |
 | 2c4e:010a | Mercusys MA30N AC1300 Nano | RTL8812BU | the same | Android Auto, F11 |
@@ -189,7 +191,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| a stick (one of the four above), nothing above | local wireless |
+| a stick (one of the five above), nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
@@ -263,7 +265,11 @@ netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from t
 Channel 36 (5180 MHz) by default, 20 MHz, 802.11a + HT (MCS 0..7, short GI), WMM. Beacons every 100 TU, DTIM 1.
 With the T3U, rtw88 and its firmware do what Linux does with the same stick: Tx power from the stick's calibration
 within the country's limits, the firmware's rate adaptation for frames to the iPhone, the access point's own EDCA as
-hostapd's defaults; the rest of this section is the T2U's.
+hostapd's defaults. Its chip encrypts and decrypts (CCMP), and takes bundles of up to 32 frames from the phone (A-MPDU, put
+back in order by `wifi_ap.c`; no A-MSDU inside them: `data_in` takes frames of 2400 bytes at most). Two empty files in
+`/var/opt/hmi/data/rw/NbtAndroidAutoRT/` turn that off again, for comparing: `wifi-no-hwcrypto` and `wifi-no-ampdu`. Log:
+`wifi: station ... joined, handshake done (ccmp=hw, ampdu-rx=on)`, and every 30 s `hw-ccmp` with the frames the chip did in /
+out and `ba` with those put in order / given up waiting for / that came twice. The rest of this section is the T2U's.
 Frames to the iPhone go at MCS 7 (OFDM 54 to a station without HT); management and EAPOL frames at 6 Mbit/s; the chip
 falls back to lower rates after failed tries. Aggregation is declined (ADDBA answered with status 37), so the iPhone
 sends single frames; A-MSDU is taken. Encryption is done by nbt_wifi (CCMP in software, Mbed TLS), not by the chip.
@@ -290,7 +296,9 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (System > Developer Opt
   `wifi: access point "BMW ..." up on channel 36, BSSID ..., WPA2-PSK (CCMP)`,
   `wifi: <MAC> associated (AID 1, HT, WMM), starting the WPA2 handshake`, `wifi: <MAC> handshake message 2 ok, sending 3`,
   `wifi: <MAC> connected (WPA2, AID 1)`, `wifi: DHCP ACK 192.168.105.10 to <MAC>`, `wifi: station <MAC> joined, handshake done`;
-  every 30 s the transfers / frames counts; `rtwn: ...` lines are the ported driver's own errors. With the T3U:
+  every 30 s the transfers / frames counts (`never came` = numbers missing in what the iPhone sent; `to nbt_carplay in
+  these 30 s: 14 KB waited at most, 0 dropped` = how full the ring was); `rtwn: ...` lines are the ported driver's own
+  errors. With the T3U:
   `wifi: RTL8812BU found, started in 5 s (after BMW's media launcher has reset it)`, `rtw88: chip 0c493d35 (cut 3),
   2 RF paths, RFE 3, crystal 27: starting it` (what rtw88 read from the chip; these values are the owner's stick on a
   PC), `rtw88: the firmware takes no commands (mailbox .., MCU ...., functions ....): not started` (the stick is
@@ -325,15 +333,17 @@ Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut); the head unit ha
 
 On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 
-- `src/wifi/test_wifi_host.c` (88 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+- `src/wifi/test_wifi_host.c` (103 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
   key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
   DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
   beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written
   in the test (its own PTK and MIC, GTK unwrapped), CCMP data both ways, replay counters per TID, multicast under the
-  GTK, power save (TIM, PS-Poll, More Data), ADDBA declined, the silence and handshake timeouts, an association without
+  GTK, power save (TIM, PS-Poll, More Data), ADDBA declined and accepted, the frames put in order, the silence and handshake timeouts, an association without
   RSN refused.
 - `src/wifi/test_wifi_usb_host.c` (12 checks): `wifi_usb.c` against a pretend USB stack: 20000 transfers, each once and in
   order, the next read always with the stack before one is looked at; errors, refusals, the end with a read under way.
+- `src/android_auto/test_usb_sticks_host.c`: native_service knows every stick of `WUSB_IDS` (the access point never
+  starts for one it does not know).
 - `src/wifi/rtw88/test_kcompat_host.c`: `kcompat.h` against the kernel's definitions where rtw88 depends on their
   exact result: `bcd2bin` of the low byte (its Tx power by rate table), `bool` as `_Bool`, and
   `read_poll_timeout_atomic` making as many reads as the kernel's (it counts the delays, not the time a USB read
@@ -442,7 +452,7 @@ Not known yet:
   CarPlay (the telephone 30 s later): not seen yet.
 - Whether refusing `/dev/IAP1` to BMW's iPod driver affects anything else of the car's Bluetooth (phone, audio): not
   checked.
-- Throughput: single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to
+- Throughput (T2U): single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to
   15 Mbit/s); not measured.
 
 Still to test in the car: (2) boot without the stick, plug it in: the same without a reboot; unplug: the session ends

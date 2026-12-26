@@ -163,6 +163,7 @@ int g_gvSet[2][0x40][3];
 void gvForget(unsigned inst) { for (int t = 0; inst < 0x40 && t < 2; ++t) memset(g_gvSet[t][inst], 0, sizeof(g_gvSet[t][inst])); }
 const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
+const char* const kCoded6wa = "/fs/ram3/nbt-aa-kombi-6wa";   // aa_entry_plugin: iDrive is coded for a 6WA's guidance
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
 // A plain 6WA's drawing (g_wide6wa), tried live in the car (owner 2026-12-19: the arrows too far left, over the car's own
 // sign column, and a little big; where the speed sign and the alert go), from nbt_remote's Cluster page:
@@ -2203,6 +2204,15 @@ int main(int argc, char** argv) {
                     shown = false;
                 }
                 last = now;
+                // a 6WB in a car coded for a 6WA (a retrofit, discussions 156 and 301): from here on as with cluster-6wa. A
+                // head-up display that answers (asked for 10 s) shows our guidance already: left as it is
+                if (!forceCluster && !g_6wa && g_has17 && !g_hudDev && t - t0 > 12000 && access(kCoded6wa, F_OK) == 0) {
+                    printf("%9.3f [cluster] a 6WB, but iDrive is coded for a 6WA: the arrows into 0x05 / 0x06\n", t / 1000.0);
+                    if (shown) visible(kArea, false);
+                    g_6wa = g_small6wa = true; g_hudProbe = 0; shown = false;
+                    g_gv[0].ok = false; gvLoad(); readTune();   // that navigation's own views
+                    mostGet(g_kombi, kFb, 0xC01);
+                }
             }
         }
         const bool liveDemo = !demo && g_demo.mode != 0;

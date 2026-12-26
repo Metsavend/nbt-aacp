@@ -18,6 +18,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "nbt_picture_stale.h"   /* CP_ALIVE */
+
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 #define SN_READBACK_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback-off"
 #define SN_READBACK_FAIL_FILE "/fs/ram3/nbt-aa-native/decoder.snreadfail"
@@ -30,16 +32,11 @@ static inline int sn_readback_on(void) { return access(SN_READBACK_OFF, F_OK) !=
 #define PDC_FILE "/fs/ram3/nbt-aa-pdc"
 #define GEAR_REVERSE 2
 #define PDC_ON 1
+#define PDC_SIDE 100   /* ours, not the car's: iDrive opens its front side cameras (nbt_decoder: side_camera) */
 /* cp_screen -> nbt_decoder's FIFO, before a key frame read while the CarPlay page is hidden: that access unit goes to
  * the reader alone (sn_post), never to the hardware decoder. A NAL unit of type 31 with nothing after its header: the
  * type is unspecified in H.264 and unused by RTP (RFC 6184), so no encoder writes it; FFmpeg would skip it. */
 #define SN_MARK "\0\0\0\1\x1f"
-/* cp_screen -> nbt_decoder's FIFO, at each of the iPhone's empty screen messages (one a second; a still screen sends no
- * frames, car 2026-11-23): the phone is there, its last picture stands (nbt_decoder keeps its window for it, the stale
- * rule counts from it as from a picture). A filler NAL unit (type 12) with nothing after its header: an encoder's fillers
- * carry their 0xff bytes, and FFmpeg skips fillers in any case (owner 2026-12-19: on a still screen the picture blinked
- * off whenever the key frame asked for to keep it took over 5 s, 6 times in 7 minutes) */
-#define CP_ALIVE "\0\0\0\1\x0c"
 
 /* first number in the file ('{"gear":2}'), -1 if none */
 static inline int car_value(const char* path)
@@ -61,7 +58,7 @@ static inline int car_value(const char* path)
 static inline int sn_cp_camera(void)
 {
     const int g = car_value(GEAR_FILE), p = car_value(PDC_FILE);
-    return g < 0 || p < 0 || g == GEAR_REVERSE || p == PDC_ON;
+    return g < 0 || p < 0 || g == GEAR_REVERSE || p == PDC_ON || p == PDC_SIDE;
 }
 
 /* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */

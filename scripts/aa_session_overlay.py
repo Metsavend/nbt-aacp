@@ -19,6 +19,9 @@ def harden_session(source):
     cryptor_.cleanup();
     enum Phase { AwaitVersion, Handshaking, Ready };
     Phase phase = AwaitVersion;''')
+    replace('''            if (!verbose && (channel == 6 || channel == 9 || channel == 12 || channel == 14 ||
+                             channel == AA_CH_SYSTEM_AUDIO)) {''', '''            if (!verbose && (channel == 0 || channel == 6 || channel == 8 || channel == 9 || channel == 10 ||
+                             channel == 12 || channel == 14 || channel == AA_CH_SYSTEM_AUDIO)) {''')
     replace('        noteRx(channel, flags, length);', '''        if (channel >= 32 || length == 0 || ((flags & 0x08) && phase != Ready)) {
             printf("[AASession] Invalid channel, empty frame or premature encryption.\\n");
             break;

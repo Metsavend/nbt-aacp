@@ -76,7 +76,7 @@ int main(void)
 {
     static unsigned char in[32768], a[65536 + 64], b[65536 + 64];
     unsigned round, nal_len, same = 0, total = 0;
-    int ka, kb;
+    int ka, kb, inplace = 1;
 
     /* 1. well-formed and slightly damaged frames, all four length sizes: byte for byte the old result */
     for (round = 0; round < 20000; ++round) {
@@ -90,10 +90,13 @@ int main(void)
             ++total;
             if (oa == ob && ka == kb && !memcmp(a, b, oa))
                 ++same;
+            if (nal_len == 4)   /* in place, as cp_screen.c does it */
+                inplace &= annexb_convert(in, n, 4, in, n, &kb) == oa && ka == kb && !memcmp(in, a, oa);
         }
     }
     printf("      %u of %u frames converted exactly as before\n", same, total);
     check(same == total, "well-formed, cut and zero-ended frames: the same bytes and the same key frame flag as before");
+    check(inplace, "with 4-byte lengths the same in place");
 
     /* 2. one known frame by hand */
     {

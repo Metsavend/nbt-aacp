@@ -42,6 +42,27 @@ int main(void)
     check(stale_time(332123, 333136, 336685, 332123, 337637) == 0, "back after 3.5 s: not stale until the key frame");
     /* back after 14 s: before, the window stayed hidden for the 0.28 s until the key frame */
     check(stale_time(194869, 194640, 208883, 194869, 209178) == 0, "back after 14 s: not stale until the key frame");
+    /* Android Auto's phone list: one picture at 100000, then only the phone's pings, once a second until 160000 */
+    {
+        long long seen = 100000, gone = 0;
+        unsigned written = 100000, ping = 100000;
+        int waiting = 0;
+        for (unsigned t = 100000; t < 170000; t += 100) {
+            if (t <= 160000 && t % 1000 == 0)
+                ping = t;
+            if (alive_due(t, written, ping)) {
+                if (waiting)
+                    seen = t;   /* the decoder knows a NAL unit is whole only when the next one starts */
+                waiting = 1;
+                written = t;
+            }
+            if (!gone && picture_stale(t, seen, 0, 5000))
+                gone = t;
+        }
+        check(gone > 160000, "a still screen while the phone pings: shown");
+        check(gone && gone <= 168000, "the phone gone: hidden within 8 s");
+    }
+    check(alive_due(900, 0xffffff00u, 400), "the ms counter wrapped: still due");
     /* the rule's purpose stays: on the screen and the phone silent */
     check(!picture_stale(104999, 100000, 0, 5000), "on screen, 4999 ms without a picture: shown");
     check(picture_stale(105000, 100000, 0, 5000), "on screen, 5000 ms without a picture: hidden");

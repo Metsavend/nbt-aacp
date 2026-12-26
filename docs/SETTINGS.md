@@ -70,6 +70,7 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Developer Options > Limit display rate to 30 FPS \* | Asks the phone for 30 frames per second instead of up to 60. | Off |
 | Developer Options > Android Auto DPI | Size of Android Auto's text and icons, 100 to 200. Changing it reconnects the phone. | 150 |
 | Developer Options > Rounded corners in CarPlay | Rounded screen corners instead of square ones. | Off |
+| Developer Options > Bypass AU/HK app speed-lock \* | Australian and Hong Kong cars: the picture also shows outside Park. | Off |
 | Developer Options > Phone button shows Favourites first | The steering wheel's <kbd>PHONE</kbd> button shows the iPhone's favourites first. Greyed out with Keep phone connected: Always. | Off |
 | Reset | Puts every option back to its default (asks first). Phones have to be ticked again. | |
 | Reboot | Restarts the NBT (asks first). | |

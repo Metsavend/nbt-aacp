@@ -144,7 +144,8 @@ typedef void (*wal_viewport_fn)(void*, unsigned long, unsigned long, unsigned lo
 typedef void (*wal_unview_fn)(void*, unsigned long);
 
 enum { NV_INIT = 0, NV_OPEN = 2, NV_CLOSE = 3, NV_CONFIGURE = 4, NV_FRAME = 5, NV_DECODE = 6, NV_SOURCE = 12,
-       NV_DEST = 13, NV_BUFFER = 14, NV_BUFFER_DESTROY = 15, NV_RENDER = 16, NV_STREAM = 17, NV_STREAM_DESTROY = 20 };
+       NV_DEST = 13, NV_BUFFER = 14, NV_BUFFER_DESTROY = 15, NV_RENDER = 16, NV_STREAM = 17, NV_STREAM_FLUSH = 18,
+       NV_STREAM_DESTROY = 20 };
 enum { FORMAT_NV12 = 1, PICTURE_FRAME = 3, BUFFERS = 3, SURFACES = 4 };
 /* hardware decoding: CConfVideo decoder type 3 = H.264 (NVVADecoderCreate with 16 reference frames), the library's
  * most surfaces (1-20); our handles 1..HW_HANDLES stand for them in FFmpeg's VDPAU frames */
@@ -353,6 +354,8 @@ static void on_signal(int sig)
 /* BMW's own video (window 1052: the camera, TV) has a stream open: the window server's events to every client
  * (wal::WalListener), its close included. Our first picture has to come after that close (window_policy_locked). */
 static volatile int g_bmw_video;
+static int g_bmw_heard;            /* those events come: without them nobody knows when it is closed */
+static volatile int g_side;        /* the front side cameras (side_camera): 1 opening, 2 our stream handed back for them */
 static void* g_wal_methods[16];
 static struct { void** methods; } g_wal_listener = {g_wal_methods};
 static void bmw_video(unsigned long id, int open)
@@ -422,11 +425,11 @@ static int car_open(void)
                     "picture");
             }
         }
+        g_bmw_heard = listen && wal_methods((void* const*)dlsym(wal, "_ZTVN3wal11WalListenerE"),
+                                            dlsym(wal, "_ZN3wal11WalListener16evtWindowCreatedEm"),
+                                            dlsym(wal, "_ZN3wal11WalListener18evtWindowDestroyedEm"));
         if (g_car.place && g_car.order && g_car.visible)
-            g_car.wal = listen && wal_methods((void* const*)dlsym(wal, "_ZTVN3wal11WalListenerE"),
-                                              dlsym(wal, "_ZN3wal11WalListener16evtWindowCreatedEm"),
-                                              dlsym(wal, "_ZN3wal11WalListener18evtWindowDestroyedEm"))
-                            ? listen(&g_wal_listener) : create();
+            g_car.wal = g_bmw_heard ? listen(&g_wal_listener) : create();
     }
     if (!g_car.wal)
         say("window: libwal_nvidia.so not usable, the picture cannot be shown");
@@ -446,6 +449,9 @@ static void display_sync(void);
  * source = the part of the picture shown, destination = where it goes in the stream's buffers (both 0 = the whole
  * picture); out_h = the height of those buffers (the window shows a whole buffer), h for the whole picture */
 static void car_release(int streamed);
+static unsigned long g_turn;       /* the stream's buffer for the next picture */
+static int g_handed_back;          /* a stream of this process was closed before (stream_back) */
+enum { CVIDEO_CAPTURE_AT = 0x5c };
 
 static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, const struct rect* source,
                            const struct rect* destination, int out_h)
@@ -461,6 +467,11 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
         say("video: VideoOpen failed 0x%08x", r);
         return -1;
     }
+    /* VideoOpen leaves this field as the heap had it and VideoClose destroys what it points to: in a second stream that
+     * ended the program and the head unit reset (PCichowczyc's F11, discussion 120) */
+    if (g_handed_back)
+        *(void**)((uint8_t*)g_car.stream + CVIDEO_CAPTURE_AT) = 0;
+    g_turn = 0;
     const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, decoder, 0, 0, 0, 50000000u, 0,
                                     surfaces, STREAM_ID};
     nvl = nv_lock();
@@ -538,13 +549,17 @@ static void window_set(int show)
 /* the stream, its buffers and the decoder handed back (2026-11-24). The stream lives in the window server
  * (kdCreateStreamNV, buffers in our memory) and, as it looks, does not end with the process: car, unplug the iPhone,
  * restart the service, plug it in: the next nbt_decoder's stream (same id) showed garbage and the head unit went
- * down. streamed: VideoStreamCreate worked. */
+ * down. streamed: 1 VideoStreamCreate worked; 2 and the program goes on (stream_back): in the order of BMW's own
+ * dev-nvideocapture then, the buffers back from the window server first. Without that the next stream stopped after a few
+ * pictures (VideoDecode 0x80110053; PCichowczyc's F11, discussion 120) */
 static void car_release(int streamed)
 {
     void* nv = g_car.nv;
     int r1 = 0, r2 = 0, r3 = 0;
     const int nvl = nv_lock();
-    if (streamed)
+    if (streamed == 2)
+        ((nv_handle_fn)nv_method(nv, NV_STREAM_FLUSH))(nv, g_car.stream);
+    else if (streamed)
         r1 = ((nv_handle_fn)nv_method(nv, NV_STREAM_DESTROY))(nv, g_car.stream);
     for (int i = 0; i < BUFFERS; ++i)
         if (g_car.buffers[i]) {
@@ -553,6 +568,8 @@ static void car_release(int streamed)
                 r2 = r;
             g_car.buffers[i] = 0;
         }
+    if (streamed == 2)
+        r1 = ((nv_handle_fn)nv_method(nv, NV_STREAM_DESTROY))(nv, g_car.stream);
     if (g_car.stream)
         r3 = ((nv_handle_fn)nv_method(nv, NV_CLOSE))(nv, g_car.stream);
     nv_unlock(nvl);
@@ -595,8 +612,6 @@ static void car_close(void)
     window_set(0);
     car_release(1);
 }
-
-static unsigned long g_turn;
 
 /* --hw: show a surface the car decoded (no copy) */
 static void car_present_surface(const struct picture* p, int repeat)
@@ -1994,23 +2009,69 @@ static void vol_draw(int level, int max, int muted, int type)
     }
 }
 
+static uint8_t g_fps_px[FPS_W * FPS_H];
+static int fps_x(void);
+static int fps_y(void);
+static void notice_on_top(void);
+
+/* Repaint only the part of a lower layer touched by the previous volume rectangle. */
+static void vol_restore(int x, int y, int w, int h, const uint8_t* src)
+{
+    const int left = x > g_vol.drawn_x ? x : g_vol.drawn_x;
+    const int top = y > g_vol.drawn_y ? y : g_vol.drawn_y;
+    const int right = x + w < g_vol.drawn_x + g_vol.drawn_w ? x + w : g_vol.drawn_x + g_vol.drawn_w;
+    const int bottom = y + h < g_vol.drawn_y + g_vol.drawn_h ? y + h : g_vol.drawn_y + g_vol.drawn_h;
+    for (int row = top; right > left && row < bottom; ++row)
+        sub_put(left, row, right - left, 1, src + (row - y) * w + (left - x));
+}
+
+static void vol_wipe(void)
+{
+    if (!g_sub.vol_in)
+        return;
+    sub_put(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, 0);
+    if (g_sub.box_in)
+        vol_restore(g_sub.x, g_sub.y, g_panel.w, g_panel.h, g_sub.last);
+    if (g_sub.fps_in)
+        vol_restore(fps_x(), fps_y(), FPS_W, FPS_H, g_fps_px);
+    g_sub.vol_in = 0;
+}
+
+/* Lay non-zero volume pixels over whatever lower layers already occupy the rectangle. */
+static void vol_blit(int x, int y, int w, int h, const uint8_t* src)
+{
+    for (int row = 0; row < h; ++row) {
+        const int fy = y + row;
+        if (fy < 0 || fy >= g_sub.fh)
+            continue;
+        for (int col = 0; col < w; ++col) {
+            const int fx = x + col;
+            const uint8_t p = src[row * w + col];
+            if (p && fx >= 0 && fx < g_sub.fw)
+                g_sub.frame[(size_t)fy * g_sub.fw + fx] = p;
+        }
+    }
+    g_sub.upload = 1;
+}
+
 static void vol_clear(void)
 {
-    if (g_sub.vol_in) {
-        sub_put(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, 0);
-        g_sub.vol_in = 0;
-    }
+    const int was = g_sub.vol_in;
+    vol_wipe();
     g_vol.fade = 0;
     g_vol.last_alpha = 0;
+    if (was)
+        notice_on_top();
 }
 
 static void vol_put_rect(int x, int y, int w, int h, const uint8_t* src, int alpha15)
 {
-    if (g_sub.vol_in)
-        sub_put(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, 0);
+    const int was = g_sub.vol_in;
+    vol_wipe();
     if (alpha15 <= 0) {
-        g_sub.vol_in = 0;
         g_vol.last_alpha = 0;
+        if (was)
+            notice_on_top();
         return;
     }
     const uint8_t* ptr = src;
@@ -2022,7 +2083,7 @@ static void vol_put_rect(int x, int y, int w, int h, const uint8_t* src, int alp
         }
         ptr = g_vol_faded;
     }
-    sub_put(x, y, w, h, ptr);
+    vol_blit(x, y, w, h, ptr);
     g_vol.drawn_x = x;
     g_vol.drawn_y = y;
     g_vol.drawn_w = w;
@@ -2196,7 +2257,9 @@ static void vol_policy(long long now)
                 const int a = (g_vol_px[i] >> 4) * keep / VOL_FADE_STEPS;
                 g_vol_faded[i] = a ? (uint8_t)(a << 4 | (g_vol_px[i] & 15)) : 0;
             }
-            sub_put(g_vol.drawn_x, g_vol.drawn_y, VOL_W, VOL_H, g_vol_faded);
+            vol_wipe();
+            vol_blit(g_vol.drawn_x, g_vol.drawn_y, VOL_W, VOL_H, g_vol_faded);
+            g_sub.vol_in = 1;
             g_vol.last_alpha = 15 * keep / VOL_FADE_STEPS;
             if (g_notice_started)
                 notice_on_top();
@@ -2210,7 +2273,6 @@ static void vol_policy(long long now)
  * (repeats of the last picture not counted), updated every second. Off: nothing is drawn or uploaded, only the flag is
  * looked at once a second (settings_poll). Same subpicture as the box (full width only): opaque black (user 2026-11-27: readable over any picture), the
  * volume popup's outline and text colours. */
-static uint8_t g_fps_px[FPS_W * FPS_H];
 
 /* coverage (of 16, 4 x 4 samples) of a w x h rectangle with corners of radius r, inset px inside it */
 static int round_cover(int col, int row, int w, int h, double r0, double inset)
@@ -3342,19 +3404,7 @@ static void notice_under_again(void)
     if (!g_sub.vol_in)
         return;
     const uint8_t* const src = (g_vol.pill ? g_vol.last_alpha < 15 : g_vol.fade != 0) ? g_vol_faded : g_vol_px;
-    const int x = g_vol.drawn_x, y = g_vol.drawn_y, w = g_vol.drawn_w, h = g_vol.drawn_h;
-    for (int row = 0; row < h; ++row) {
-        const int fy = y + row;
-        if (fy < 0 || fy >= g_sub.fh)
-            continue;
-        for (int col = 0; col < w; ++col) {
-            const int fx = x + col;
-            const uint8_t p = src[row * w + col];
-            if (p && fx >= 0 && fx < g_sub.fw)
-                g_sub.frame[(size_t)fy * g_sub.fw + fx] = p;
-        }
-    }
-    g_sub.upload = 1;
+    vol_blit(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, src);
 }
 
 /* under g_ui: the box out of the window and the picture */
@@ -3783,10 +3833,13 @@ static int camera_coming(long long now)
                 reverse_until = now + 1000;
             gear = g;
         }
-        if (p >= 0)
+        if (p >= 0) {
+            if (p == PDC_SIDE && pdc != PDC_SIDE && g_side != 2)   /* the car writes its own value into the file too */
+                g_side = 1;
             pdc = p;
+        }
     }
-    return now < reverse_until ? 2 : pdc == PDC_ON;
+    return now < reverse_until ? 2 : pdc == PDC_ON || pdc == PDC_SIDE;
 }
 
 static void window_policy_locked(void);
@@ -3807,7 +3860,7 @@ static void window_policy_locked(void)
     int show = g_win.last_picture && (page || behind) && session_running(now) && !debug_interaction(now) && camera != 2;
     if (!page && !behind)
         g_win.away_at = now;
-    /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
+    /* a still screen: the phone's keep-alive (CP_ALIVE) counts as its picture once one has come */
     const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
     /* back from the camera: BMW closes its stream a moment after our page is back, and a picture of ours before that
      * close stops the window server (buffer[curr].m_bufLock, the head unit resets; DECODER.md). 3 s at most, for a
@@ -4008,17 +4061,9 @@ static int hw_get_buffer(AVCodecContext* avctx, AVFrame* frame, int flags)
  * we preserve it around VideoConfigure to avoid "buffer increment mismatch" in nvkdserver. */
 enum { CVIDEO_SEQ_AT = 0x15c };
 
-static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
+/* nothing of ours uses the car's surfaces any more; the display thread stands until display_resume() */
+static void surfaces_drop(void)
 {
-    const int rows = shown_rows(pic_h);
-    const struct rect source = {0, 0, (uint32_t)pic_w, (uint32_t)rows};
-    const struct rect destination = {0, 0, (uint32_t)g_car.buf_w, (uint32_t)g_car.out_h};
-    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, DECODER_H264, 0, 0, 0,
-                                    50000000u, 0, HW_HANDLES, STREAM_ID};
-    void* nv = g_car.nv;
-    uint32_t* const seq_slot = (uint32_t*)((uint8_t*)g_car.stream + CVIDEO_SEQ_AT);
-
-    const int ui = ui_lock();   /* the notice thread keeps off the subpicture and the window meanwhile */
     display_pause();
     sn_hw_drain();
     g_nv_lock_on = 0;
@@ -4030,6 +4075,20 @@ static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
     memset(g_hw.surf, 0, sizeof(g_hw.surf));
     memset(g_hw.table, 0, sizeof(g_hw.table));
     g_hw.in_a_row = 0;
+}
+
+static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
+{
+    const int rows = shown_rows(pic_h);
+    const struct rect source = {0, 0, (uint32_t)pic_w, (uint32_t)rows};
+    const struct rect destination = {0, 0, (uint32_t)g_car.buf_w, (uint32_t)g_car.out_h};
+    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, DECODER_H264, 0, 0, 0,
+                                    50000000u, 0, HW_HANDLES, STREAM_ID};
+    void* nv = g_car.nv;
+    uint32_t* const seq_slot = (uint32_t*)((uint8_t*)g_car.stream + CVIDEO_SEQ_AT);
+
+    const int ui = ui_lock();   /* the notice thread keeps off the subpicture and the window meanwhile */
+    surfaces_drop();
     {
         int busy = 0;
         for (int i = 1; i <= HW_HANDLES; ++i)
@@ -4166,6 +4225,62 @@ static void decoder_reset(void)
     pthread_mutex_unlock(&g_box.lock);
 }
 
+static void key_wanted(void)
+{
+    close(open(DECODER_KEY, O_WRONLY | O_CREAT, 0644));
+}
+
+/* our stream closed while the program goes on; the next key frame sets up a new one, as the first (hw_get_format) */
+static void stream_back(void)
+{
+    const long long t0 = now_ms();
+    key_wanted();
+    const int ui = ui_lock();
+    surfaces_drop();
+    panel_reset_for_reconfigure();
+    window_set(0);
+    g_win.shown = 0;
+    g_win.last_picture = 0;
+    car_release(2);
+    g_handed_back = 1;
+    g_hw.active = 0;
+    g_hw.reconf_first = 1;
+    display_resume();
+    ui_unlock(ui);
+    decoder_reset();
+    say("side cameras: our stream handed back in %lld ms", now_ms() - t0);
+}
+
+/* The front side cameras. Their picture carries a number that changes about every 80 ms; BMW's window server looks at it
+ * each time it draws and turns the picture grey once it stood still too often. It draws at the camera's 30 a second while
+ * the camera's is the only video stream, and at 60 with ours open too, hidden or not: grey after half a second (DECODER.md).
+ * So ours goes as they open, but only while BMW's stream is closed (closing ours beside it resets the head unit): it
+ * comes 0.5 to 1.1 s after the opening, and one camera after another leaves a gap of 0.6 s. Kept with decoder.bgvideo:
+ * the phone sends no new key frame then. Not open yet (the phone connects now, or its key frame is on the way): not opened.
+ * 1: our page is back, BMW's stream still open. Nothing is read until it is closed, or the key frame would be lost */
+static int side_camera(void)
+{
+    if (!g_side)
+        return 0;
+    const int page = access(HIDDEN_FILE, F_OK) != 0;
+    if (g_side == 1) {
+        if (page || !g_bmw_heard || access("decoder.bgvideo", F_OK) == 0)
+            g_side = 0;
+        else if (!g_car.ready)
+            g_side = 2;
+        else if (!g_bmw_video) {
+            stream_back();
+            g_side = 2;
+        }
+        return 0;
+    }
+    if (page && g_bmw_video && now_ms() - g_win.away_at < 3000)
+        return 1;
+    if (page)
+        g_side = 0;
+    return 0;
+}
+
 /* I420 -> NV12 into the picture being written */
 static void to_nv12(const AVFrame* f, struct picture* p)
 {
@@ -4188,6 +4303,10 @@ static void picture_out(const AVFrame* f);
 
 static void decode(uint8_t* data, size_t size)
 {
+    if (g_side == 2) {   /* a picture now would open our stream beside the side cameras' */
+        key_wanted();
+        return;
+    }
     if (!g_dec && decoder_open() < 0) {
         say("decoder: FFmpeg H.264 not available");
         g_quit = 1;
@@ -4263,8 +4382,8 @@ static void picture_out(const AVFrame* f)
             return;
         }
         for (int i = 0; i < 3; ++i) {
-            g_box.pic[i].y = (uint8_t*)malloc((size_t)g_car.w * g_car.h);
-            g_box.pic[i].uv = (uint8_t*)malloc((size_t)g_car.w * g_car.h / 2);
+            g_box.pic[i].y = (uint8_t*)realloc(g_box.pic[i].y, (size_t)g_car.w * g_car.h);
+            g_box.pic[i].uv = (uint8_t*)realloc(g_box.pic[i].uv, (size_t)g_car.w * g_car.h / 2);
             if (!g_box.pic[i].y || !g_box.pic[i].uv) {
                 say("out of memory");
                 g_quit = 1;
@@ -4362,9 +4481,14 @@ static int read_session(int fd)
     g_au_len = 0;
     g_au_slices = 0;
     g_au_mark = 0;
+    unlink(DECODER_KEY);   /* a new session starts with a key frame */
     while (!g_quit) {
         if (!g_opt.bench) {
             window_policy();
+            if (side_camera()) {
+                usleep(20000);
+                continue;
+            }
             fd_set in;
             FD_ZERO(&in);
             FD_SET(fd, &in);
@@ -4385,7 +4509,15 @@ static int read_session(int fd)
                 nal_unit(g_input + start, fill - (size_t)start);
             if (g_au_slices)
                 decode(g_au, g_au_len);
-            return 0;
+            if (g_side != 1)
+                return 0;
+            /* no phone, and BMW's other camera still open: open() would sleep through the gap (side_camera) */
+            fill = scan = g_au_len = 0;
+            start = -1;
+            g_au_slices = 0;
+            g_au_mark = 0;
+            usleep(20000);
+            continue;
         }
         if (n < 0) {
             if (errno == EINTR)

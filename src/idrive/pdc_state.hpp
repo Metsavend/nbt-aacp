@@ -46,13 +46,13 @@ inline bool cameraDisplayOpening(int macroApp, bool open, const int apps[3], boo
     return open && (macroApp == apps[0] || (overOurPage && oeIsMacroApp(macroApp, apps)));
 }
 
-// iDrive opening its park display again while it still counts as on: the return to our page saved by the first open
-// stays. Car F06 (discussion 151, three of four cycles): a second open=1 2.6 to 2.9 s after the first, with
-// holdFocused=0 (the first had taken the focus), saved no return, and at the close iDrive did not bring our page back
-// within 6 s. From pawel20let-jpg's F06-001 patch.
-inline bool preserveParkReturn(int macroApp, int parkApp, bool pdcOn, bool savedHold)
+// iDrive opening its park display again, or another camera display, while it still counts as on: the return to our page
+// saved by the first open stays. Car F06 (discussion 151, three of four cycles): a second open=1 2.6 to 2.9 s after the
+// first, with holdFocused=0 (the first had taken the focus), saved no return, and at the close iDrive did not bring our
+// page back within 6 s. From pawel20let-jpg's F06-001 patch; the other displays since discussion 230 (F11).
+inline bool preserveParkReturn(bool pdcOn, bool savedHold)
 {
-    return macroApp == parkApp && pdcOn && savedHold;
+    return pdcOn && savedHold;
 }
 
 // whether a camera display's open=1 decides the return to our page: when iDrive's active application is none of them,

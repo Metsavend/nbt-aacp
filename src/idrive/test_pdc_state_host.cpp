@@ -68,7 +68,7 @@ struct Car {
         if (open) {
             const bool inMacro = oeIsMacroApp(active, kApps);
             if ((focusCounts ? parkOpenCounts(inMacro, focused) : !inMacro) &&
-                !preserveParkReturn(app, kApps[0], on, savedHold))
+                !preserveParkReturn(on, savedHold))
                 savedHold = focused;
             if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
             if (focused) blur(t);
@@ -371,6 +371,19 @@ int main()
             check(first && second, "park display again after that return, iDrive still saying app 10: its close brings our page back too");
         else
             check(first && !second, "park display again after that return, code before: no return saved, our page not back (F06 build 117)");
+    }
+    // from one camera to the next (harryberlin's F11, discussion 230): the rear view over our page, the side view, the rear
+    // view again, its close: iDrive's page came. iDrive goes on saying the application of the page before (24 of 25 closes
+    // in the F10's and other logs), so the side view saved a return of its own: none
+    for (int last = 10; last <= 11; ++last) {
+        Car c(true);
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.display(15000, 11, true);
+        if (last == 10) c.display(20000, 10, true);
+        c.display(25000, last, false);
+        check(c.focused && !c.hidden, last == 10 ? "rear view, side view, rear view: its close brings our page back"
+                                                 : "rear view, side view: its close brings our page back");
     }
     {   // once it is over (our page's focus after 2 s), a new open over another iDrive page saves no return to ours
         Car c(true);

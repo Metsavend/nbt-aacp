@@ -16,7 +16,9 @@
 #include <string.h>
 
 /* in: n bytes of NAL units, each after its length of nal_len bytes (1 to 4, big endian). out: room for cap bytes.
- * Returns the bytes written; *key = 1 when a NAL unit of type 5 (a key frame's slice) is among them. */
+ * Returns the bytes written; *key = 1 when a NAL unit of type 5 (a key frame's slice) is among them.
+ * When nal_len == 4, out == in is allowed (in-place: each 4-byte length is overwritten with the 4-byte start code
+ * without copying the NAL payload); otherwise in and out must not overlap. */
 static unsigned annexb_convert(const unsigned char* in, unsigned n, unsigned nal_len, unsigned char* out, unsigned cap,
                                int* key)
 {
@@ -34,7 +36,8 @@ static unsigned annexb_convert(const unsigned char* in, unsigned n, unsigned nal
         if ((in[at] & 0x1f) == 5)
             *key = 1;
         memcpy(out + o, "\0\0\0\1", 4);
-        memcpy(out + o + 4, in + at, len);
+        if (out + o + 4 != in + at)
+            memcpy(out + o + 4, in + at, len);
         o += 4 + len;
         at += len;
     }

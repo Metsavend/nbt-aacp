@@ -727,6 +727,15 @@ void pdcFile(int st){
     char t[32];const int n=snprintf(t,sizeof t,"{\"PDCStatus\":%d}\n",st);
     write(fd,t,(size_t)n);close(fd);
 }
+// iDrive opens its front side cameras, over whatever page: nbt_decoder hands its video stream back (side_camera there), or
+// their pictures go grey. Between two sessions it waits for a writer in open(): one that comes and goes wakes it
+bool g_sideFile=false;
+void sideOpening(){
+    g_sideFile=true;
+    pdcFile(100);   // PDC_SIDE (nbt_sn_readback.h)
+    const int fd=open("/fs/ram3/nbt-aa-native/annexb.fifo",O_WRONLY|O_NONBLOCK);
+    if(fd>=0)close(fd);
+}
 // still "on" although our page is in front (pdcOverOnOurFocus / pdcOverInFront): over
 void pdcTakenOff(){
     g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
@@ -1834,6 +1843,7 @@ public:
             // the parking assistant still "on" although iDrive shows our page (car 2026-12-13: R, N, P and no off
             // came; the picture and the keys stayed blocked until the engine went off; 2026-12-18: BACK in R): over
             if(pdcOverOnOurFocus(g_pdcActive,now_ms()-g_pdcOnMs))pdcTakenOff();
+            if(g_sideFile&&!g_pdcActive){g_sideFile=false;pdcFile(2);}   // the side cameras are over
             if(!g_lumActive&&access(kLastOnAa,F_OK)!=0)touch(kLastOnAa);   // fallback when LUM hook is not active
             // switched off (car 2026-12-17): ~10 s after the MENU iDrive put our page back in front by itself (twice,
             // 183.5 s and 194.4 s; no request of ours), so it stayed its last screen. Fallback when LUM hook is inactive.
@@ -2934,6 +2944,7 @@ static int oeFindSlot(const unsigned long* vtSlots,int cnt,unsigned long target,
 }
 
 // Resolved build-independent symbols, RTTI offsets, live heap objects, and replacement vtables
+static bool g_securityMenu=false;   // the name taken at this start (speedlock-exempt)
 static unsigned long g_oeSelVt=0,g_oeSelTi=0;
 static unsigned long g_oeSvcVt=0,g_oeSvcTi=0;
 static unsigned long g_oeDescVt=0,g_oeDescTi=0;
@@ -3180,7 +3191,7 @@ static void oeResolvePluginIdsLocked(){
                 const unsigned long nameStr=((unsigned long(*)(unsigned long))(*(unsigned int*)(appDescVt+12)))(appDesc);
                 char appName[64];
                 if(!oeReadHmiString(maps,nmaps,nameStr,appName,sizeof appName))continue;
-                if(!strstr(appName,"NbtAndroidAuto")&&!(flagSet(kFlagSpeedlockExempt)&&!strcmp(appName,"SecurityMenu")))continue;
+                if(!strstr(appName,"NbtAndroidAuto")&&!(g_securityMenu&&!strcmp(appName,"SecurityMenu")))continue;
 
                 // CRemoteApplicationIds is at *(appDesc + g_oeRemIdsOff) (+152 newer NBT, +136 B13322A);
                 // its +g_oeStateMapOff (+128) BST maps remoteId -> global HmiId
@@ -3421,8 +3432,8 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     }
     if(open){
         if(parkOpenCounts(inMacro,entry.holdFocused())){
-            if(preserveParkReturn(macroApp,g_oeMacroApps[0],g_pdcActive,g_oeMacroSavedHold!=0))
-                plog("oe hook: repeated PDC open, preserving original hold",macroApp);
+            if(preserveParkReturn(g_pdcActive,g_oeMacroSavedHold!=0))
+                plog("oe hook: a camera display is open already, its way back kept",macroApp);
             else
                 g_oeMacroSavedHold=entry.holdFocused()?1:0;
             char msg[160];
@@ -3438,6 +3449,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
+        if(macroApp==g_oeMacroApps[1])sideOpening();   // after pdcOn: our page has to count as hidden
         const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
         if(!inMacro)g_appBefore=curApp;
         if(overOurs){g_appThread=pthread_self();g_appOver=1;}
@@ -4000,15 +4012,18 @@ static int oeCoded(const OeMap* m,int n,const char* value){
 }
 // A car coded without a camera and without a parking display shows nothing in reverse: nbt_decoder then leaves the
 // picture on (discussion 266, a MINI F56: black for 1 s at every R). Not known: as in a car that has them.
-static void reverseViewLocked(const OeMap* m,int n){
+// And which cluster iDrive's navigation draws for (KOMBI_AUFLOESUNG, it does not ask the cluster): nbt_cluster follows it.
+static void codingLocked(const OeMap* m,int n){
     static bool known=false;   // the search for iDrive's home application is repeated until it is there
     if(known)return;
-    const int cam=oeCoded(m,n,"va_CAMERA_SYSTEM_none"),rv=oeCoded(m,n,"va_MACRO_RV_C_nicht_aktiv"),pdc=oeCoded(m,n,"va_MACRO_PDC_nicht_aktiv");
-    known=cam>=0&&rv>=0&&pdc>=0;
+    const int cam=oeCoded(m,n,"va_CAMERA_SYSTEM_none"),rv=oeCoded(m,n,"va_MACRO_RV_C_nicht_aktiv"),pdc=oeCoded(m,n,"va_MACRO_PDC_nicht_aktiv"),
+              k6wa=oeCoded(m,n,"va_KOMBI_AUFLOESUNG_nicht_aktiv");
+    known=cam>=0&&rv>=0&&pdc>=0&&k6wa>=0;
     char msg[120];
-    snprintf(msg,sizeof msg,"coding: no camera %d, no rear view %d, no parking display %d",cam,rv,pdc);
+    snprintf(msg,sizeof msg,"coding: no camera %d, no rear view %d, no parking display %d, 6WA navigation %d",cam,rv,pdc,k6wa);
     plog(msg,0);
     if(cam==1&&rv==1&&pdc==1)touch("/fs/ram3/nbt-aa-no-reverse-view");
+    if(k6wa==1)touch("/fs/ram3/nbt-aa-kombi-6wa");
 }
 static void lumTryHook(){
     pthread_mutex_lock(&g_oeMu);
@@ -4017,7 +4032,7 @@ static void lumTryHook(){
     const int nmaps=oeMaps(maps,1024);
     if(nmaps){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
-        if(sigsetjmp(g_oeJump,1)==0){ lumHookLocked(maps,nmaps); reverseViewLocked(maps,nmaps); }
+        if(sigsetjmp(g_oeJump,1)==0){ lumHookLocked(maps,nmaps); codingLocked(maps,nmaps); }
         else { plog("lum: memory fault while looking, left alone",0); g_lumDone=true; }
         sigaction(SIGSEGV,&old,0);
     }
@@ -4465,9 +4480,9 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         plog("unproven slot: holding splash 20 s for notice startup",20);
         sleep(20);
     }
-    const bool speedlockExempt=flagSet(kFlagSpeedlockExempt);
-    const char* regName=speedlockExempt?"SecurityMenu":name;
-    if(speedlockExempt)plog("speedlock-exempt: registering PluginApp as SecurityMenu",1);
+    g_securityMenu=flagSet(kFlagSpeedlockExempt);
+    const char* regName=g_securityMenu?"SecurityMenu":name;
+    if(g_securityMenu)plog("speedlock-exempt: registering PluginApp as SecurityMenu",1);
     bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(regName),p,c);
     entry.app=app;entry.stopping=false;entry.polling=false;entry.checker.e=&entry;entry.checker.pending=false;entry.verifier.e=&entry;entry.verifier.pending=false;
     entry.focusMask=entry.visibleMask=0;
