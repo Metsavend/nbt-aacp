@@ -2711,8 +2711,8 @@ int main(int argc, char** argv) {
                 if (plain6waBar()) {   // BMW's bar 0x16 as on the 6WB: from its MAIN point (gvBar), hidden before it and at a destination
                     if (!hideBar && ph >= 3 && btype != 3) {
                         const int v = gvBar(n.dist);
+                        if (!barShown) { visible(k6waWideBar, true); barRange(k6waWideBar); barShown = true; }
                         if (v != lastBar) { bar(v, k6waWideBar); lastBar = v; }
-                        if (!barShown) { visible(k6waWideBar, true); barShown = true; }
                     } else if (barShown) { visible(k6waWideBar, false); barShown = false; lastBar = -1; }
                 }
                 if (!layout.street) {   // a plain 6WA's street line 0x02, 18 columns (none: empty)
