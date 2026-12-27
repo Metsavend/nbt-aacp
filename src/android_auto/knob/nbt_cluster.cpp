@@ -179,6 +179,7 @@ const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-o
 //     squares in the picture's area (paletteSquares), no texts. No file: the phone's guidance.
 // Both are read every 100 ms while the demo file says demo or manual, else every 2 s.
 const char* const kTuneFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-tune";
+const char* const kTuneHudFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-hud-tune";
 const char* const kLayoutFile = "/fs/ram3/nbt-cluster-layout";
 const char* const kDemoFile = "/fs/ram3/nbt-cluster-demo";
 struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR; unsigned version; std::string text; };
@@ -200,10 +201,14 @@ void writeLayout(bool saved) {
 }
 void readTune() {
     static bool written = false;
+    static bool lastHud = false;
+    const bool hudActive = g_state6wa >= 0 && (g_state6wa & 0x4000) != 0;
+    const char* path = (hudActive && access(kTuneHudFile, F_OK) == 0) ? kTuneHudFile : kTuneFile;
     char b[256] = "";
-    FILE* f = fopen(kTuneFile, "r");
+    FILE* f = fopen(path, "r");
     if (f) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
-    if (written && g_tune.text == b) return;
+    if (written && lastHud == hudActive && g_tune.text == b) return;
+    lastHud = hudActive;
     Tune6wa t = kTuneDefault;
     t.version = g_tune.version + 1;
     t.text = b;
@@ -272,6 +277,7 @@ const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // hud-6wa-05 (set by hand, for HUD navigation kept on) draws the plain 6WA's picture there at the HUD's size (g_xf), by
 // its line S,CX,CY if any. Until 2026-12-21 our own arrows; BMW's shapes there are not car-tested.
 const char* const k6waHud05Flag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05";
+const char* const k6waHud05OffFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05-off";
 bool g_hud05 = false;
 // guidance-active (set by hand; BainHAMMER's F34 6WA + HUD with BMW's navigation off, discussion 69): the cluster
 // opens its guidance area, and the HUD's, only on NavStd's RG_GuidanceActive, 52/00 fkt 276 Status 01 to the cluster,
@@ -1580,8 +1586,8 @@ void badges(BadgePlace at, int limit, bool alert) {
         }
         g_tuneXf = xf;
     } else if (at == kOnMirror) {
-        if (limit > 0) vectorSign(18, 49, 16, limit, false);
-        if (alert) vectorAlert(102, 49, 12, false);
+        if (limit > 0) vectorSign(18, 49, 16, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
+        if (alert) vectorAlert(102, 49, 12, false, k6waRed, k6waBlack, k6waWhite);
     } else {   // y: above a lane row
         if (limit > 0) vectorSign(33, 103, 14, limit, true);
         if (alert) vectorAlert(33, limit > 0 ? 74 : 103, 12.2, true);
@@ -2449,6 +2455,9 @@ int main(int argc, char** argv) {
                     if (fscanf(f, "%lf,%lf,%lf", &s, &cx, &cy) == 3 && s > 0) { g_hudScale = s; g_hudCx = cx; g_hudCy = cy; }
                     fclose(f);
                     g_hud05 = true;
+                } else if (access(k6waHud05OffFlag, F_OK) == 0) {
+                    if (g_hud05) printf("[cluster] hud-6wa-05-off: keeping 6WA wide layout\n");
+                    g_hud05 = false;
                 } else {   // without the file: when the cluster says that the guidance shows on the HUD
                     const bool was = g_hud05;
                     g_hud05 = !colourHud && cdetect::hudSized(g_navW, g_navH);

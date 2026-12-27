@@ -801,16 +801,23 @@ inline void drawPerspectiveRoad3d(double cx, double yTop, double yBot, bool show
 
 inline int inferRoundaboutExitNum(bool hasAngle, long long angle, const std::string& exits, int exitNum) {
     if (exitNum >= 1 && exitNum <= 9) return exitNum;
-    if (!hasAngle || exits.empty()) return 0;
-    int count = 0;
-    for (size_t i = 0; i < exits.size();) {
-        const double a = atof(exits.c_str() + i);
-        if (a > 5.0 && a <= (double)angle + 15.0) ++count;
-        const size_t e = exits.find(',', i);
-        if (e == std::string::npos) break;
-        i = e + 1;
+    if (!hasAngle) return 0;
+    if (!exits.empty()) {
+        int count = 0;
+        for (size_t i = 0; i < exits.size();) {
+            const double a = atof(exits.c_str() + i);
+            if (a > 5.0 && a <= (double)angle + 15.0) ++count;
+            const size_t e = exits.find(',', i);
+            if (e == std::string::npos) break;
+            i = e + 1;
+        }
+        return (count >= 1 && count <= 9) ? count : 0;
     }
-    return (count >= 1 && count <= 9) ? count : 0;
+    if (angle >= 35 && angle < 135) return 1;
+    if (angle >= 135 && angle < 225) return 2;
+    if (angle >= 225 && angle < 315) return 3;
+    if (angle >= 315) return 4;
+    return 0;
 }
 
 inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::string& exits, int exitNum,
@@ -1092,8 +1099,9 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     const bool streetView = (style == 2);
     const bool hasSpeed = speedLimit > 0;
     const bool hasBadges = hasSpeed || alert;
-    const double arrowCx = hasBadges ? 55.0 : 84.0;
-    const double uScale = hasBadges ? (streetView ? 0.68 : 0.78) : 1.0;
+    const bool isRbt = (big >= 32 && big <= 35) || (big >= 43 && big <= 46);
+    const double arrowCx = hasBadges ? (isRbt ? 47.0 : 55.0) : 84.0;
+    const double uScale = hasBadges ? (isRbt ? (streetView ? 0.58 : 0.68) : (streetView ? 0.68 : 0.78)) : 1.0;
 
     if (big == -1) {
         /* Speed-limit / alert only (cruising without active route) */

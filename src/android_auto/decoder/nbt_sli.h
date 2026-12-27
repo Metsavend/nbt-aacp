@@ -57,6 +57,12 @@ static int sli_is_white(int y, int u, int v)
     return y >= 116 && du >= -30 && du <= 30 && dv >= -30 && dv <= 30;
 }
 
+static int sli_is_dark(int y, int u, int v)
+{
+    const int du = u - 128, dv = v - 128;
+    return y <= 92 && du >= -32 && du <= 32 && dv >= -32 && dv <= 32;
+}
+
 /* Clamped bilinear sample of Y plane at 1/16th pixel precision */
 static int sli_sample_y(const uint8_t* yp, int ystride, int w, int h, int qx, int qy)
 {
@@ -77,16 +83,18 @@ static int sli_sample_y(const uint8_t* yp, int ystride, int w, int h, int qx, in
 }
 
 /* Sample a tight ink box [x0..x1] x [y0..y1] into an 8 x 12 zero-mean float grid (3 x 3 cell-center subsamples)
- * centered in a width of pad_bw pixels; samples outside [x0 - 0.5, x1 + 0.5] are white (0 ink) so neighboring digits
- * do not bleed into a padded '1'. Returns the L2 norm of the zero-mean grid. */
+ * centered in a width of pad_bw pixels; samples outside [x0 - 0.5, x1 + 0.5] are background (0 ink) so neighboring digits
+ * do not bleed into a padded '1'. When invert != 0 (night-mode dark disc + bright white digits, e.g. 2GIS), ink is
+ * bright-on-dark ((yv - bg_ref) / (fg_ref - bg_ref)). Returns the L2 norm of the zero-mean grid. */
 static float sli_sample_grid(const uint8_t* yp, int ystride, int w, int h, int x0, int y0, int x1, int y1,
-                             int white_ref, int min_y, float pad_bw, float out96[96])
+                             int bg_ref, int fg_ref, int invert, float pad_bw, float out96[96])
 {
     const int bh = y1 - y0 + 1;
     const float bx0 = 0.5f * (float)(x0 + x1) - 0.5f * pad_bw;
     const float by0 = (float)y0 - 0.5f;
     const float x_lo = (float)x0 - 0.5f, x_hi = (float)x1 + 0.5f;
-    const float inv_span = 1.0f / (float)(white_ref - min_y > 0 ? white_ref - min_y : 1);
+    const int span = invert ? (fg_ref - bg_ref) : (bg_ref - fg_ref);
+    const float inv_span = 1.0f / (float)(span > 0 ? span : 1);
     float mean = 0.0f;
 
     for (int cy = 0; cy < 12; ++cy) {
@@ -99,12 +107,12 @@ static float sli_sample_grid(const uint8_t* yp, int ystride, int w, int h, int x
                     const float fx = bx0 + (float)((cx * 3 + sx) * 2 + 1) * pad_bw / 48.0f;
                     int yv;
                     if (fx < x_lo || fx > x_hi) {
-                        yv = white_ref;
+                        yv = bg_ref;
                     } else {
                         const int qx = (int)(fx * 16.0f + 0.5f);
                         yv = sli_sample_y(yp, ystride, w, h, qx, qy);
                     }
-                    float ink = (float)(white_ref - yv) * inv_span;
+                    float ink = (float)(invert ? (yv - bg_ref) : (bg_ref - yv)) * inv_span;
                     if (ink < 0.0f) ink = 0.0f;
                     else if (ink > 1.0f) ink = 1.0f;
                     acc += ink;
@@ -128,7 +136,7 @@ static float sli_sample_grid(const uint8_t* yp, int ystride, int w, int h, int x
  * Uses the 8-font zero-mean templates from nbt_screen_nav_digits.h: tight box for 0,2..9 (invariant to Waze's
  * condensed ~0.41-aspect CarPlay font as well as wider fonts) and 0.6*h padded box for '1'. */
 static int sli_classify_digit(const uint8_t* yp, int ystride, int w, int h, int x0, int y0, int x1, int y1,
-                              int white_ref, int min_y, int x_aspect_q8, int pos, int nchars, int prev_digit,
+                              int bg_ref, int fg_ref, int invert, int x_aspect_q8, int pos, int nchars, int prev_digit,
                               int* out_digit)
 {
     const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
@@ -144,7 +152,7 @@ static int sli_classify_digit(const uint8_t* yp, int ystride, int w, int h, int 
     /* 1. Tight-box cosine similarity for 0, 2..9 (aspect-invariant across condensed Waze and wide fonts) */
     if (vis_aspect_q8 >= 68) {
         float gt[96];
-        const float gtn = sli_sample_grid(yp, ystride, w, h, x0, y0, x1, y1, white_ref, min_y, (float)bw, gt);
+        const float gtn = sli_sample_grid(yp, ystride, w, h, x0, y0, x1, y1, bg_ref, fg_ref, invert, (float)bw, gt);
         if (gtn > 1e-5f) {
             for (int i = 0; i < n_tpl; ++i) {
                 const int d = i % 10;
@@ -168,7 +176,7 @@ static int sli_classify_digit(const uint8_t* yp, int ystride, int w, int h, int 
         const float min_bw = (float)(bh * 6 * 256) / (float)(10 * x_aspect_q8);
         const float pad_bw = (float)bw > min_bw ? (float)bw : min_bw;
         float gp[96];
-        const float gpn = sli_sample_grid(yp, ystride, w, h, x0, y0, x1, y1, white_ref, min_y, pad_bw, gp);
+        const float gpn = sli_sample_grid(yp, ystride, w, h, x0, y0, x1, y1, bg_ref, fg_ref, invert, pad_bw, gp);
         if (gpn > 1e-5f) {
             for (int i = 1; i < n_tpl; i += 10) {
                 float dot = 0.0f, tt = 0.0f;
@@ -287,11 +295,12 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     if (red_hits < 11 || outer_red > 5)
         return 0;
 
-    /* 2. Inspect actual inner white disc (<= 0.85 * (irx, iry)): white background + dark ink only,
-     * and take the 85th-percentile white luma so anti-aliased digit edges do not drag white_ref down */
-    uint16_t hist[256];
+    /* 2. Inspect actual inner disc (<= 0.85 * (irx, iry)): supports both standard white disc + dark digits
+     * and night-mode dark disc + bright white digits (e.g. 2GIS CarPlay dark theme). */
+    uint16_t hist[256], dark_hist[256];
     memset(hist, 0, sizeof(hist));
-    int total_px = 0, white_px = 0, red_in = 0, min_y = 255;
+    memset(dark_hist, 0, sizeof(dark_hist));
+    int total_px = 0, white_px = 0, dark_px = 0, red_in = 0, min_y = 255, max_y = 0;
     for (int y = cy - iry; y <= cy + iry; ++y) {
         const int dy_n = ((y - cy) * 100) / iry;
         for (int x = cx - irx; x <= cx + irx; ++x) {
@@ -302,35 +311,54 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
             const int yv = yp[y * ystride + x];
             const int uv = up[(y >> 1) * uvstride + (x >> 1)];
             const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
-            if (yv < min_y)
-                min_y = yv;
+            if (yv < min_y) min_y = yv;
+            if (yv > max_y) max_y = yv;
             if (sli_is_white(yv, uv, vv)) {
                 ++white_px;
                 ++hist[yv];
             } else if (sli_is_red(yv, uv, vv)) {
                 ++red_in;
+            } else if (sli_is_dark(yv, uv, vv)) {
+                ++dark_px;
+                ++dark_hist[yv];
             }
         }
     }
-    if (total_px < 25 || white_px * 100 < total_px * 30 || red_in * 100 > total_px * 8)
+    if (total_px < 25 || red_in * 100 > total_px * 8)
         return 0;
 
-    const int target = (white_px * 85) / 100;
-    int acc = 0, white_ref = 200;
-    for (int v = 0; v < 256; ++v) {
-        acc += hist[v];
-        if (acc >= target) {
-            white_ref = v;
-            break;
+    int dark_mode = 0, bg_ref = 200, fg_ref = min_y, thresh = 128, rim_y_floor = 64;
+    if (white_px * 100 >= total_px * 30) {
+        const int target = (white_px * 85) / 100;
+        int acc = 0;
+        for (int v = 0; v < 256; ++v) {
+            acc += hist[v];
+            if (acc >= target) { bg_ref = v; break; }
         }
-    }
-    if (white_ref - min_y < 50)
+        if (bg_ref - min_y < 50)
+            return 0;
+        fg_ref = min_y;
+        thresh = (bg_ref + min_y) / 2;
+        rim_y_floor = min_y + (bg_ref - min_y) / 5;
+    } else if (dark_px * 100 >= total_px * 30 && white_px * 100 >= total_px * 5) {
+        /* Night-mode dark disc with bright white digits (e.g. 2GIS CarPlay) */
+        const int target = (dark_px * 15) / 100;
+        int acc = 0;
+        bg_ref = 20;
+        for (int v = 0; v < 256; ++v) {
+            acc += dark_hist[v];
+            if (acc >= target) { bg_ref = v; break; }
+        }
+        if (max_y - bg_ref < 55)
+            return 0;
+        dark_mode = 1;
+        fg_ref = max_y;
+        thresh = (bg_ref + max_y) / 2;
+    } else {
         return 0;
-    const int thresh = (white_ref + min_y) / 2;
-    const int rim_y_floor = min_y + (white_ref - min_y) / 5;
+    }
 
-    /* 3. Mask dark ink strictly inside the measured inner white ellipse (irx, iry) instead of a luma-only inward scan
-     * (which could tunnel through a digit next to the rim or stop at an outer white border on a night map) */
+    /* 3. Mask digit ink strictly inside the measured inner ellipse (irx, iry) */
     const int ix0 = cx - irx, ix1 = cx + irx;
     const int dy0 = cy - iry, dy1 = cy + iry;
     const int span_w = ix1 - ix0 + 1, band_h = dy1 - dy0 + 1;
@@ -347,16 +375,25 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
         for (int x = ix0; x <= ix1; ++x) {
             const int dx_n = ((x - cx) * 100) / irx;
             const int r2 = dx_n * dx_n + dy_n * dy_n;
-            if (r2 > 9216)   /* 96^2: stay inside inner white disc */
+            if (r2 > 9216)   /* 96^2: stay inside inner disc */
                 continue;
             const int yv = yp[y * ystride + x];
-            if (yv >= thresh)
-                continue;
-            /* Near the inner boundary, ignore residual red-ring pixels while keeping deep black digit ink */
-            if (r2 > 5184) {   /* 72^2 */
+            if (!dark_mode) {
+                if (yv >= thresh)
+                    continue;
+                /* Near the inner boundary, ignore residual red-ring pixels while keeping deep black digit ink */
+                if (r2 > 5184) {   /* 72^2 */
+                    const int uv = up[(y >> 1) * uvstride + (x >> 1)];
+                    const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
+                    if (sli_is_red(yv, uv, vv) && yv > rim_y_floor)
+                        continue;
+                }
+            } else {
+                if (yv <= thresh)
+                    continue;
                 const int uv = up[(y >> 1) * uvstride + (x >> 1)];
                 const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
-                if (sli_is_red(yv, uv, vv) && yv > rim_y_floor)
+                if (!sli_is_white(yv, uv, vv))
                     continue;
             }
             mask[y - dy0][x - ix0] = 1;
@@ -525,7 +562,7 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     for (int i = 0; i < nbox; ++i) {
         int d = 0;
         const int sc = sli_classify_digit(yp, ystride, w, h, bx0[i], by0[i], bx1[i], by1[i],
-                                          white_ref, min_y, x_aspect_q8, i, nbox, prev_d, &d);
+                                          bg_ref, fg_ref, dark_mode, x_aspect_q8, i, nbox, prev_d, &d);
         if (sc <= 0)
             return 0;
         value = value * 10 + d;
@@ -538,45 +575,51 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     return value;
 }
 
-/* Waze's report card (a pothole, police, a hazard ahead: "Still there" / "Not there", owner's screenshot 2026-12-19):
- * its "Still there" button, a band of vivid blue (Y 109, U 200, V 60 there) at least a fifth of the picture wide in
- * its left half, in 20 rows or more below the turn card. Nothing else of Waze's night map passed (the route's cyan has
- * U 157, the water U 158 / V 104); the "Not there" button, a dark blue, does not either */
+/* Waze's report card ("Still there" / "Not there"): its vivid blue button (Y 109, U 200, V 60) is a clean
+ * horizontal rectangle in the left half (past the CarPlay/AA dock), with consistent left/right edges across >= 10
+ * sampled rows (20 px) and bounded on the right — avoiding false positives on blue map roads/water/2GIS parking polygons. */
 static int sli_detect_card(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride, int w, int h)
 {
-    int rows = 0;
+    const int min_x = (w * 13) / 100;
+    const int max_x = w / 2;
+    const int min_w = w / 5;
+    int rows = 0, ref_x0 = -1, ref_x1 = -1;
     for (int y = h * 3 / 10; y < h - 4; y += 2) {
-        int run = 0, best = 0;
-        for (int x = 4; x < w / 2; x += 2) {
+        int run = 0, best = 0, bx0 = 0, bx1 = 0, cur_x0 = min_x;
+        for (int x = min_x; x < max_x; x += 2) {
             const int yv = yp[y * ystride + x], uv = up[(y >> 1) * uvstride + (x >> 1)], vv = vp[(y >> 1) * uvstride + (x >> 1)];
-            if (yv >= 60 && yv <= 170 && uv >= 180 && vv <= 90) {
+            if (yv >= 60 && yv <= 165 && uv >= 184 && vv <= 88) {
+                if (run == 0) cur_x0 = x;
                 run += 2;
-                if (run > best)
-                    best = run;
+                if (run > best) { best = run; bx0 = cur_x0; bx1 = x; }
             } else
                 run = 0;
         }
-        if (best >= w / 5)
-            ++rows;
+        if (best >= min_w && bx1 < max_x - 6) {
+            if (ref_x0 < 0) { ref_x0 = bx0; ref_x1 = bx1; rows = 1; }
+            else if (abs(bx0 - ref_x0) <= 10 && abs(bx1 - ref_x1) <= 10) ++rows;
+        }
     }
     return rows >= 10;   /* every other row: 20 rows */
 }
 
-/* Check for a vivid Waze camera / hazard orange-amber circular alert badge in the top-left alert banner area */
+/* Check for a vivid Waze camera / hazard orange-amber circular alert badge in the top-left alert banner area.
+ * Starts past the CarPlay / Android Auto left dock/status sidebar (x >= 13% of width) so the orange iOS clock pill
+ * (active mic/call/location) or orange dock icons never false-trigger a constant camera alert. */
 static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
                             int w, int h, int sign_cx, int sign_cy, int sign_ry)
 {
-    /* Top-left Waze Camera / Police / Hazard popup card badge ONLY (never overspeeding!) */
+    const int min_x = (w * 13) / 100;
     const int max_x = (w * 42) / 100, max_y = h < 165 ? h - 8 : 165;
     int amber = 0;
     for (int y = 18; y < max_y; y += 3) {
-        for (int x = 18; x < max_x; x += 3) {
+        for (int x = min_x; x < max_x; x += 3) {
             if (sign_ry > 0 && abs(x - sign_cx) <= sign_ry + 10 && abs(y - sign_cy) <= sign_ry + 10)
                 continue;
             const int yv = yp[y * ystride + x];
             const int uv = up[(y >> 1) * uvstride + (x >> 1)];
             const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
-            if (yv >= 120 && yv <= 220 && vv >= 158 && uv <= 92 && (vv - uv) >= 72)
+            if (yv >= 120 && yv <= 220 && vv >= 162 && uv <= 88 && (vv - uv) >= 78)
                 ++amber;
         }
     }
@@ -730,7 +773,7 @@ static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, con
                     value = -1;
                     break;
                 }
-                const int sc = sli_classify_digit(patch, pw, pw, ph, dbx0[k], dby0[k], dbx1[k], dby1[k], 255, 0,
+                const int sc = sli_classify_digit(patch, pw, pw, ph, dbx0[k], dby0[k], dbx1[k], dby1[k], 255, 0, 0,
                                                   x_aspect_q8, k, nbox, prev, &d);
 #ifdef SLI_TRACE
                 fprintf(stderr, "pulse:   digit %d box %d..%d x %d..%d of %dx%d -> %d (score %d)\n", k, dbx0[k], dbx1[k],
@@ -799,9 +842,12 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
             const int rim = y_in - y_top;
             if (rim < 1 || rim > 12)
                 continue;
-            if (y_in + 3 >= act_h || !sli_is_white(yp[(y_in + 2) * ystride + x],
-                                                   up[((y_in + 2) >> 1) * uvstride + (x >> 1)],
-                                                   vp[((y_in + 2) >> 1) * uvstride + (x >> 1)]))
+            if (y_in + 3 >= act_h)
+                continue;
+            const int iy_in = yp[(y_in + 2) * ystride + x];
+            const int iu_in = up[((y_in + 2) >> 1) * uvstride + (x >> 1)];
+            const int iv_in = vp[((y_in + 2) >> 1) * uvstride + (x >> 1)];
+            if (!sli_is_white(iy_in, iu_in, iv_in) && !sli_is_dark(iy_in, iu_in, iv_in))
                 continue;
             int y_bot_in = -1;
             for (int yy = y_in + 10; yy < act_h - 1 && yy - y_top <= 92; ++yy) {
