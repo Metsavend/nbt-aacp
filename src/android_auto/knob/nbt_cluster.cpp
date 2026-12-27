@@ -2310,7 +2310,7 @@ int main(int argc, char** argv) {
         // The same cluster refused area 0x15 with an ErrorAck at one start and answered 286 x 150 at the next (denisvmedia's
         // F10, two starts 10 minutes apart, discussion 102): asked again while a phone session runs, every 5 s for a minute,
         // then every 30 s; a 286 x 150 switches to the colour layout, also during a route
-        if (ask15 && !bmw) {
+        if (ask15 && !useStdHud && !bmw) {
             static int asked = 0; static long long next = 0;
             if (g_probe15 == 1) {
                 printf("%9.3f [cluster] area 0x15: 286 x 150 now (asked again %d times), the colour HUD layout from here on\n", t / 1000.0, asked);
@@ -2329,7 +2329,7 @@ int main(int argc, char** argv) {
             }
         }
         // its function list came later: a forced 6WA, or one that was not awake at the start
-        if (g_6wa && !colourHud && !plainOnly && !bmw && g_listStart == cdetect::kWideList) {
+        if (g_6wa && !colourHud && !plainOnly && !useStdHud && !bmw && g_listStart == cdetect::kWideList) {
             printf("%9.3f [cluster] its function list ends in C00-C07: the colour HUD layout from here on\n", t / 1000.0);
             if (shown) { hide6wa(layout); visible(layout.area, false); }
             layout = kF15Hud; colourHud = true;
@@ -2337,7 +2337,7 @@ int main(int argc, char** argv) {
         }
         // refused by its fields: not a plain 6WA, whatever it said about area 0x15 (nothing of ours shows, so nothing is lost).
         // Only without a list: one that names a plain 6WA counts more than a few refusals (denisvmedia, PR 304)
-        if (g_6wa && !g_listStart && !colourHud && !plainOnly && !g_small6wa && !bmw && g_refused >= cdetect::kRefusals) {
+        if (g_6wa && !g_listStart && !colourHud && !plainOnly && !useStdHud && !g_small6wa && !bmw && g_refused >= cdetect::kRefusals) {
             printf("%9.3f [cluster] the plain layout's fields are refused (%u times): the colour HUD layout from here on\n", t / 1000.0, g_refused);
             if (shown) { hide6wa(layout); visible(layout.area, false); }
             layout = kF15Hud; colourHud = true;
