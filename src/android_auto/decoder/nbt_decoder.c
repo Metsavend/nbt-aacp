@@ -3225,6 +3225,7 @@ static void settings_poll(long long now)
         say("screen-nav %s", sn_on ? "on" : "off");
     static int said;
     const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
+    sli_overspeed_alert = access(RT_DIR "/hud-hide-overspeed", F_OK) != 0;
     const int sign = sign_flag;   /* Both Android Auto and CarPlay (Waze / Google Maps) */
     if (sign_flag && !sign && !said) {
         said = 1;

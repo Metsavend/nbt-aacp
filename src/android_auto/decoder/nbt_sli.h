@@ -799,8 +799,10 @@ static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, con
 
 /* Analyze a YUV 4:2:0 frame with explicit horizontal pixel aspect ratio x_aspect_q8 (256 = 1:1 square pixels,
  * as on all CarPlay resolutions including 1280x480 and 800x480 split800; 410 = 1.6x anamorphic Android Auto) */
-/* 1: the last read's limit was Waze's pulse (the new limit, pulsing as it changes): sli_track shows the alert with it */
+/* 1: the last read's limit was Waze's pulse (the new limit, pulsing as it changes): sli_track shows the alert with it
+ * when sli_overspeed_alert is enabled (no hud-hide-overspeed flag) */
 static int sli_pulse_read;
+static int sli_overspeed_alert = 1;
 
 static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
                                   int w, int h, int x_aspect_q8, int* out_alert)
@@ -1019,8 +1021,10 @@ static void sli_track(int speed, int alert, long long now)
         }
     } else if (g_sli.limit && now - g_sli.seen > 9000)
         g_sli.limit = g_sli.cand = g_sli.hits = 0;
-    if (speed > 0 && sli_pulse_read)
+    if (speed > 0 && sli_pulse_read && sli_overspeed_alert)
         g_sli.pulse_until = now + 4000;
+    else if (!sli_overspeed_alert)
+        g_sli.pulse_until = 0;
     g_sli.alert = alert > 0 || now < g_sli.pulse_until;
     sli_write_state(g_sli.limit, g_sli.alert);
     if (g_sli.limit != limit || g_sli.alert != was)
