@@ -180,7 +180,7 @@ that went to the cluster (`src/android_auto/knob/cluster_scene.hpp`: polygons, c
 swapped), or `nbt_knob`'s list (its symbol, signal bars, the row in focus between the orange lines, the arrows, a selection
 list's scroll bar). Both write their state to RAM when it changes (`/fs/ram3/nbt-cluster-scene`, `nbt-cluster-list`, a
 few KB); `nbt_remote` reads them every 100 ms only while a page shows the picture and sends a change (`cluster_scene`,
-`cluster_list`). Placed as on a plain 6WA with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
+`cluster_list`). Placed as on a 6WA-extended with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
 own gauges and traffic signs are not known (their column is outlined). Not pixel for pixel: the cluster's fonts and
 list layout are approximations.
 
@@ -244,7 +244,7 @@ kind of list: the page says that it cannot read the file.
 
 ## Cluster
 
-nbt_cluster's demo and a 6WA's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
+nbt_cluster's demo and a 6WA-extended's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
 `nbt_remote.cpp`): the phone's guidance, Demo (our scenes), Manual (exactly the turn, exit number and angle, distance,
 street, lanes, speed limit and alert set on the page, sent as they change) or Colours (the palette numbers 0x00..0x1F as
 squares in the picture's area, 8 a row from the top left, as `nbt_cluster --palette`), in `/fs/ram3/nbt-cluster-demo`,

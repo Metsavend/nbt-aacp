@@ -27,6 +27,7 @@ struct Car {
     long long focusAt;     // its last focus change (Entry::lastFocusMs), -1: never opened
     bool savedHold;        // a camera display opened over our page (g_oeMacroSavedHold)
     bool on;               // the plugin's g_pdcActive
+    bool sideOnly;         // g_sideOnly
     long long onMs;
     int gear;
     bool hidden;           // picture hidden / keys not forwarded
@@ -38,7 +39,7 @@ struct Car {
     bool flash;            // the picture went from our page with the lines still on it
     explicit Car(bool fixed)
         : early(fixed), cameras(fixed), focusEnds(fixed), pollEnds(fixed), focusCounts(fixed), active(9),
-          focused(false), focusAt(-1), savedHold(false), on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1),
+          focused(false), focusAt(-1), savedHold(false), on(false), sideOnly(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1),
           linesRule(fixed ? 2 : 0), session(true), linesOff(false), flash(false) {}
     void hide(long long t)
     {
@@ -47,7 +48,9 @@ struct Car {
         hiddenAt = t;
         if (session && focused && !linesOff) flash = true;
     }
-    void pdcOn(long long t) { if (!on) onMs = t; on = true; hide(t); }
+    void pdcOn(long long t) { if (!on) onMs = t; on = true; sideOnly = false; hide(t); }
+    // a show request: Entry::hold() is refused while a camera counts as on
+    void button(long long t, const char* why) { if (buttonEndsCamera(on, sideOnly, why)) on = false; if (!on) focus(t); }
     void lines(long long t)   // Entry::holdLines
     {
         if (linesRule == 1 && focusAt >= 0)
@@ -70,7 +73,11 @@ struct Car {
             if ((focusCounts ? parkOpenCounts(inMacro, focused) : !inMacro) &&
                 !preserveParkReturn(on, savedHold))
                 savedHold = focused;
-            if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
+            if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) {
+                const bool side = app != kApps[0] && (!on || sideOnly);
+                pdcOn(t);
+                sideOnly = side;
+            }
             if (focused) blur(t);
             lines(t);
         } else if (savedHold) {
@@ -405,6 +412,21 @@ int main()
         const bool still = c.on && c.hidden;
         c.poll(5000 + kPdcFocusMinMs);
         check(early && still && !c.on && !c.hidden, "side view left within 2 s: the picture back at the poll 2 s after it opened");
+    }
+    {   // harryberlin's F11 (discussion 293): night vision over our page, MENU, then the redirected NAV button. The rear camera
+        // stays whatever is pressed, and a session's own request ends nothing
+        Car c(true);
+        c.focus(1000);
+        c.display(355231, 12, true);
+        c.button(357000, "session");
+        const bool waits = c.on && !c.focused;
+        c.button(362240, "redirec");
+        check(waits && c.focused && !c.on && !c.hidden, "night vision left with MENU: the redirected NAV button brings our page");
+        c.display(400000, 10, true);
+        c.button(405000, "redirec");
+        c.display(407000, 11, true);
+        c.button(410000, "back");
+        check(c.on && c.hidden && !c.focused, "rear camera, side view over it: no button brings our page");
     }
     {   // the side view over one of iDrive's own pages: our picture is not up, nothing to do
         Car c(true);

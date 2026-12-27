@@ -86,7 +86,9 @@ inline bool silent(bool fktDone, int c04) { return !fktDone && c04 < 0; }
 // The 6WB's navigation area 0x17 answered with its size (ResultAck). On a cluster forced to 6WA that means a 6WB whose head
 // unit's navigation draws a 6WA's areas, by its coding (znaximus' F30, a retrofit in an F11, discussion 156): it shows
 // 0x05 / 0x06, not a 6WA's wide area. The cluster does not tell (CichyBobo's car, 42, answers like znaximus' to every
-// question and works as a 6WB); the coding does: KOMBI_AUFLOESUNG, read by aa_entry_plugin.
+// question and works as a 6WB); the coding does: KOMBI_AUFLOESUNG, read by aa_entry_plugin. The cluster has its own
+// (KOMBI 3000 NAVI_NBT_ENABLE, discussion 301): off, it shows 0x05 / 0x06 only and answers for its HUD's
+// terminal 82/02 with the same sizes as for 82/00.
 inline bool has17(int op, const uint8_t* d, size_t len) { return op == 0xD && len >= 6 && d[0] == 0x00 && d[1] == 0x17; }
 
 // The device has no such block (MOST error 01, "FBlock not available"): it is not the cluster. ErrorAck (9): our first two

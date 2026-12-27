@@ -14,6 +14,7 @@
 #ifndef PDC_STATE_HPP
 #define PDC_STATE_HPP
 
+#include <string.h>
 #include "oe_probe.hpp"
 
 enum {
@@ -63,6 +64,14 @@ inline bool preserveParkReturn(bool pdcOn, bool savedHold)
 inline bool parkOpenCounts(bool inMacro, bool ourPageFocused)
 {
     return !inMacro || ourPageFocused;
+}
+
+// a button asks for our page (nbt_knob's show request: a redirected MEDIA / TEL / NAV, a long BACK) while the side view or
+// night vision counts as on: over. Neither says so when the driver leaves it with MENU, and every press was dropped until our
+// page came up another way (harryberlin's F11, discussion 293: 355.231 to 374.913). Never the rear camera's display.
+inline bool buttonEndsCamera(bool pdcOn, bool sideOnly, const char* why)
+{
+    return pdcOn && sideOnly && (!strncmp(why, "redirec", 7) || !strncmp(why, "back", 4));   // why: 7 characters are read
 }
 
 // our page got the focus while the parking assistant counts as on: over when it has been on for kPdcFocusMinMs, in R

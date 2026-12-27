@@ -82,7 +82,7 @@ a source whether it is ready and answers `ERROR 42` whenever the source can't be
 
 | Source | Owner (`NBTMediaMainApp`) | io-amp input by BMW's tables |
 | --- | --- | --- |
-| `f3` | Online Entertainment 1 | `input_stereo_0` |
+| `f3` | Online Entertainment 1 | `input_multich_0` (corrected 2026-12-27) |
 | `f6` | Online Entertainment 2 | `input_stereo_1` |
 | `f9` | Online Entertainment 3 | `input_stereo_2` |
 | `b8` | browser (interrupting) | `input_stereo_3` |
@@ -91,8 +91,10 @@ a source whether it is ready and answers `ERROR 42` whenever the source can't be
   its store `/mnt/quota/mm/OnlineEntertainment/Content` is mounted. BMW's update script adds both to older databases.
   A head unit without them would refuse all three; whether the 2012 ones that answer 42 lack them isn't known yet. The
   saved logs hold the tables since then (`media.txt`).
-- **`f3` is a stereo source** in all three releases and never gets `input_multich_0`. Our music on `f3` goes into
-  `input_multich_0` and is heard on most cars, silent on some (NBT_B13322A). Why it is heard isn't known. The router's
-  configuration is the same code on both, so that isn't the difference.
+- **`f3` plays `input_multich_0`** in all releases (corrected 2026-12-27; this said a stereo input before). The input has
+  8 channels, and BMW's own player fills them as `audio-device-stereo-downmix` in `io-media-cinemo.cfg` says: a stereo mix
+  on 0 / 1, the sound itself from 2 on (stereo: 2 / 3). The media program picks which of the two the car hears: 0 / 1
+  with 2014 software (HMI 3D1407), 2 on with 2013 software (3D1307). We filled only 0 / 1, so `f3` was silent on 2013
+  software (B13185A, B13322A). Since 2026-12-27 both pairs are filled; not heard on such a car yet.
 - **16 bit, 44.1 kHz:** the router packs every input to 16 bits at 44.1 kHz for the FPGA. More than CD quality can't
   get through.

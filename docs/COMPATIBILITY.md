@@ -61,9 +61,9 @@ nobody has reported on it yet.
   ([discussion 279](https://github.com/valinet/nbt-aacp/discussions/279)).
 - **Music refused on newer software.** One X5 F15 of 2014, version not known, refuses music in the same way
   ([JayJay #203](https://github.com/JayJay3071/nbt-android-auto/issues/203#issuecomment-7889489244)).
-- **Australian and Hong Kong cars.** The picture shows only in Park ([discussion 15](https://github.com/valinet/nbt-aacp/discussions/15))
-  until Developer Options > "Bypass AU/HK app speed-lock" is ticked and the head unit restarted. Driven in an Australian F15
-  ([discussion 320](https://github.com/valinet/nbt-aacp/discussions/320)).
+- **Australian and Hong Kong cars.** iDrive blacks out apps there outside Park ([discussion 15](https://github.com/valinet/nbt-aacp/discussions/15)).
+  The plug-in has itself left out of that, there is nothing to set. An Australian F15 was driven with the checkbox that did it
+  before ([discussion 320](https://github.com/valinet/nbt-aacp/discussions/320)); without the checkbox nobody has yet.
 - **Alpine units.** Some F30 and F45 have an NBT made by Alpine (versions ALB095, ALB1166, N135675). They work like the others, for the
   two owners who reported.
 - **Rear-seat entertainment.** Leave Playback method on Automatic: Legacy (F6) is one of its sources. One F02 had no music from the

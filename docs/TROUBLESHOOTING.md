@@ -5,8 +5,10 @@
 - [No music](#no-music)
 - [The controller does nothing (NBT of 2012)](#the-controller-does-nothing-nbt-of-2012)
 - [It isn't there at all](#it-isnt-there-at-all)
+- [Restarting the head unit](#restarting-the-head-unit)
 - [Holding BACK does nothing](#holding-back-does-nothing)
 - [No turn arrows](#no-turn-arrows)
+- [Retrofitted 6WB: no arrows](#retrofitted-6wb-no-arrows)
 - [ConnectedDrive stopped working](#connecteddrive-stopped-working)
 - [Installer messages](#installer-messages)
 
@@ -50,8 +52,24 @@ network. One line in the slot's `boot.sh` fixes it, again after every update:
 It isn't running at all:
 - REMOTE_HMI and TERMINAL_UI have to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. Some
   units only showed it after 6NR was added to the vehicle order.
-- Restart the head unit after installing, and don't cut the 2-minute check short.
+- [Restart the head unit](#restarting-the-head-unit) after installing, and don't cut the 2-minute check short.
+- Installed with a USB stick? The error iDrive shows at the end is normal: the update goes in at the next real restart.
 - It stopped after a crash or a coding change? Run **Install / Update** again.
+
+## Restarting the head unit
+
+**A new version only goes in when the head unit really restarts.** Ignition off and on again isn't enough: it stays awake for a few
+minutes. Any one of these does it, but not while the box on the screen is counting down its 2 minutes:
+
+- **With the installer and an ENET cable**, no SSH or password needed. Ignition on, set **Method** to **SSH (head unit)**, leave the
+  password empty and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
+  `No gateway found`, check the cable and the ignition, and let the installer through the Windows firewall.
+- **Let the car go to sleep.** Lock it, keep the key well away and wait until the Start/Stop button and the light switch are dark.
+  Often that takes 3 to 10 minutes, give it 30 to be sure, or leave it overnight. Then turn the ignition on.
+- **In the car**, if the CarPlay / Android Auto screen already opens: **Settings** → **System** → **Reboot**.
+- **Hold the power button** for 30 to 60 seconds. Some cars don't react to it at all, then use one of the others.
+- **Last resort: the battery.** With the car asleep, take the cable off the battery's negative terminal for a few minutes. The clock
+  and some other settings may have to be set again afterwards. Nobody has reported needing this so far.
 
 ## Holding BACK does nothing
 
@@ -65,8 +83,33 @@ Tick **Hold BACK button to open CarPlay / Android Auto** in
 **No turn arrows in the instrument cluster or the HUD.**
 
 Navigation > **Show directions in cluster / HUD** has to be ticked, and
-a route running. The plug-in finds out by itself whether the cluster is a 6WA or a 6WB. Some 6WA cars with a HUD need
+a route running. The plug-in finds out by itself which cluster it is: 6WA-extended, 6WA-full or 6WB. A
+basic one doesn't show the phone's arrows yet ([which one do I have?](../README.md#clusters)). Some 6WA cars with a HUD need
 one more file: [docs/CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md#options) lists them.
+
+## Retrofitted 6WB: no arrows
+
+**The 6WB was put in later, and the phone's arrows don't show up, or only small ones.**
+
+That's the coding of the retrofit, not the plug-in. Plugging the cluster in isn't enough: until the head unit and the
+cluster are both coded for it, it only shows the older, smaller layout, and the part of the screen our arrows go to is
+switched off. Do this before you report it:
+
+1. Back up the coding of both units.
+2. Head unit: HU_NBT > 3000 > `KOMBI_AUFLOESUNG` to active.
+3. Cluster: KOMBI > 3000 > `NAVI_NBT_ENABLE` to "NBT display" (not `kein_nbt`).
+4. Did you make the files `cluster-6wa` or `hud-6wa-05`? Delete them over SSH:
+   `cd /var/opt/hmi/data/rw/NbtAndroidAutoRT && rm -f cluster-6wa hud-6wa-05`
+5. Restart the head unit and start a route.
+
+- **Always both values.** With only one of them set, BMW's own arrows can go away too.
+- **"But BMW's navigation shows its arrows"** doesn't mean the coding is right: it uses the smaller layout then.
+- **You don't code yourself?** Send these two values to whoever put the cluster in. It's part of the retrofit.
+- **You don't want it coded?** Make the empty file `cluster-6wa` in that folder with `touch` and restart. You get the small
+  arrow, the distance and the street, but no lanes.
+
+This fixed it in an F11 ([discussion 301](https://github.com/valinet/nbt-aacp/discussions/301)). Both values set, no files, and
+still no arrows? Then [report it](../README.md#reporting-problems), with the logs and both values.
 
 ## ConnectedDrive stopped working
 

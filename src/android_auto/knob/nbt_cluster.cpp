@@ -123,6 +123,7 @@ volatile int g_probe15 = -1;                         // C04 on 0x15 (cdetect::co
 volatile bool g_probe15Later = false;                // ... a refusal that may be another answer later (cdetect::askAgain)
 volatile unsigned g_listStart = 0;                   // which 6WA its function list says (cdetect::listStart)
 volatile bool g_has17 = false;                       // a 6WB's area 0x17 is there (cdetect::has17)
+volatile bool g_hudSame = false;                     // ... and the HUD's terminal says the same size: a 6WB in the old layout
 volatile unsigned g_refused = 0;                     // our commands to a plain 6WA's fields refused (cdetect::plainRefused)
 volatile int g_navW = 0, g_navH = 0;                 // the drawing area's size told to the navigation (cdetect::navSize)
 volatile int g_state6wa = -1;                        // a 6WA's state word C01, the bits that move the guidance (0x4004)
@@ -586,7 +587,12 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         g_probe15 = cdetect::colourLayout(m.op, m.data, m.len);
     }
     if (g_hudProbe && m.fblock == kFb && m.src == g_kombi && m.inst == 2 && m.op == 0xD) g_hudFound = 1;
-    if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 && cdetect::has17(m.op, m.data, m.len)) g_has17 = true;
+    if (m.fblock == kFb && m.src == g_kombi && m.fkt == 0xC04 && cdetect::has17(m.op, m.data, m.len)) {
+        static std::string size;   // the cluster's own, asked first
+        const std::string now((const char*)m.data, m.len);
+        if (m.inst == 0) { size = now; g_has17 = true; }
+        if (m.inst == 2) g_hudSame = now == size;
+    }
     // where a 6WA shows the guidance (Deadlesszombie, discussion 268): the size the cluster gives the navigation (a SetGet,
     // op 2; cdetect::navSize), and the cluster's state word
     if (m.fblock == 0x52 && m.src == g_kombi && m.fkt == 0xCFF && m.op == 0x2) {
@@ -2218,11 +2224,12 @@ int main(int argc, char** argv) {
                 }
                 last = now;
                 // a 6WB in a car coded for a 6WA (a retrofit, discussions 156 and 301): from here on as with cluster-6wa. A
-                // head-up display that answers (asked for 10 s) shows our guidance already: left as it is
-                if (!forceCluster && !g_6wa && g_has17 && !g_hudDev && t - t0 > 12000 && access(kCoded6wa, F_OK) == 0) {
+                // head-up display that answers (asked for 10 s) with a size of its own shows our guidance already: left as it
+                // is, and so is one set in hud.on (never asked for: g_hudFound)
+                if (!forceCluster && !g_6wa && g_has17 && (!g_hudDev || (g_hudFound && g_hudSame)) && t - t0 > 12000 && access(kCoded6wa, F_OK) == 0) {
                     printf("%9.3f [cluster] a 6WB, but iDrive is coded for a 6WA: the arrows into 0x05 / 0x06\n", t / 1000.0);
                     if (shown) visible(kArea, false);
-                    g_6wa = g_small6wa = true; g_hudProbe = 0; shown = false;
+                    g_6wa = g_small6wa = true; g_hudProbe = 0; g_hudDev = 0; shown = false;
                     g_gv[0].ok = false; gvLoad(); readTune();   // that navigation's own views
                     mostGet(g_kombi, kFb, 0xC01);
                 }

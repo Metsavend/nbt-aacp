@@ -113,10 +113,12 @@ static std::vector<int16_t> ideal(const std::vector<int16_t>& in, unsigned frame
 
 static unsigned firstOff(const std::vector<int16_t>& out, const std::vector<int16_t>& want, unsigned from,
                          unsigned to) {
+    // the mix on channels 0 / 1 (what 2014 software plays of f3's input) and 2 / 3 (2013 software), 4..7 silent
     for (unsigned k = from; k < to; ++k)
-        if (out[(size_t)k * kMultiChannels] != want[2 * k] || out[(size_t)k * kMultiChannels + 1] != want[2 * k + 1]) {
-            printf("      frame %u: %d / %d, wanted %d / %d\n", k, out[(size_t)k * kMultiChannels],
-                   out[(size_t)k * kMultiChannels + 1], want[2 * k], want[2 * k + 1]);
+        for (unsigned c = 0; c < kMultiChannels; ++c) {
+            const int got = out[(size_t)k * kMultiChannels + c], w = c < 4 ? want[2 * k + c % 2] : 0;
+            if (got == w) continue;
+            printf("      frame %u, channel %u: %d, wanted %d\n", k, c, got, w);
             return k;
         }
     return to;
@@ -176,20 +178,27 @@ static int devGetbuf(void*, void** b, size_t* n) {
     *b = pkg; *n = sizeof(pkg);
     return 0;
 }
-static int devWrite(void*, const void*, size_t, uint32_t) { return 0; }
+static uint32_t g_devFlags[3];   // of the first three packages
+static unsigned g_devWrites;
+static int devWrite(void*, const void*, size_t, uint32_t flags) {
+    if (g_devWrites < 3) g_devFlags[g_devWrites] = flags;
+    ++g_devWrites;
+    return 0;
+}
 static void slowFill(int16_t* o, size_t frames) {
     memset(o, 0, frames * 4);
     const long long t = usNow();
     while (usNow() - t < g_fillUs) {}
 }
 // 2 s of the writer's pump: packages written and the buffers the input played (+3 in reserve)
-static void paced(unsigned fillUs, unsigned* written, unsigned* slots) {
+static void paced(unsigned fillUs, unsigned* written, unsigned* slots, bool multich = false) {
     a_notify = devNotify; a_getbuf = devGetbuf; a_write = devWrite;
     Out o;
     memset(&o, 0, sizeof(o));
     o.name = "test"; o.h = &o; o.rate = kRate; o.frameBytes = 4; o.pkgBytes = 4096; o.pkgs = 3;
     o.pkgMs = (long long)o.pkgBytes / o.frameBytes * 1000 / o.rate;   // as openWith
-    g_fillUs = fillUs; g_devGot = 0; g_devT0 = usNow();
+    o.multich = multich;
+    g_fillUs = fillUs; g_devGot = 0; g_devWrites = 0; g_devT0 = usNow();
     while (usNow() - g_devT0 < 2000000) pump(o, slowFill);
     *written = (unsigned)o.writes;
     *slots = 3 + devPlayed();
@@ -355,6 +364,9 @@ int main() {
         snprintf(what, sizeof(what), "AA writer with %u ms of mix: %u packages for the input's %u in 2 s", q ? 5 : 0,
                  written, slots);
         check(written + 1 >= slots && written <= slots, what);
+        paced(0, &written, &slots, q != 0);
+        check(g_devFlags[0] == (q ? 0xb0100800u : 0) && !g_devFlags[1] && !g_devFlags[2],
+              q ? "AA f3's input: the first package says stereo, 44.1 kHz" : "AA stereo input: no layout");
     }
 
     printf("%d checks, %d failed\n", g_checks, g_failed);

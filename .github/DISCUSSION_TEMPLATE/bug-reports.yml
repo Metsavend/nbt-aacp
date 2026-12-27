@@ -9,6 +9,8 @@ body:
         One bug per report. Confirmed bugs become issues. To report how a release works on your car as a whole, use [Compatibility Reports](https://github.com/valinet/nbt-aacp/discussions/new?category=compatibility-reports) instead.
         Do not post your VIN, phone numbers or other personal data.
 
+        **Is your 6WB cluster a retrofit, and the arrows are missing or small?** That's the coding of the retrofit, not a bug in the plug-in. [Set these two values first](https://github.com/valinet/nbt-aacp/blob/main/docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows), or have whoever put the cluster in do it.
+
   - type: dropdown
     id: area
     attributes:
@@ -154,6 +156,8 @@ body:
       label: Before you submit
       options:
         - label: I searched the existing bug reports and issues and this bug is not reported yet
+          required: true
+        - label: If my 6WB cluster is a retrofit, `KOMBI_AUFLOESUNG` (head unit) and `NAVI_NBT_ENABLE` (cluster) are both set, see the top of this form
           required: true
         - label: I checked the logs and photos for private data
           required: true

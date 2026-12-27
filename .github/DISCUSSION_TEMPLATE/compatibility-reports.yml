@@ -43,6 +43,7 @@ body:
     id: cluster
     attributes:
       label: Instrument cluster
+      description: A retrofitted 6WB without arrows needs [two values coded first](https://github.com/valinet/nbt-aacp/blob/main/docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows).
       options:
         - 6WA
         - 6WB

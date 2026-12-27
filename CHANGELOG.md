@@ -11,11 +11,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Cluster and head-up display
 
-- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (right half or all the way
-  across), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
+- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
+  6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
-  the full 6WA, F32 with the right half one, no files set).
-- **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+  the 6WA-full, F32 with the 6WA-extended, no files set).
+- **6WA-full: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
@@ -26,10 +26,17 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   way round (bartekbilin's log and logisk's hint, discussion 40): host.
 - **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
   (`KOMBI_AUFLOESUNG` in HU_NBT 3000) and never asks the cluster; ours follows it now, no `cluster-6wa` file needed (znaximus and
-  5yjd48s9v2-commits, discussion 156): host. Coding it to active gives the full 6WB layout.
+  5yjd48s9v2-commits, discussion 156): host. Also when the cluster answers for a head-up display without having one, as in
+  5yjd48s9v2-commits' F11 and Ayhan5818's car (discussion 301): host. The full 6WB layout needs that value active and the
+  cluster's own `NAVI_NBT_ENABLE` (KOMBI 3000) on "NBT display" (Ayhan5818 and ghreyy59, discussion 301): car (Ayhan5818's).
+- **One name for each cluster, everywhere: basic, 6WA-extended, 6WA-full and 6WB.** The README shows a photo of each, so you can
+  see which one you have.
 
 ### Early NBT software (2012, early 2013)
 
+- **Music on the normal playback method with 2013 software (B13185A, B13322A).** It was silent there and only Legacy (F6) worked.
+  That sound input has 8 channels: BMW's 2014 software plays the first two, the 2013 one plays from the third on, and we only filled
+  the first two. Now both pairs are filled, the way BMW's own player does it (#348): host, not heard in a 2013 car yet.
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): host.
@@ -47,6 +54,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
   The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
+- **CarPlay or Android Auto no longer comes up over the rear camera.** After MENU out of the side cameras iDrive still took them
+  for open, and closed them once more when the rear camera was already there (harryberlin's log, discussion 230): host.
+- **Buttons work again after MENU out of the side cameras or night vision.** NAV, MEDIA, TEL and a long BACK did nothing until
+  CarPlay or Android Auto came up another way (harryberlin's log, discussion 293): host.
 
 ### Phone and Wi-Fi
 
@@ -79,8 +90,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Australian and Hong Kong cars
 
-- **The picture can show outside Park.** Developer Options > "Bypass AU/HK app speed-lock", off by default, after a restart
-  (Metsavend, #321; tested by jacksonattwood, discussion 320): car (Android Auto, F15, about an hour).
+- **The picture shows outside Park, with nothing to set.** iDrive asks BMW's own code which apps to leave out of the speed lock,
+  and ours gets a yes there now. The checkbox "Bypass AU/HK app speed-lock" of the pre-releases is gone (valinet's idea; first
+  done by Metsavend, #321, and driven for about an hour by jacksonattwood, discussion 320): host.
 
 ### Installer and web page
 
@@ -288,7 +300,7 @@ switched on.
 - 6WB HUD: more than 700 m before a turn the distance's "km" ran into the small arrow. BMW's own layout from 700 m on,
   with the distance further left, is now used all the way: simulated.
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
-  went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
+  went to the cluster, placed as on a 6WA-extended) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
   cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
 - The web page's messages and questions (reboot, replace files, install, the menu's confirmations, the microphone's
@@ -308,7 +320,7 @@ switched on.
   the right, mirrored: host.
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
-- The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
+- The lane row in a 6WA-extended's picture area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
 - While Waze computes its route again ("Rerouting", "Proceed to route" on the AltScreen) the cluster keeps the card it
   shows, as long as Waze does; it went blank at each recalculation. An empty AltScreen (the navigation ended) still
   clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
@@ -551,7 +563,7 @@ switched on.
   `test_screen_nav_pictures_host.c` reads a folder of the reader's snapshots with the expected readings (the owner's
   pictures stay out of git).
 - **6WA: BMW's pictures in their whole field (car, one 6WA):** BMW's 6WA pictures and lane row fill x -1..225,
-  y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a plain 6WA now
+  y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a 6WA-extended now
   draws there: BMW's lane row below the cluster's band (y 128..160), the speed sign at x 146..198 (64 sides, ring 19 %
   of its radius, palette 0x04 white, 0x0B red, 0x0A black), the alert under it, BMW's bar 0x16 from 320 m, the street
   in the text line 0x02. A 6WA draws filled polygons only: BMW's lines go as one band a segment, its circles as

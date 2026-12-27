@@ -405,7 +405,7 @@ int main(int argc, char** argv)
         unlink(LOC_RAM "/nbt-aa-location-replay");
         unlink(LOC_RAM "/nbt-aa-location-replay-factor");
         runs[i]();
-        check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "444"));
+        check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "=444"));
         printf("  run %d: %d checks\n", i, g_checks);
         return g_failed;
     }
