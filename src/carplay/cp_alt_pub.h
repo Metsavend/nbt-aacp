@@ -18,7 +18,11 @@
  *   - anything else without a card (AC_OTHER: those words in the phone's language, a card half slid in) keeps it for
  *     ALT_OTHER_MS (the F10's phone, 2026-12-22: the cluster was empty for 4 to 6 s at each new route)
  *   - nbt_cluster shows the guidance only while nav.state is younger than 15 s: a card that stands is written again every
- *     ALT_KEEP_MS (as cp_iap2.c does) */
+ *     ALT_KEEP_MS (as cp_iap2.c does)
+ *   - a roundabout with its exit's number looks the same whichever way round it is driven (cp_alt_card.h: 34 without an
+ *     angle), one without a number does not: once one of those was shown clockwise (32), the numbered ones are clockwise
+ *     too, until one is shown the other way round (ghreyy59, pull request 397; discussion 327: both numbered ones of a
+ *     drive in left-hand traffic came after one without) */
 #ifndef CP_ALT_PUB_H
 #define CP_ALT_PUB_H
 #include <string.h>
@@ -37,6 +41,7 @@ struct alt_pub {
     int have_pend, have_shown;
     int ours;                       /* nav.state holds our card (status=1) */
     int other;                      /* the iPhone's own guidance was in nav.state at the last tick */
+    int clockwise;                  /* the last roundabout shown that tells was driven clockwise: left-hand traffic */
 };
 
 static int alt_same(const struct ac_result* a, const struct ac_result* b)
@@ -47,8 +52,14 @@ static int alt_same(const struct ac_result* a, const struct ac_result* b)
 }
 
 /* a changed picture's reading (status 0: no card) */
-static void alt_pub_reading(struct alt_pub* p, const struct ac_result* r, long long now)
+static void alt_pub_reading(struct alt_pub* p, const struct ac_result* reading, long long now)
 {
+    struct ac_result turned = *reading;
+    const struct ac_result* r = &turned;
+    if (p->clockwise && turned.type == 34 && !turned.has_angle)
+        turned.type = 32;
+    if (p->clockwise && turned.type2 == 34)
+        turned.type2 = 32;
     struct ac_result far = *r;   /* the reading with the distance of the one before */
     far.dist_m = p->pend.dist_m;
     far.unit = p->pend.unit;
@@ -82,6 +93,8 @@ static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
         (!p->have_shown || !alt_same(&p->pend, &p->shown))) {
         p->shown = p->pend;
         p->have_shown = 1;
+        if (p->shown.status == 1 && p->shown.has_angle && (p->shown.type == 32 || p->shown.type == 34))
+            p->clockwise = p->shown.type == 32;
         write = p->shown.status || p->ours;   /* no card: only over ours */
     } else if (p->have_shown && p->shown.status == 1 && (was_other || (p->ours && now - p->written_at >= ALT_KEEP_MS)))
         write = 1;   /* back after the iPhone's guidance, or kept fresh */
@@ -92,11 +105,13 @@ static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
     return write;
 }
 
-/* the stream ended or the reader was turned off: 1 if our card is to be cleared (status=0) */
+/* the stream ended or the reader was turned off: 1 if our card is to be cleared (status=0). The side of the road stays
+ * known: a phone that connects again is still in the same country */
 static int alt_pub_end(struct alt_pub* p)
 {
-    const int clear = p->ours;
+    const int clear = p->ours, clockwise = p->clockwise;
     memset(p, 0, sizeof(*p));
+    p->clockwise = clockwise;
     return clear;
 }
 

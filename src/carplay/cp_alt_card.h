@@ -21,8 +21,9 @@
  * Latin alphabets' accents, š č ž ė ū ę ų, â ș, é, ö; not ß æ ø ł), a point by the baseline.
  *
  * Results as nav.state (cp_iap2.c): Android Auto's maneuver numbers (sn_icon's: 0 straight, 5 / 6 slight, 7 / 8 turn,
- * 11 U-turn, 34 roundabout), a roundabout's angle as Android Auto's (90 right, 180 straight on, 270 left) only where
- * its icon shows the way (a ring with a number has none: its number in exit_no), unit 1 m, 3 km. Pure: no allocation, no I/O; host-tested (test_alt_card_host.c). */
+ * 11 U-turn, 34 roundabout, 32 one driven clockwise), a roundabout's angle as Android Auto's (90 right, 180 straight on,
+ * 270 left; clockwise 90 left, 270 right) only where
+ * its icon shows the way (a ring with a number has none: its number in exit_no), unit 1 m, 3 km, 5 mi, 6 ft, 7 yd. Pure: no allocation, no I/O; host-tested (test_alt_card_host.c). */
 #ifndef CP_ALT_CARD_H
 #define CP_ALT_CARD_H
 #include <stdint.h>
@@ -69,6 +70,7 @@ static struct {
     int q[AC_W * AC_H];
     uint8_t a[AC_ROW * AC_ROW];   /* a component's ink strength, its box at AC_EDGE, AC_EDGE, nothing around it */
     int flip;                 /* ac_crop: left for right */
+    int plain;                /* ac_match: without the faint ink (ac_faint) */
     int row[AC_ROW], sum;     /* the ink in each of its rows, and in all */
     int tsum[AC_NTPL];        /* the ink in each template, once counted */
     char words[48];           /* what a picture without a card says (ac_words), for the log */
@@ -145,6 +147,21 @@ static int ac_label(int top, int h, int bg)
 #define AC_CW(c) ((c)->x1 - (c)->x0 + 1)
 #define AC_CH(c) ((c)->y1 - (c)->y0 + 1)
 
+/* whether the pixel x, yy (the area's row) is faint and none beside it is strong: under 35 % of the peak. On a black card
+ * the part of a roundabout not driven (24 %) is ink and runs together with the arrow; on the recorded dark grey one and
+ * on a light one it is none (discussion 327) */
+static int ac_faint(int x, int yy, int peak)
+{
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int xx = x + dx, y2 = yy + dy;
+            if (xx >= 0 && y2 >= 0 && xx < AC_W && y2 < ac.h &&
+                abs(ac.y[(ac.top + y2) * ac.stride + xx] - ac.bg) * 100 >= peak * 35)
+                return 0;
+        }
+    return 1;
+}
+
 /* the ink strength of components ks (indices into ac.c; other ink in the box left out) in the box x0..x1, y0..y1 into
  * ac.a, 255 = their strongest pixel; 0 if the box is too big */
 static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
@@ -165,6 +182,8 @@ static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
             int in = 0;
             for (int i = 0; i < nk && !in; ++i)
                 in = l == ks[i] + 1;
+            if (in && ac.plain && ac_faint(x0 + x, y0 + yy - ac.top, peak))
+                in = 0;
             const int v = in ? abs(ac.y[(y0 + yy) * ac.stride + x0 + x] - ac.bg) * 255 / peak : 0;
             ac.row[yy + AC_EDGE] += AC_A(ac.flip ? w - 1 - x : x, yy) = (uint8_t)(v > 255 ? 255 : v);
         }
@@ -238,6 +257,27 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
         if (c->y0 < y0) y0 = c->y0;
         if (c->x1 > x1) x1 = c->x1;
         if (c->y1 > y1) y1 = c->y1;
+    }
+    if (ac.plain) {   /* the box of what is left */
+        const int bx0 = x0, by0 = y0, bx1 = x1, by1 = y1;
+        int peak = 1;
+        for (int i = 0; i < nk; ++i)
+            if (ac.c[ks[i]].peak > peak)
+                peak = ac.c[ks[i]].peak;
+        x0 = AC_W, y0 = AC_H, x1 = y1 = -1;
+        for (int yy = by0; yy <= by1; ++yy)
+            for (int x = bx0; x <= bx1; ++x) {
+                const uint16_t l = ac.lab[(yy - ac.top) * AC_W + x];
+                int in = 0;
+                for (int i = 0; i < nk && !in; ++i)
+                    in = l == ks[i] + 1;
+                if (!in || ac_faint(x, yy - ac.top, peak))
+                    continue;
+                if (x < x0) x0 = x;
+                if (yy < y0) y0 = yy;
+                if (x > x1) x1 = x;
+                if (yy > y1) y1 = yy;
+            }
     }
     *diff = 100;
     const int w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -343,6 +383,77 @@ struct ac_line {
     char text[16];
 };
 
+/* a point on the number's line (English writes "1.2 km", "0.3 mi"): the recorded cards had commas only */
+static int ac_point(const struct ac_comp* c, int base) { return AC_CW(c) <= 8 && AC_CH(c) <= 8 && abs(c->y1 - base) <= 2; }
+
+/* the share of component k's ink (in %) that lies in a part of its box: columns fx0 to fx1, rows fy0 to fy1 (in %) */
+static int ac_part(int k, int fx0, int fy0, int fx1, int fy1)
+{
+    const struct ac_comp* c = &ac.c[k];
+    const int w = AC_CW(c), h = AC_CH(c);
+    int n = 0;
+    for (int yy = h * fy0 / 100; yy < h * fy1 / 100; ++yy)
+        for (int x = w * fx0 / 100; x < w * fx1 / 100; ++x)
+            n += ac.lab[(c->y0 + yy - ac.top) * AC_W + c->x0 + x] == k + 1;
+    return n * 100 / (c->n ? c->n : 1);
+}
+
+/* miles, feet or yards (discussion 327: "0.3 mi" was read as 3 metres, a card in feet or yards not at all): the unit that
+ * starts with component ord[j], its last component in *last; 0 if it is none of them, "" if no distance at all ("12 min").
+ * No card with one was recorded: the m is known by its template, the other letters by their shapes against the digits'
+ * height h */
+static const char* ac_imperial(const int* ord, int n, int j, int base, int h, int* last)
+{
+    const struct ac_comp *a = &ac.c[ord[j]], *b = 0;
+    const int aw = AC_CW(a), ah = AC_CH(a), low = a->y1 - base;
+    int diff, t, kb = -1, more = -1;
+    for (int i = j + 1; i < n; ++i) {   /* the next letter on the line; an i's dot is none */
+        const struct ac_comp* c = &ac.c[ord[i]];
+        if (c->y0 > base + 4 || c->y1 < base - h || AC_CH(c) * 2 < h)
+            continue;
+        if (c->x0 - (b ? b : a)->x1 > (b ? 8 : 6))
+            break;
+        if (b) {
+            more = ord[i];
+            break;
+        }
+        b = c;
+        kb = ord[i];
+    }
+    *last = b ? kb : ord[j];
+    if (abs(low) <= 1 && ah * 10 < h * 9) {   /* mi (or "miles"): an m, then a stem with a dot over it */
+        if (!b || AC_CW(b) > 8 || AC_CH(b) * 10 >= h * 9 || abs(b->y1 - base) > 1 ||
+            (t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH || strcmp(ac_tpl[t].label, "m"))
+            return 0;
+        for (int i = 0; i < n; ++i) {
+            const struct ac_comp* c = &ac.c[ord[i]];
+            if (AC_CW(c) <= 8 && AC_CH(c) <= 8 && c->y1 < b->y0 && c->y1 >= b->y0 - h / 2 && c->x0 <= b->x1 && c->x1 >= b->x0)
+                return more < 0 || (AC_CW(&ac.c[more]) <= 7 && AC_CH(&ac.c[more]) * 10 >= h * 9) ? "mi" : "";
+        }
+        return 0;
+    }
+    if (more >= 0)
+        return 0;
+    if (b && abs(b->y1 - base) <= 1) {
+        const int bw = AC_CW(b), bh = AC_CH(b);
+        /* yd: a small letter reaching under the line, empty at its lower right, then one as high as a digit, empty at its
+         * upper left */
+        if (low * 7 >= h && a->y0 > base - h * 9 / 10 && aw * 2 >= h && aw <= h && bh * 10 >= h * 9 && bw * 2 >= h && bw <= h &&
+            !ac_part(ord[j], 75, 75, 100, 100) && !ac_part(kb, 0, 0, 45, 20))
+            return "yd";
+        /* ft: two narrow letters, the first as high as a digit with nothing at its lower right, the second lower */
+        if (abs(low) <= 1 && ah * 10 >= h * 9 && aw * 5 <= h * 3 && bh < ah && bh * 10 >= h * 7 && bw * 5 <= h * 3 && bw * 4 >= h &&
+            !ac_part(ord[j], 75, 60, 100, 100))
+            return "ft";
+        return 0;
+    }
+    /* f and t run together at their bars: nothing at the top right, nor left of f's stem (an h, a k have theirs there) */
+    if (!b && abs(low) <= 1 && ah * 10 >= h * 9 && aw * 5 > h * 3 && aw <= h * 11 / 10 && !ac_part(ord[j], 80, 0, 100, 8) &&
+        !ac_part(ord[j], 0, 60, 8, 100) && ((t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH))
+        return "ft";
+    return 0;
+}
+
 /* the distance: white components on one baseline, digits (a point or a comma between) then a unit a space off, the first
  * such from the left */
 static int ac_distance(struct ac_line* d, int strong)
@@ -364,8 +475,11 @@ static int ac_distance(struct ac_line* d, int strong)
             ac_tpl[t].label[0] < '0' || ac_tpl[t].label[0] > '9')
             continue;
         const int base = c0->y1, h = AC_CH(c0);
-        int len = 0, digits = 0, unit = 0, last = c0->x0 - 1;
-        d->n = 0;
+        int len = 0, digits = 0, unit = 0, last = c0->x0 - 1, k2;
+        const char* miles;
+        if (s && ac.c[ord[s - 1]].x1 >= c0->x0 - h / 3 && ac_point(&ac.c[ord[s - 1]], base))
+            continue;   /* what stands after the point is no distance ("1.2 km" read as 2 km) */
+        d->n = d->cyrillic = 0;
         d->x0 = c0->x0;
         d->y0 = c0->y0;
         d->y1 = base;
@@ -376,9 +490,20 @@ static int ac_distance(struct ac_line* d, int strong)
                 continue;   /* another line's: "and then" under the card (490 m read as 90, 200 as 00) */
             if (gap > h)
                 break;   /* too far off */
-            if ((t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH)
+            if (digits && !unit && gap >= 5 && (miles = ac_imperial(ord, n, j, base, h, &k2)) != 0) {
+                if (!*miles)
+                    break;
+                strcpy(d->text + len, miles);
+                d->k[d->n++] = ord[j];
+                if (k2 != ord[j])
+                    d->k[d->n++] = k2;
+                d->x1 = ac.c[k2].x1;
+                return 1;
+            }
+            const int point = digits && !unit && ac_point(c, base);
+            if (!point && ((t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH))
                 break;
-            const char l = ac_tpl[t].label[0];
+            const char l = point ? '.' : ac_tpl[t].label[0];
             if (l >= '0' && l <= '9') {
                 if (unit || (digits && gap > h / 3))
                     break;
@@ -407,22 +532,34 @@ static int ac_distance(struct ac_line* d, int strong)
     return 0;
 }
 
+/* nav.state's units */
+static const struct { const char* name; int unit; double metres; } ac_units[] = {
+    {"m", 1, 1}, {"km", 3, 1000}, {"mi", 5, 1609.344}, {"ft", 6, 0.3048}, {"yd", 7, 0.9144} };
+#define AC_UNITS 5
+
+static const char* ac_unit_name(int unit)
+{
+    for (int i = 0; i < AC_UNITS; ++i)
+        if (ac_units[i].unit == unit)
+            return ac_units[i].name;
+    return "";
+}
+
 /* "380m" -> r (dist_text "380", unit, metres) */
 static int ac_parse_distance(const char* s, struct ac_result* r)
 {
     char num[12];
-    int n = 0;
+    int n = 0, u = 0;
     while (*s && n < 11 && ((*s >= '0' && *s <= '9') || *s == ',' || *s == '.'))
         num[n++] = *s++;
     num[n] = 0;
     if (!n)
         return 0;
-    if (!strcmp(s, "m"))
-        r->unit = 1;
-    else if (!strcmp(s, "km"))
-        r->unit = 3;
-    else
+    while (u < AC_UNITS && strcmp(s, ac_units[u].name))
+        ++u;
+    if (u == AC_UNITS)
         return 0;
+    r->unit = ac_units[u].unit;
     strcpy(r->dist_text, num);
     double v = 0, f = 0, scale = 1;
     for (const char* p = num; *p; ++p)
@@ -433,7 +570,7 @@ static int ac_parse_distance(const char* s, struct ac_result* r)
             v += (*p - '0') * scale;
         } else
             v = v * 10 + (*p - '0');
-    r->dist_m = (long)(v * (r->unit == 3 ? 1000 : 1) + 0.5);
+    r->dist_m = (long)(v * ac_units[u].metres + 0.5);
     return 1;
 }
 
@@ -455,27 +592,27 @@ static int ac_label_type(const char* l, struct ac_result* r)
 }
 
 /* the turn that components ks show, an icon of that kind or, being none, the mirror image of one (the recorded drive had
- * no slight turn to the left or left-exit graphical roundabout R270: mirror R90 -> 270 deg while keeping type=34) */
+ * no slight turn to the left: the F10's card without a symbol, 2026-12-22). A roundabout's mirror image is left-hand
+ * traffic's: clockwise, 32, its angle as cp_iap2.c has it (90 left, 180 straight on, 270 right; discussion 327). What is
+ * neither is tried again without its faint ink, for a roundabout alone (a black card, ac_faint) */
 static int ac_turn(int kind, const int* ks, int nk, struct ac_result* r)
 {
-    int t = -1, diff;
-    for (ac.flip = 0; ac.flip < 2; ++ac.flip) {
+    int t = -1, diff, way;
+    for (way = 0; way < 4; ++way) {
+        ac.flip = way & 1;
+        ac.plain = way > 1;
         t = ac_match(kind, ks, nk, 3, &diff);
-        if (t >= 0 && diff <= AC_MATCH + 8)
+        if (t >= 0 && diff <= AC_MATCH + 8 && (!ac.plain || ac_tpl[t].label[0] == 'R'))
             break;
     }
-    const int flipped = ac.flip;   /* 2: neither */
-    ac.flip = 0;
-    if (flipped > 1 || !ac_label_type(ac_tpl[t].label, r))
+    const int flipped = ac.flip;
+    ac.flip = ac.plain = 0;
+    if (way > 3 || !ac_label_type(ac_tpl[t].label, r))
         return 0;
-    if (flipped) {
-        if (ac_tpl[t].label[0] == 'R') {
-            if (r->angle > 0 && r->angle < 360)
-                r->angle = 360 - r->angle;
-        } else if (r->type) {   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
-            r->type += r->type & 1 ? 1 : -1;
-        }
-    }
+    if (flipped && r->type == 34)
+        r->type = 32;
+    else if (flipped && r->type)   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
+        r->type += r->type & 1 ? 1 : -1;
     return 1;
 }
 

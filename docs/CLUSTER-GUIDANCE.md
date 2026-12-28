@@ -130,6 +130,9 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
 - A cluster that answers nothing at the start is asked again, up to nine times (287).
 - A 6WA whose list is not known and that refuses area 0x15 with an ErrorAck is asked again while a phone is connected (102). One that refuses the
   6WA-extended's own fields gets the 6WA-full's layout (102, 287): no 6WA-extended refused them in any log.
+- With `cluster-6wa` a cluster is asked for a 6WB's area 0x17 as well, in turns with 0x15, until it answers (every 5 s for two
+  minutes, then every 30 s, while a phone is connected): r56jar's F11 refused every area at one start and answered 0x17 at another
+  (383). Its answer puts the arrow into 0x05 / 0x06. Not asked again when the function list names a 6WA.
 - A 6WB in a car whose head unit is coded for a 6WA (a retrofit; HU_NBT 3000 `KOMBI_AUFLOESUNG` not active) shows only a 6WA's
   areas, in BMW's own navigation too (156, 301). The plug-in reads that value and the arrow goes into 0x05 / 0x06 at its full
   size, as with `cluster-6wa`. Some of these clusters answer for a head-up display without having one, with the cluster's own
@@ -142,6 +145,12 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
   - No `cluster-6wa` file then.
 - A 6WA-extended with a head-up display: the cluster tells the navigation the size of the drawing area (52/00 fkt CFF), 184 x
   94 on the HUD, 226 x 160 in the cluster. The picture follows it, and is drawn again when the guidance moves (268).
+  That size only comes with a move. At the start the cluster's state word tells instead (82/00 C01, asked for once):
+  `5C78` the guidance is on the HUD, `5C7C` the HUD is on but the guidance is in the cluster (F82).
+  With `5C7C` the picture goes into 0x05 / 0x06 at its full size, as BMW's own navigation sends it on an F34 (69): the cluster
+  shows nothing of 0x09 / 0x0A there (F82, 268): car (F82). With the HUD off it stays in 0x09 / 0x0A (F33).
+  An F33 names a new size at each move but never sends the word (268), so whichever changed last counts, and the word is
+  asked for again after a new size: car (F33).
   The HUD's size is then `0.66,58,45`, which fits on an F34, an F82 and two F32s (69, 70, 240, 45).
   `hud-6wa-05` still forces the HUD's size and place.
 - A 6WA-extended gets "route guidance active" without the file `guidance-active`; `guidance-active-off` keeps it away.
@@ -181,12 +190,12 @@ among them where they stay (`cluster_arrows.hpp`: the flag). A refactoring is ch
 |---|---|---|---|
 | Basic | None yet | None yet | Doesn't answer at device 0x0101 (stanislavnastasiu-dev and kaiserdj, PR 251) |
 | 6WA-extended | Buffers 0x09 / 0x0A (227 x 161) swapped with fkt 20E: BMW's pictures where BMW puts them (x -1..225, y 0..160), its lane row at y 128..160; lines and circles as filled polygons | Street 0x02 (18 capitals, Latin-1), distance 0x03, unit 0x04 | Bar 0x16 from 320 m; 0x05..0x30 but those switched off at each show; palette: 0x04 white, 0x0A black, 0x0B red, 0x02 very light, 0x03 dark grey, 0x08 grey, 0x0C and up nothing |
-| 6WA-full (found by its function list or area 0x15's size, or `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only: BMW's far view or near view's icon; its guiding arrow in 0x08 / 0x09, its lane row in 0x0A / 0x0B | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13: BMW's, full before 320 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |
+| 6WA-full (found by its function list or area 0x15's size, or `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only: BMW's far view, or near view with its guiding arrow; BMW's own pair for that arrow, 0x08 / 0x09, stays hidden, as its background is black; a roundabout as our ring in small pieces, near (radius 36 at 90,66) with the exit number, as a one-point line and black on white come out filled; the lane row in 0x0A / 0x0B, shown only with lanes in it | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13: BMW's, from 320 m, hidden before; 0x0F 0x11 0x14 are kept visible for the distance and unit (#10; discussions 55 and 56), which stay without 0x08..0x0B and 0x13 (discussions 102 and 341) |
 | 6WB | BMW's direction arrow in plane 0x1F, the small symbol in 0x1D, near views in 0x1F / 0x21 | Street 0x1A, distance 0x1B, unit 0x1C | Area 0x17, bar 0x35 (fkt 227, 255 = full), lanes 0x23, road sign 0x18 / 0x19; tx 0 after the start-up questions, as the HUD's (on tx 4 an F10's cluster ran behind its HUD) |
 | 6WA-extended with `hud-6wa-05` | Buffers 0x05 / 0x06 swapped with fkt 20E: the 6WA-extended's picture scaled (0.63 about 86,72 onto 60,51) | Street 0x02, distance 0x03, unit 0x04 | Area 0x01; bar 0x16 from 320 m; the sign and alert at the HUD's 18,49 and 102,49 |
 | 6WB HUD (found by its answer, or `hud.on`) | The HUD terminal 82/02 (instance 02) with the cluster's instance numbers: BMW's HUD views (3201, 3401, 3204, 3206) at the HUD's own size, drawn while the plane is hidden, as the HUD shows each polygon as it comes (PCichowczyc, discussion 47) | As the 6WB, the same street (a road's number in front of it, as the HUD gets no road sign); BMW's guiding step (C07 0x17 0x17 2 / 3) with the frames, never 1 (BMW's before 700 m: the unit then sits under the small arrow) | Everything on tx 0 (on tx 4 the answers came in batches up to 3.3 s late; PCichowczyc, discussion 47); road sign areas 0x18 / 0x19 hidden at each show and shown only with bitmaps 1, as they hold the iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc); the phone map's speed limit on the plane left of the arrow (`decoder.speedlimit`, below) (superfun2k26's mirror; the owner's F10, 2026-12-14) |
 
-The 6WA-full row is from two owners' reports and one owner's test of #10, not from a release.
+The 6WA-full row is from owners' reports and tests (#10; discussions 102 and 341), not from a release.
 
 Street names over road numbers (always since 2026-12-21, an option until then; Rainer Tok's, discussion 56): the Android
 Auto session appends a step's cue to its road in `nav.state` ("Road 45 / Pärnu mnt") and the street lines show the first

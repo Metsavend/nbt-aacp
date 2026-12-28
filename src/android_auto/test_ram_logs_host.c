@@ -115,6 +115,9 @@ int main(void)
     add("../kept/carplay-1.log", 1000);
     report("running", 1);
     check(i == 10000 && kb("../kept/carplay-1.log") == 2560 + 16, "10 MB there");
+    c = spawn(quiet, 0, "btlink.log");
+    waitpid(c.pid, 0, 0);
+    check(has("../kept/btlink.log", ", persistent:"), "the phones' Bluetooth log too");
     printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);
     return g_failed != 0;
 }

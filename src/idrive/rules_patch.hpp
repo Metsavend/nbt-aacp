@@ -17,17 +17,20 @@
 //     theirs: two properties, their numbers read from the car's widget file (tickProps), not ours.
 // A widget is named only when the car has it: its name in the car's widget file (hasWidget). Otherwise that rule is
 // left out, and the list draws with the car's plain list rule.
-// And one change in the car's own rule for <terminalUI>, our page's type (seeThroughPage). It has BMW's see-through layer
-//   for a video source (container "Layer"): a texture over the whole page whose alpha replaces the page's, 0 in it, so a
-//   window behind iDrive's shows there and iDrive draws its popups over it. The state's property 49
-//   (TERMINALUI_VIDEMODEVISIBLE) switches it. BMW's video service also "unblocks" it (LayerUnblocked, else it is
-//   black): on from the start here; its number is this software's own, read from the car's widget file
-//   (layerUnblocked; G14024I has it 33 lower than H14163B going by the two rules files, 2026-12-23). The container "Mask" has the blue pictures
-//   of the page's sides ("press MENU to exit"), drawn over the layer whatever the slot (emulator 2026-12-25): moved out of
-//   the display, they would lie over the phone's picture. Our page shows the same two itself while it waits for a phone
-//   (sidePictures, holdLines()).
-//   BMW's own page of this type is its MirrorLink plugin's (TerminalUIApp): it loses the two pictures.
-// Ours go right after the HeaderAndDetail rule, every other byte of the file as it was. Without the rules the same lists
+// And one for <terminalUI>, our main page's type: "PhonePage" (kPageHint), the car's own rule for it with four changes (phonePage):
+//   - BMW's see-through layer for a video source (container "Layer") from the left edge on and unblocked: a texture over the
+//     whole page whose alpha replaces the page's, 0 in it, so a window behind iDrive's shows there and iDrive draws its popups
+//     over it. The state's property 49 (TERMINALUI_VIDEMODEVISIBLE) switches it. BMW's video service "unblocks" it
+//     (LayerUnblocked, else it is black): on from the start here; its number is this software's own, read from the car's
+//     widget file (layerUnblocked; G14024I has it 33 lower than H14163B going by the two rules files, 2026-12-23).
+//   - The blue pictures of the page's sides ("press MENU to exit", container "Mask"), drawn over the layer whatever the slot
+//     (emulator 2026-12-25): moved out of the display.
+//   - The title and the lines where iDrive's list pages have them: container "Main" of the car's rule for <hmiState>.
+//   - An empty label in place of the toolbar's bar, which has no buttons on our page and drew a dark tile (emulator 2026-12-28).
+//     iDrive wants the container (it asserts without it), and without anything in it leaves the page where the main menu's
+//     panel ends.
+//   BMW's own page of this type (its MirrorLink plugin's, TerminalUIApp) keeps the car's rule.
+// The lists' go right after the HeaderAndDetail rule, the page's before the car's, every byte of the file as it was. Without the rules the same lists
 // draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
 #ifndef NBT_RULES_PATCH_HPP
@@ -44,7 +47,8 @@ const char* const kChoiceWidget="listc2type2d";
 const char* const kTickHint="Tick";
 const char* const kPlainWidget="column7listrowdyn2d";
 struct Tick { unsigned margin, y; };   // tickProps()
-const int kDisplayWidth=1280, kPageBoxes=6;         // the boxes of "Layer" (2) and "Mask" (4)
+const char* const kPageHint="PhonePage";            // the <terminalUI>'s
+const int kDisplayWidth=1280, kPageBoxes=7;         // changed on the page: the boxes of "Layer" (2) and "Mask" (4), the bar
 
 struct Buf { unsigned char* d; size_t n, cap; bool bad; };
 inline void bufInit(Buf& b) { b.d=0;b.n=b.cap=0;b.bad=false; }
@@ -271,24 +275,64 @@ inline bool ruleFor(const char* tag,const unsigned char* p,size_t n,const char* 
     return tagged&&hinted;
 }
 inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) { return ruleFor("list",p,n,hint,understood); }
-// the <terminalUI> rule: "Layer" from the left edge (BMW leaves its toolbar free) and unblocked, "Mask" to the right of
-// the display. level: how deep in state 2, container 7, component 8, widget 5, sizes 5, box 2; x: where the boxes go
-inline bool seeThroughPage(const unsigned char* p,size_t n,Buf& out,int level,int x,int* boxes,unsigned unblocked) {
+// the container "Main" of a rule: state 2, container 7
+inline bool mainOf(const unsigned char* p,size_t n,int level,Field* main) {
+    static const unsigned kPath[]={2,7};
+    const unsigned char* end=p+n;Field f,name;
+    while(p<end){
+        if(!next(p,end,f))return false;
+        if(f.field!=kPath[level]||f.wire!=2)continue;
+        const unsigned char* q=f.data;
+        if(level==1&&next(q,f.data+f.len,name)&&is(name,1,"Main")){*main=f;return true;}
+        if(level==0&&mainOf(f.data,f.len,1,main))return true;
+    }
+    return false;
+}
+// the toolbar's container with a label without a text as its bar; level: component 8, widget 5
+inline bool emptyBar(const unsigned char* p,size_t n,Buf& out,int level,int* boxes) {
+    const unsigned char* end=p+n;Field f,name;
+    while(p<end){
+        if(!next(p,end,f))return false;
+        const unsigned char* q=f.data;
+        if(level==2&&f.field==1){putBytes(out,1,"label2d",7);++*boxes;continue;}
+        if(level==2||f.wire!=2||f.field!=(level?5u:8u)||
+           (level==0&&!(next(q,f.data+f.len,name)&&is(name,2,"defaultControlBar")))){put(out,f.raw,f.rawLen);continue;}
+        Buf b;bufInit(b);
+        const bool ok=emptyBar(f.data,f.len,b,level+1,boxes);
+        putBytes(out,f.field,b.d,b.n);
+        const bool bad=b.bad;bufFree(b);
+        if(!ok||bad)return false;
+    }
+    return true;
+}
+// our page's rule out of the car's <terminalUI> rule (at the top of this file). level: how deep in state 2, container 7,
+// component 8, widget 5, sizes 5, box 2; x: where the boxes go
+inline bool phonePage(const unsigned char* p,size_t n,Buf& out,int level,int x,int* boxes,unsigned unblocked,const Field* main) {
     static const unsigned kPath[]={2,7,8,5,5,2};
     const unsigned char* end=p+n;Field f;
     while(p<end){
         if(!next(p,end,f))return false;
+        if(level==0&&f.field==8&&f.wire==2){putBytes(out,8,kPageHint,strlen(kPageHint));continue;}
         if(level==6&&f.field==3){putNum(out,3,x);++*boxes;continue;}
         bool in=level<6&&f.field==kPath[level]&&f.wire==2;
         if(in&&level==1){
             Field name;const unsigned char* q=f.data;
             if(!next(q,f.data+f.len,name))return false;
+            if(main->data&&is(name,1,"Main")){put(out,main->raw,main->rawLen);continue;}
+            if(is(name,1,"ToolbarComponents")){
+                Buf bar;bufInit(bar);
+                const bool one=emptyBar(f.data,f.len,bar,0,boxes);
+                putBytes(out,7,bar.d,bar.n);
+                const bool bad=bar.bad;bufFree(bar);
+                if(!one||bad)return false;
+                continue;
+            }
             const bool layer=is(name,1,"Layer");
             in=layer||is(name,1,"Mask");x=layer?0:kDisplayWidth;
         }
         if(!in){put(out,f.raw,f.rawLen);continue;}
         Buf b;bufInit(b);
-        const bool ok=seeThroughPage(f.data,f.len,b,level+1,x,boxes,unblocked);
+        const bool ok=phonePage(f.data,f.len,b,level+1,x,boxes,unblocked,main);
         if(level==3&&x==0)propNum(b,unblocked,1);
         putBytes(out,f.field,b.d,b.n);
         const bool bad=b.bad;bufFree(b);
@@ -296,20 +340,7 @@ inline bool seeThroughPage(const unsigned char* p,size_t n,Buf& out,int level,in
     }
     return true;
 }
-// the pictures of the page's sides on this display, 320 wide, out of "Mask" (BMW's or ours): its four, 0x17 << 24 | the
-// picture, are the left ones (narrow display, this one) and the right ones. false: not so
-inline bool sidePictures(const unsigned char* p,size_t n,unsigned* side) {
-    unsigned pics[4];int k=0;size_t i=0;
-    while(i+11<=n&&memcmp(p+i,"maskOverlay",11))++i;
-    for(;k<4&&i<n;++i){
-        const unsigned char* q=p+i+1;unsigned long long v;
-        if(p[i]==(4<<3)&&varint(q,p+n,v)&&v>>24==0x17)pics[k++]=(unsigned)(v&0xffffff);
-    }
-    if(k<4)return false;
-    side[0]=pics[1];side[1]=pics[3];
-    return true;
-}
-// a rules file with that change (BMW's has the property nowhere)
+// a rules file with ours (BMW's has the property nowhere)
 inline bool hasSeeThrough(const unsigned char* p,size_t n,unsigned unblocked) {
     if(!unblocked)return false;
     Buf b;bufInit(b);propNum(b,unblocked,1);
@@ -355,7 +386,7 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
     *made=0;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field rule=Field(),base=Field(),plain=Field(),page=Field();bool haveBase=false,havePlain=false,havePage=false,understood=true;
+    Field main=Field(),rule=Field(),base=Field(),plain=Field(),page=Field();bool haveBase=false,havePlain=false,havePage=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kChoiceHint,&understood))*made|=kMadeChoice;
@@ -363,6 +394,7 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
         if(!havePlain&&listRule(rule.data,rule.len,"",&understood)){plain=rule;havePlain=true;}
         if(!haveBase&&listRule(rule.data,rule.len,kBaseHint,&understood)){base=rule;haveBase=true;}
         if(!havePage&&ruleFor("terminalUI",rule.data,rule.len,"",&understood)){page=rule;havePage=true;}
+        if(!main.data&&ruleFor("hmiState",rule.data,rule.len,"",&understood))mainOf(rule.data,rule.len,0,&main);
         if(!understood)return kNotUnderstood;
     }
     if(hasSeeThrough(in,n,unblocked))*made|=kMadeSeeThrough;
@@ -374,12 +406,12 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
     Tick t;Buf ticked;bufInit(ticked);
     // the ticked row only when the car's plain list is that widget and has its values as expected
     const bool tick=havePlain&&tickProps(views,viewsLen,&t)&&derive(plain,kTickHint,0,ticked,&t);
-    const bool see=unblocked&&havePage&&seeThroughPage(page.data,page.len,ours,0,0,&boxes,unblocked)&&boxes==kPageBoxes&&!ours.bad;
+    const bool see=unblocked&&havePage&&phonePage(page.data,page.len,ours,0,0,&boxes,unblocked,&main)&&boxes==kPageBoxes&&!ours.bad;
     bool ok=true;
     for(q=top.data;q<qe;){
         next(q,qe,rule);
         if(see&&rule.raw==page.raw)putBytes(rules,1,ours.d,ours.n);
-        else put(rules,rule.raw,rule.rawLen);
+        put(rules,rule.raw,rule.rawLen);
         if(rule.raw==base.raw){
             if(tick)put(rules,ticked.d,ticked.n);
             ok=!choice||derive(base,kChoiceHint,kChoiceWidget,rules);

@@ -191,7 +191,7 @@ static void tick(struct reader* rd)
         nav_write(&g_pub.shown);
         if (g_pub.shown.status)
             say("altscreen: turn %d, %s %s, exit %d, next %d, lanes %s, %d letters of street", g_pub.shown.type,
-                g_pub.shown.dist_text, g_pub.shown.unit == 3 ? "km" : "m", g_pub.shown.exit_no, g_pub.shown.type2,
+                g_pub.shown.dist_text, ac_unit_name(g_pub.shown.unit), g_pub.shown.exit_no, g_pub.shown.type2,
                 g_pub.shown.lanes[0] ? g_pub.shown.lanes : "-", (int)strlen(g_pub.shown.road));
         else
             say("altscreen: no card");

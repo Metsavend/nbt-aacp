@@ -15,9 +15,11 @@
 //   AASession navigation callback --> nav_status() --> /fs/ram3/nbt-aa-native/nav.state
 #include "aa_video_capture.h"
 #include "aa_heading.h"
+#include "aa_nav_hold.h"
 #include "aa_session.hpp"
 #include "aa_media_out.hpp"
 #include "aa_mic.hpp"
+#include "day_night.h"
 #include "decoder/nbt_picture_stale.h"
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -65,7 +67,7 @@ namespace {
 //   0x8005 NextTurnDistanceEvent     {1 distance_m, 3 display_distance_e3, 4 unit}
 // Maneuver type = androidx.car.app.navigation.model.Maneuver TYPE_*.
 // nav.state is written atomically (tmp + rename) whenever something changes, and every 5 s while the phone guides
-// (nav_keep); the file is small and in RAM.
+// (nav_keep); the file is small and in RAM. A new manoeuvre waits for its distance (aa_nav_hold.h).
 enum NavMessage {
     kNavStatus = 0x8003,
     kNextTurnEvent = 0x8004,         // old phones
@@ -90,6 +92,7 @@ struct NavInfo {
     NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), exit_no(0), has_angle(false), seq(0) {}
 };
 NavInfo g_nav;
+aa_nav_hold g_nav_hold = {0, 0, 0};
 pthread_mutex_t g_nav_mx = PTHREAD_MUTEX_INITIALIZER;   // nav_status: AASession's protocol thread; nav_keep: the main loop
 
 // ---- minimal protobuf reader (no generated code on the head unit) ----
@@ -249,9 +252,18 @@ void step_road(const uint8_t* st, size_t sn, bool cue, std::string& road)
     }
 }
 
+long long now_ms();
+
 void nav_write()
 {
     char buf[768];
+    const int go = aa_nav_hold_write(&g_nav_hold, now_ms());
+    if (!go)
+        return;
+    if (go == 2) {   // the distance known is the manoeuvre's before
+        g_nav.dist_m = -1;
+        g_nav.dist_text.clear();
+    }
     ++g_nav.seq;
     int n = snprintf(buf, sizeof(buf),
                      "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
@@ -278,6 +290,7 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
     long long x;
     const uint8_t* d;
     size_t n;
+    const NavInfo was = g_nav;
     if (id == kNavStatus) {
         if (pb_int(b, len, 1, &x)) {
             g_nav.status = (int)x;
@@ -286,6 +299,9 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
                 g_nav.dest_dist.clear();
                 g_nav.eta_sec = -1;
                 g_nav.dest_unit = 0;
+                g_nav.dist_m = -1;   // the next route's first manoeuvre must not get it
+                g_nav.dist_text.clear();
+                aa_nav_hold_end(&g_nav_hold);
             }
         }
     } else if (id == kNavState) {
@@ -355,8 +371,10 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
         const uint8_t* sd;
         size_t sdn;
         if (pb_sub(b, len, 1, &sd, &sdn) && pb_sub(sd, sdn, 1, &d, &n)) { // step_distance.distance
-            if (pb_int(d, n, 1, &x))
+            if (pb_int(d, n, 1, &x)) {
                 g_nav.dist_m = x;
+                aa_nav_hold_dist(&g_nav_hold, was.dist_m, x);
+            }
             g_nav.dist_text = pb_str(d, n, 2);
             if (pb_int(d, n, 3, &x))
                 g_nav.unit = (int)x;
@@ -400,8 +418,10 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
         if (!g_nav.status)
             g_nav.status = 1;
     } else if (id == kNextTurnDistanceEvent) {
-        if (pb_int(b, len, 1, &x))
+        if (pb_int(b, len, 1, &x)) {
             g_nav.dist_m = x;
+            aa_nav_hold_dist(&g_nav_hold, was.dist_m, x);
+        }
         if (pb_int(b, len, 4, &x))
             g_nav.unit = (int)x;
         if (pb_int(b, len, 3, &x)) { // display distance in 1/1000 of the unit
@@ -414,6 +434,11 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
         }
     } else
         return;
+    if (id == kNavState || id == kNextTurnEvent) {
+        const bool turn = g_nav.type != was.type || g_nav.exit_no != was.exit_no || g_nav.has_angle != was.has_angle ||
+                          (g_nav.has_angle && g_nav.exit_angle != was.exit_angle);
+        aa_nav_hold_step(&g_nav_hold, turn, turn || g_nav.road != was.road, was.dist_m, now_ms());
+    }
     printf("[NAV] msg 0x%04X status=%d type=%d angle=%lld dist=%lldm '%s' road='%s'\n", id, g_nav.status, g_nav.type,
            g_nav.has_angle ? g_nav.exit_angle : -1LL, g_nav.dist_m, g_nav.dist_text.c_str(), g_nav.road.c_str());
     nav_write();
@@ -434,10 +459,13 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
 void nav_keep(long long now)
 {
     static long long next = 0;
-    if (now < next)
-        return;
-    next = now + 5000;
     pthread_mutex_lock(&g_nav_mx);
+    const bool waited = g_nav_hold.until && now >= g_nav_hold.until;   // the new manoeuvre's distance did not come
+    if (now < next && !waited) {
+        pthread_mutex_unlock(&g_nav_mx);
+        return;
+    }
+    next = now + 5000;
     if (g_nav.status == 1 || g_nav.status == 3)
         nav_write();
     pthread_mutex_unlock(&g_nav_mx);
@@ -842,11 +870,12 @@ const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 // NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile (nightPoll) as
 // '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
 // headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
-const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-night";
-const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
+// The rule is day_night.h's (nbt_decoder.c takes the same for Android Auto's volume look).
+const char* const kHeadlightsFile = NBT_DAY_NIGHT_HEADLIGHTS;
+const char* const kColorSchemeFile = NBT_DAY_NIGHT_SCHEME;
 int car_night()
 {
-    char b[96];
+    char b[NBT_DAY_NIGHT_TEXT];
     {
         const int cfd = open(kColorSchemeFile, O_RDONLY);
         if (cfd >= 0) {
@@ -854,8 +883,8 @@ int car_night()
             close(cfd);
             if (cn > 0) {
                 b[cn] = 0;
-                if (!strncmp(b, "night", 5)) return 1;
-                if (!strncmp(b, "day", 3)) return 0;
+                const int forced = nbt_day_night(b, 0);
+                if (forced >= 0) return forced;
             }
         }
     }
@@ -867,13 +896,7 @@ int car_night()
     if (n <= 0)
         return -1;
     b[n] = 0;
-    const char* p = strstr(b, "\"headlights\":");
-    if (!p)
-        return -1;
-    p += 13;
-    if (*p < '0' || *p > '9')
-        return -1;
-    return atoi(p) != 0 ? 1 : 0;
+    return nbt_day_night(0, b);
 }
 
 // The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;

@@ -74,15 +74,11 @@ GERMAN = {
     61: 'Android Auto hoeren',
     62: 'Einstellungen',
     63: 'Einstellungen',
-    67: 'OPTION > Einstellungen:',
-    68: 'Telefon dort aktivieren.',
-    69: 'Telefon dort aktivieren.',
-    79: 'Telefon dort aktivieren.',
+    67: 'OPTION druecken fuer Einstellungen',
     # Developer Options: the note on the *
     80: 'Optionen mit * gelten nach System > Neustart',
     # the main page, under the OPTION hint (user 2026-12-06): what a long BACK does there
-    109: 'BACK halten: zurueck zum',
-    110: 'vorherigen iDrive-Bildschirm.',
+    109: 'BACK halten fuer iDrive',
     # About (Settings, user 2026-12-06)
     144: 'Info',
     145: 'NBT AACP, CarPlay und Android Auto fuer BMW NBT',
@@ -122,7 +118,6 @@ GERMAN = {
     268: 'Fahrerseite',
     269: 'Suggested Appearance',
     277: 'Overlay',
-    282: 'Lautstaerkeanzeige',
     284: 'Wiedergabemethode',
     285: 'Controller-Tasten in einer Sitzung weiterleiten',
     290: 'Tasten weiterleiten',
@@ -131,6 +126,7 @@ GERMAN = {
     300: 'Deinstallieren',
     301: 'CarPlay / Android Auto entfernen?',
     302: 'Deinstallation konnte nicht vorgemerkt werden',
+    305: 'USB-Geraet nicht aktiv',
     310: 'HUD-Pfeilstil',
     311: 'HUD-Kopfzeile',
     312: 'HUD-Elemente',
@@ -199,13 +195,9 @@ ENGLISH = {
     61: 'Listen to Android Auto',
     62: 'Settings',
     63: 'Settings',
-    67: 'Press OPTION > Settings',
-    68: 'to enable your phone.',
-    69: 'to enable your phone.',
-    79: 'to enable your phone.',
+    67: 'Press OPTION for settings',
     80: 'Options marked * apply after System > Reboot',
-    109: 'Hold BACK to go to',
-    110: 'previous screen in iDrive.',
+    109: 'Hold BACK for iDrive',
     # About (Settings, user 2026-12-06; 145..148 the user's words, 2026-12-07)
     144: 'About',
     145: 'NBT AACP, CarPlay and Android Auto for BMW NBT',
@@ -245,7 +237,6 @@ ENGLISH = {
     268: 'Driver side',
     269: 'Suggested Appearance',
     277: 'Overlay',
-    282: 'Show volume changes',
     284: 'Playback method',
     285: 'Forward controller buttons when a session is running',
     290: 'Forward buttons',
@@ -255,6 +246,7 @@ ENGLISH = {
     301: 'Uninstall CarPlay / Android Auto support?',
     302: 'Could not queue the uninstall',
     303: '(no entries)',
+    305: 'USB device not enabled',
     310: 'HUD arrow style',
     311: 'HUD top line',
     312: 'HUD elements',
@@ -282,19 +274,6 @@ for texts, prefix in ((ENGLISH, 'Navigation gain'), (GERMAN, 'Navi-Lautstaerke')
     for i in range(17):
         db = -24 + 3 * i
         texts[NAV_GAIN_FIRST + i] = '%s: %s dB' % (prefix, '0' if db == 0 else '%+d' % db)
-# The status lines once more for the full-screen page (state 13, iDrive's TerminalUI type; user 2026-12-04): there an
-# element of iDrive's covers the line's start, so these copies start with HOLD_PAD spaces. Ids HOLD_FIRST.. in the
-# order of HOLD_STATUS; the plugin maps them the same way (aa_entry_plugin.cpp, kHoldPadFirst).
-HOLD_PAD = 30   # 20 until 2026-12-04 (car: "Device connected" lost its "Devi")
-HOLD_FIRST = 70
-HOLD_STATUS = (2, 3, 4, 5, 6, 7, 8, 9, 46)
-for texts in (GERMAN, ENGLISH):
-    for i, base in enumerate(HOLD_STATUS):
-        texts[HOLD_FIRST + i] = ' ' * HOLD_PAD + texts[base].strip() if texts[base].strip() else texts[base]
-    # the two lines under the status, where the settings are (user 2026-12-04): "Press OPTION for" (67), then
-    # "Settings." (79; 68 / 69 kept as aliases); under them what a long BACK does (109 / 110, user 2026-12-06); padded alike
-    for i in (67, 68, 69, 79, 109, 110):
-        texts[i] = ' ' * HOLD_PAD + texts[i]
 languages = ['de', 'en-UK', 'en-US', 'es-US', 'es-ES', 'fr-FR', 'fr-CA', 'it', 'pt', 'ru']
 with zipfile.ZipFile(output / 'NbtAndroidAuto_ALL_Texts.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
     for language in languages:

@@ -69,10 +69,10 @@ screen.
 | Input | Behaviour now |
 | --- | --- |
 | Tilts | Go to the phone only: the hold state is iDrive's TerminalUI page in full screen (2026-11-28), which keeps them from iDrive (the earlier tilt right / BACK tricks sent to iDrive are gone) |
-| BACK | Short press: the phone (sent on the release; without a session, on the main page in full screen, iDrive's as a long press). Held 700 ms (`NBT_BACK_LONG_MS`): iDrive's BACK; the picture hides, the page goes back to normal view and nbt_knob sends BACK to iDrive again |
+| BACK | Short press: the phone (sent on the release; without a session iDrive's: the main page is a normal page then). Held 700 ms (`NBT_BACK_LONG_MS`): iDrive's BACK; the picture hides, the page goes back to normal view and nbt_knob sends BACK to iDrive again |
 | BACK held elsewhere | 700 ms: brings Android Auto / CarPlay to the front from any screen ("Hold BACK to show"; iDrive acts on BACK only on the release) |
 | OPTION | Hides the picture; iDrive opens the hold page's option panel ("CarPlay" / "Android Auto") with "CarPlay Settings" / "Android Auto Settings" (plain "Settings" without a phone), which also has "Connect automatically" and "Listen to ..."; BACK there goes back to the picture |
-| MENU | Hides the picture; the full screen page keeps MENU from iDrive, so the page goes back to normal view and nbt_knob sends MENU to iDrive again once the driver's MENU is released |
+| MENU | Hides the picture; the full screen page (the picture's) keeps MENU from iDrive, so the page goes back to normal view and nbt_knob sends MENU to iDrive again once the driver's MENU is released |
 | COM, MEDIA, NAV | Hide the picture at once and stay with iDrive (NAV no longer brings Android Auto up, 2026-11-28: iDrive acts on the press, so a long NAV cannot be ours) |
 | Wheel roller | Up = NEXT, down = PREVIOUS (2026-12-03, as the cluster's track list; the other way round 2026-11-28 to 12-03), push = PLAY_PAUSE on the release, only while the source is AUX (`NBT_WHEEL_AUX_ONLY`). With CarPlay a push shows the track list in the cluster (turns select, a push acts); a long push opens the cluster's overlay menu; the double push is gone (2026-12-03, [CLUSTER-LISTS.md](CLUSTER-LISTS.md)) |
 | Roller at start | The first status after start (`ff`) is ignored; only `80` / `7e` count as steps (fixed a one-time song skip at boot) |
@@ -207,7 +207,7 @@ The phone's playing / paused state comes from the session: a small NBT-AAD core 
   nbt_hwvideo (Cinemo needs ~45 % CPU for ~28 fps; with the USB sound it fell behind and the picture lagged). Used
   whenever `nbt_decoder` is installed; `decoder.off` = the old path. Full width, or with `split800` 1:1 in an 800x480
   window. 60 fps by default: asked from the phone (`NBT_VID_FPS`, core patch `nbt-aad-sdr_builder-video-fps.patch`)
-  and set for the car's stream; `decoder.30fps` = 30. Car: ~7 ms decode, ~13 ms upload per picture. Details, settings, the car's video interface and the FFmpeg build:
+  and set for the car's stream; `decoder.30fps` asks the phone for 30. Car: ~7 ms decode, ~13 ms upload per picture. Details, settings, the car's video interface and the FFmpeg build:
   [DECODER.md](DECODER.md).
 
 ## Build, tools
@@ -237,7 +237,7 @@ The head unit restarted on 2026-12-07 (a crash of the NVIDIA graphics driver, se
 - **Persistent logging** (Advanced > Logging, off by default, user 2026-12-07): boot.sh, at each start of the service,
   turns the package's `logs` over into `logs.prev` first (until then after native_service had started) and, with
   `session-logs`, has native_service (`NBT_AA_LOG_DIR`) write the session programs' logs (`carplay-N`, `nbt_decoder-N`,
-  `capture-N`, `decoder-N`, `hwvideo-N`) and native.log straight into `logs`, line by line, so they reach a crash
+  `capture-N`, `decoder-N`, `hwvideo-N`), btlink.log and native.log straight into `logs`, line by line, so they reach a crash
   (the file system holds back about the last 2 s). Their size: Limits below. A CarPlay session writes about 4 KB a minute (car 2026-12-03). `/fs/ram3/nbt-aa-logging` says it runs at
   this start. restart.sh's snapshot looks in both places; "Save diagnostic logs" takes `logs` and `logs.prev` as
   before. Tested on Linux (the placement, the line, the trimming) and in the emulator (the page); not car-tested.
@@ -265,7 +265,7 @@ The head unit restarted on 2026-12-07 (a crash of the NVIDIA graphics driver, se
 
 ## iDrive pages (2026-12-04; the menu of 2026-11-27 before)
 
-A long BACK or "Open when connected" (ConnectedDrive -> **CarPlay / Android Auto** 2026-12-04 to 12-06, Multimedia before) opens the main page directly (user 2026-12-04: no menu page in between, so no flash of it): iDrive's TerminalUI page, always in full screen (one look for every status): the picture while a session runs, else the connection status ("Device connected" once a session's first picture has arrived; while the session is set up, its stage on two lines, English only, user 2026-12-07: see "Session stages" below) and under it "Press OPTION for CarPlay Settings." and "Hold BACK to go to previous screen in iDrive." (2026-12-06) (Android Auto / both, by the phone). OPTION there opens the settings. The page titles read **CarPlay** or **Android Auto** while such a phone is connected; the entry itself keeps its name (changed at run time, it broke start at boot). Settings are flag files in the package
+A long BACK or "Open when connected" (ConnectedDrive -> **CarPlay / Android Auto** 2026-12-04 to 12-06, Multimedia before) opens the main page directly (user 2026-12-04: no menu page in between, so no flash of it): iDrive's TerminalUI page: in full screen the picture while a session runs, else one of iDrive's normal pages (2026-12-28) with the connection status ("Device connected" once a session's first picture has arrived; while the session is set up, its stage on two lines, English only, user 2026-12-07: see "Session stages" below) and under it, in grey, "Press OPTION for settings" and "Hold BACK for iDrive". OPTION there opens the settings. The page titles read **CarPlay** or **Android Auto** while such a phone is connected; the entry itself keeps its name (changed at run time, it broke start at boot). Settings are flag files in the package
 (`/var/opt/hmi/data/rw/NbtAndroidAutoRT`); `*` = applies after a reboot, everything else at once.
 
 The names and places below are the menu's of before 2026-12-21. Since then it has one page per topic (Connections, Display,
@@ -291,7 +291,6 @@ Sound, Interaction, Navigation, System: the [README](../README.md#settings) has 
 | Compatibility > Decode picture from device in software * | `decoder.sw` | unticked | boot.sh |
 | Compatibility > Limit display rate to 30 FPS * | `decoder.30fps` (the phone is asked for 30 fps) | unticked | boot.sh |
 | Advanced > Show frame rate overlay | `decoder.showfps` | unticked | nbt_decoder, every second (shows decoded stream resolution and frame rate on one line, e.g. `1280x720  55 fps`, `1280x480  30 fps`) |
-| Features > Volume display: BMW / Compact / Off (page 64; a checkbox "Show volume changes in CarPlay / Android Auto" until 2026-12-19) | Compact: `decoder.volpill` (PR 148's top pill); Off: `decoder.novolume`; BMW: neither (an install with the checkbox unticked shows Off) | BMW | nbt_decoder, every second |
 | Features > Always mute audio when announcing navigation | `prompts-mute` | unticked | `aa_media_out` and `cp_audio`, every second: unticked, navigation prompts mix with CarPlay / Android Auto music on `f3` (ducking music to 25%) and use `b8` only when another car source plays; ticked, prompts always route over `b8`, muting CarPlay / Android Auto music as well |
 | Features > Show navigation arrows in cluster / Head-Up Display | `cluster-nav-off` when unticked | ticked | nbt_cluster, live (a few times a second): unticked, nothing in the cluster or the head-up display from CarPlay's or Android Auto's navigation (hidden at once), and the Waze reader below stops too (2026-12-14) |
 | Features > Show Waze arrows from the CarPlay picture (greyed out while the arrows above are off) | `decoder.screennav` | unticked | nbt_carplay at each connection (/info), live after it, and nbt_cluster (unticked: the reader's arrow, `src=screen`, cleared at once): ticked, with CarPlay, nbt_carplay declares the iPhone a second display (stream 111, 1280 x 200, 292 x 46 mm, `maps:/car/instrumentcluster/instructioncard`) and reads Waze's turn card off it (`cp_alt.c`, `cp_alt_card.h`: every frame decoded on the CPU with FFmpeg 2.8, a frame read only when it changed, a reading written once it stood 300 ms) into `nav.state` for the cluster and the HUD (Waze gives the iPhone no route guidance for the car; Apple Maps and Google Maps always win). Ticked while connected: from the next connection. Without that display nothing is read (until 2026-12-19 the card was read off the main picture, with a key frame every second). With "Phone map speed limit" nbt_decoder still reads the sign off the main picture, only while Waze guides: with the car's hardware decoder nbt_carplay asks the iPhone for a key frame every 2 s for it. By default (readback, car-tested 2026-12-16; opt-in with `decoder.snreadback` until 2026-12-19, off now only with `decoder.snreadback-off`): reads the car's decoded NVVA surface directly with no key-frame requests and no CPU H.264 decode, falling back automatically to key frames (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if unavailable or failing ([DECODER.md](DECODER.md)) |

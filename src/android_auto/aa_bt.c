@@ -739,6 +739,7 @@ static int prep_step(const char* buf, int reg)
             g_prep.call = call;
         pthread_mutex_unlock(&g_m);
     } else if (fine) {
+        puts(kind == 1 ? "IAP_BT_ASKED" : "AA_BT_ASKED");   /* before it: the last line when scp crashes on it */
         call = kind == 1
             ? gcf_call("BSS_USPP_Connect instance='" IAP_INSTANCE "' address='%s' uuid='" IAP_UUID "'", address)
             : gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);

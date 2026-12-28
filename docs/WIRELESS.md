@@ -16,7 +16,7 @@ Bluetooth, tick it in Settings > Connections > Wireless.
 
 ## What to buy
 
-### ✅ These five work
+### ✅ These six work
 
 The plug-in brings its own driver for them and knows them by their USB ID, not by their name.
 
@@ -24,8 +24,8 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 |---|---|---|---|---|
 | **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F22 |
 | **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25 |
-| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F11, F34 |
-| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11 |
+| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F10, F11, F34 |
+| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11, F56 |
 | **TP-Link Archer T2U v3** (AC600) | `2357:011f` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 | **TP-Link Archer T2U Plus** (AC600) | `2357:0120` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 
@@ -48,7 +48,7 @@ A wrong adapter does no harm, it just isn't used.
 
 ### Check yours first
 
-Plug it into a Windows PC: Device Manager → the adapter → Properties → Details → **Hardware Ids**. It has to show one of the five
+Plug it into a Windows PC: Device Manager → the adapter → Properties → Details → **Hardware Ids**. It has to show one of the six
 IDs, written like `USB\VID_2357&PID_012D`. The name on the box isn't enough: makers change the chip inside a model without
 changing its name.
 
@@ -57,8 +57,9 @@ You have another one with an RTL8812BU or RTL8821AU? Post its USB ID in
 
 ## Setting it up
 
-You need the plug-in installed ([README](../README.md#install)). The head unit needs no coding for this (`BTAS_IAP` is no
-longer needed).
+You need the plug-in installed ([README](../README.md#install)), version `2026.12.24.150` or newer: the releases before don't know
+any adapter. The T2U v3 and the T2U Plus need `2026.12.26.166` or newer. **Settings** → **System** → **About**
+shows which one you have. The head unit needs no coding for this (`BTAS_IAP` is no longer needed).
 
 1. **Plug the adapter into the car's USB port**, the one you'd use for the phone, and leave it there.
 2. **Pair the phone** with the car's Bluetooth in iDrive, as for calls. Leave Bluetooth and Wi-Fi on in the phone.
@@ -84,7 +85,7 @@ Hold <kbd>BACK</kbd> without a session running: the page says what it's waiting 
 |---|---|
 | Wireless: waiting for the Wi-Fi stick | The adapter isn't recognised, or is still starting (a few seconds). Check its USB ID ([What to buy](#what-to-buy)), then unplug it and plug it in again. |
 | Wireless: waiting for a phone over Bluetooth | The Wi-Fi is up. Check that the phone is connected to the car's Bluetooth and ticked in Connections → Wireless. |
-| Nothing about wireless | No phone is ticked in Connections → Wireless, or a phone is on the cable. |
+| Nothing about wireless | No phone is ticked in Connections → Wireless, a phone is on the cable, or the version is [too old](#setting-it-up). |
 
 - **Your phone isn't in the Wireless list:** pair it with the car in iDrive first, then open the list again.
 - **It connects but stutters, and there is no adapter:** the car probably has no Wi-Fi antenna. Use an adapter.
@@ -111,7 +112,11 @@ the cable.
 | | On the NBT | Reported |
 |---|---|---|
 | **CarPlay** | ❌ None of them | They need a USB role switch the NBT can't do ([why](#carplay-does-not-work)) |
-| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe. Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe, Spedal 2-in-1 CL322M (two weeks in an F82). Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+
+**Spedal 2-in-1** (sold as "Spedal 2026 2-in-1 Wireless CarPlay & Android Auto Adapter", model CL322M): two weeks without
+problems in an F82 (@Deadlesszombie). It isn't one of the Wi-Fi sticks: it connects to the phone over Wi-Fi by itself, and the
+car sees a phone on the cable, so use the wired setting. On USB it is `18d1:4ee1` (revision 1001), the same ID as the E-Boda AA30.
 
 The rest of this section is for the curious. Tried on 2026-11-24 in the developer's car (F30). Towards the phone these boxes are a
 wireless head unit (Bluetooth, own 5 GHz Wi-Fi access point). They do not pass the session through unchanged: each side

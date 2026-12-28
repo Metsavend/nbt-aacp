@@ -97,9 +97,6 @@
       <raAction id="1111"/>
       <raAction id="4521"/>
       <raAction id="4524"/>
-      <raAction id="4082"/>
-      <raAction id="4089"/>
-      <combinedAction id="4084"><actions><raAction id="4085"/><hmiAction id="4086" target="64"/></actions></combinedAction>
       <raAction id="4062"/>
       <raAction id="4069"/>
       <combinedAction id="4064"><actions><raAction id="4065"/><hmiAction id="4066" target="57"/></actions></combinedAction>
@@ -166,16 +163,10 @@
       <textIdModel id="756" textId="55" preinst="false"/>
       <!-- "Listen to audio" / "Listen to CarPlay" / "Listen to Android Auto": by the phone's kind (plugin) -->
       <textIdModel id="757" textId="59" preinst="false"/>
-      <!-- the full-screen page's status line: the status texts with leading spaces (ids 70.., make_aa_entry_resources.py
-           HOLD_STATUS; user 2026-12-04: iDrive covers the line's start there) -->
-      <textIdModel id="761" textId="70" preinst="false"/>
-      <!-- under it, on two lines (user 2026-12-04): "Press OPTION for" (762), then "Settings." (763, text 79), with
-           the same leading spaces -->
+      <!-- the main page: its status line (plugin), and what OPTION and a long BACK do -->
+      <textIdModel id="761" textId="2" preinst="false"/>
       <textIdModel id="762" textId="67" preinst="false"/>
-      <textIdModel id="763" textId="79" preinst="false"/>
-      <!-- and under those (user 2026-12-06): "Hold BACK to go to" / "previous screen in iDrive.", padded alike -->
       <textIdModel id="988" textId="109" preinst="false"/>
-      <textIdModel id="990" textId="110" preinst="false"/>
       <!-- the page titles: "CarPlay / Android Auto" / "Apple CarPlay" / "Android Auto" by the phone (plugin). Not the entry
            button's model 3, which stays as it is: start at boot broke with model 3 changed at run time (car 2026-11-28) -->
       <textIdModel id="759" textId="1" preinst="false"/>
@@ -210,9 +201,6 @@
       <!-- page 13's session stage, two lines (plugin) -->
       <raDataModel id="1086"/>
       <raDataModel id="1087"/>
-      <!-- page 13's blue sides, iDrive's own pictures (plugin) -->
-      <imageIdModel id="6100" preinst="true"/>
-      <imageIdModel id="6101" preinst="true"/>
       <!-- Logging (page 56): the row and the title, the checkbox, four grey lines (free text, English only; plugin) and
            the note on the * -->
       <textIdModel id="1090" textId="162" preinst="false"/>
@@ -278,15 +266,12 @@
       <raBoolModel id="798"/>
       <textIdModel id="6047" textId="277" preinst="false"/>
       <raBoolModel id="791"/>
-      <raListModel id="4081" modelType="Language"/>
-      <raListModel id="4088" modelType="Choice"/>
       <raListModel id="4061" modelType="Language"/>
       <raListModel id="4068" modelType="Choice"/>
       <raBoolModel id="904"/>
       <raBoolModel id="1109"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1116"/>
-      <textIdModel id="6052" textId="282" preinst="false"/>
       <textIdModel id="6053" textId="252" preinst="false"/>
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
@@ -345,7 +330,6 @@
       <actionEvent id="4043" action="4044"/>
       <actionEvent id="4143" action="4144"/>
       <actionEvent id="4153" action="4154"/>
-      <actionEvent id="4083" action="4084"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
       <actionEvent id="4183" action="4184"/>
@@ -366,25 +350,19 @@
     <hmiStates>
       <!-- the main page, first (the entry's and start at boot's page; iDrive's return after the parking screen opened the
            entry's page). Hold state 13: iDrive's TerminalUI page type (the plugin sets its TERMINALUI_FULLSCREEN
-           property 13 while a session runs): nothing selectable, so controller turns / pushes / tilts do nothing in
+           property 13 while the phone's picture is up): nothing selectable, so controller turns / pushes / tilts do nothing in
            iDrive. Only the attributes the stock state has (an unknown one might make iDrive reject the file);
-           textModel 759: the title of iDrive's option panel. -->
-      <terminalUI action="726" id="13" textModel="759">
+           textModel 759: the title. modelType: our rule for this page, one of iDrive's own (rules_patch.hpp). -->
+      <terminalUI action="726" id="13" textModel="759" modelType="PhonePage">
         <components>
-          <label id="41" model="761" text="                              Connect phone via USB"/>
+          <label id="41" model="761" text="Connect phone via USB"/>
           <!-- the session's stage (user 2026-12-07, English only, free text): in place of label 41 on two lines while a
                session is being set up (native_service, nbt_carplay, oneplus_native write /fs/ram3/nbt-aa-step); the
                second line stays empty otherwise (plugin) -->
           <label id="1084" model="1086" text=""><properties><property id="3" value="false"/></properties></label>
           <label id="1085" model="1087" text=""/>
-          <label id="848" model="762" text="                              Press OPTION > Settings"/>
-          <label id="849" model="763" text="                              to enable your phone."/>
-          <label id="987" model="988" text="                              Hold BACK to go to"/>
-          <label id="989" model="990" text="                              previous screen in iDrive."/>
-          <!-- BMW's blue sides of this page type, left ("press MENU to exit") and right; off with the lines while the
-               phone's picture is up (plugin, holdLines). Position 0, 0 is at 22, 68 of the display -->
-          <image id="5100" model="6100"><properties><property id="9" value="320"/><property id="10" value="480"/><property id="20" value="-22"/><property id="21" value="-68"/></properties></image>
-          <image id="5101" model="6101"><properties><property id="9" value="320"/><property id="10" value="480"/><property id="20" value="938"/><property id="21" value="-68"/></properties></image>
+          <label id="848" model="762" text="Press OPTION for settings"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="987" model="988" text="Hold BACK for iDrive"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
         </components>
         <!-- OPTION in Android Auto / CarPlay (user 2026-11-28): iDrive's option panel of this state (as hmiStates'
              optionComponents in BMW's RHMI layouts), only Settings: page 40, BACK there goes back to this page -->
@@ -508,8 +486,6 @@
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
           <!-- Navigation prompts gain (-24 .. +24 dB in 3 dB steps, live via changeAction 4524) -->
           <gauge action="4521" changeAction="4524" id="4520" model="4523" textModel="4522"/>
-          <!-- decoder.volpill (Compact) / decoder.novolume (Disabled), none: BMW's popup; nbt_decoder -->
-          <list id="4080" model="4081" action="4082"/>
           <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->
           <list id="4060" model="4061" action="4062"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when session starts"/>
@@ -517,11 +493,6 @@
           <checkbox id="836" action="733" model="786" text="Restore audio source when session ends"/>
           <!-- prompts-mute; the same row is on Navigation -->
           <checkbox id="1117" action="1115" model="1116" text="Mute audio when announcing navigation"/>
-        </components>
-      </hmiState>
-      <hmiState id="64" parentId="67" textModel="6052" text="Show volume changes">
-        <components>
-          <list id="4087" model="4088" action="4089"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">

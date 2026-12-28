@@ -35,7 +35,6 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Always resume playback when displaying the image | If the phone was playing when you went to iDrive, coming back switches the sound back to the phone and carries on. | Off |
 | Restore audio source when session ends | When the phone disconnects, the car goes back to the source you had before. | On |
 | Mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: it is muted. | Off |
-| Show volume changes | How the volume shows on the picture: Regular (the car's own bar), Compact (a small bar at the top) or Disabled. | Regular |
 | Playback method \* | Which of the car's sources plays the phone's sound: Automatic (F3, Online Entertainment) or Legacy (F6). | Automatic |
 
 ## Interaction

@@ -246,6 +246,13 @@ static struct iap2_carplay carplay(int wireless, int offer)
     return cp;
 }
 
+static void* untick(void* path)   /* the menu, 1 s into a session */
+{
+    usleep(1000000);
+    unlink((const char*)path);
+    return 0;
+}
+
 static int run(struct phone* p, int mode, int offer, int ms)
 {
     struct iap2_io io = {phone_write, phone_read, 0};
@@ -651,6 +658,22 @@ int main(void)
         g_stop = 0;
         run(p, IAP2_TUNNEL, 0, 3000);
         check("whose iPhone: not ticked, in the tunnel: no Wi-Fi and the session ends", !count(p, 0x5703) && g_stop);
+        for (k = 0; k < 2; ++k) {   /* a ticked one in the tunnel: stays, and goes once unticked */
+            pthread_t t;
+            p = fresh();
+            p->script = ask_wifi;
+            p->script_n = sizeof(ask_wifi);
+            p->more[0] = ids[0];
+            p->more_n[0] = sizeof(ids[0]);
+            g_stop = 0;
+            if (k)
+                pthread_create(&t, 0, untick, (void*)(BT_TICK_DIR "/021122334401.on"));
+            run(p, IAP2_TUNNEL, 0, 4000);
+            if (k)
+                pthread_join(t, 0);
+            check(k ? "whose iPhone: unticked while its CarPlay runs: the session ends"
+                    : "whose iPhone: ticked, in the tunnel: the session stays", g_stop == k);
+        }
         g_stop = 0;
         g_opt.wireless = g_opt.wireless_local = 0;
         g_heard = 0;

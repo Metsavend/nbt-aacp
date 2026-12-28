@@ -191,7 +191,8 @@ static void log_limit(const char* dir, const char* prefix, off_t limit)
 /* where log goes (RAM, or the persistent folder for a session log) and the line it starts with */
 static const char* log_place(char* const args[], const char* log, char* path, size_t size, char* head, size_t hsize)
 {
-    const int kept = g_log_dir && strchr(log, '-');   /* a session's: carplay-1.log */
+    /* a session's: carplay-1.log, and the phones' Bluetooth: a crash of BMW's scp restarts the head unit */
+    const int kept = g_log_dir && (strchr(log, '-') || !strcmp(log, "btlink.log"));
     const char* version = getenv("NBT_AA_VERSION");
     const char* slot = getenv("NBT_AA_SLOT");
     time_t now = time(0);
@@ -255,9 +256,10 @@ static Child spawn(char* const args[], const char* input, const char* log)
 
 /* The private status.txt plus a world-readable copy /fs/ram3/nbt-aa-state ("state=..", "phone=0|1") for the HMI plugin
  * (aa_entry_plugin). Rewritten at least every 2 s while the service runs, so a stale file means "service down".
- * States: waiting_for_phone, several_devices, waiting_for_hmi, connecting, unsupported_device, replug_required,
+ * States: waiting_for_phone, usb_not_enabled, several_devices, waiting_for_hmi, connecting, unsupported_device, replug_required,
  *         starting_decoder, running, draining, stopped. */
 static int g_phone_present;
+static int g_unticked_usb;
 static int g_phone_kind; /* the found phone: 0 none / several, 1 Android, 2 iPhone (or the CarPlay bridge board) */
 static int g_reboot; /* reboot.required: the picture comes back only after a reboot (decoder_ready) */
 static long long g_last_report;
@@ -640,6 +642,7 @@ again:
         goto again;
     }
     g_phone_present = 0;
+    g_unticked_usb = 0;
     g_stick_present = 0;
     g_scan_n = 0;
     g_car_iphone_n = 0;
@@ -689,6 +692,7 @@ again:
                 ++g_scan_n;
             }
             if (!ticked) {   /* the car's: not a phone of ours, also for the wireless mode */
+                ++g_unticked_usb;
                 if (u->v == USB_VENDOR_APPLE && g_car_iphone_n < 4)
                     snprintf(g_car_iphone[g_car_iphone_n++], sizeof(g_car_iphone[0]), "%s", id);
                 continue;
@@ -1611,7 +1615,7 @@ int main(int argc, char** argv)
      * Cinemo (decode_runner) + nbt_hwvideo for each session; the window hides itself while /fs/ram3/nbt-aa-hidden
      * exists. Whole 800x480 canvas: full width (anamorph, stretched to 1280x480) or, with split800, 1:1 in an 800x480
      * window (--size 800x480) so iDrive's split screen stays visible on the right. center800 is not offered here.
-     * decoder.60fps: ask the phone for 60 fps (NBT_VID_FPS) and configure the car's stream for 60 (--fps 60). decoder.args: extra
+     * decoder.60fps: ask the phone for 60 fps (NBT_VID_FPS); the car's stream is set for 60 with and without it. decoder.args: extra
      * arguments for nbt_decoder (one line, after ours). */
     dmode = hw && access("decoder.mode", F_OK) == 0 && access("nbt_decoder", X_OK) == 0;
     /* NBT_AA_BG_FOCUS=1 (decoder mode, user 2026-11-25): while the page is not on screen no video is decoded. Android
@@ -1669,10 +1673,6 @@ int main(int argc, char** argv)
                 printf("[native] decoder.hw: off until the next boot (decoder.hwfail)\n");
             else
                 ndargv[n++] = "--hw";
-        }
-        if (want60) {
-            ndargv[n++] = "--fps";
-            ndargv[n++] = "60";
         }
         ndargv[n] = 0;
         {
@@ -1983,7 +1983,7 @@ int main(int argc, char** argv)
                 if (gate && unlink(HMI_REQUEST_FILE) == 0)
                     printf("[native] phone gone: the HMI request is used up\n");
             }
-            report(g_phone_present ? "several_devices" : "waiting_for_phone", session);
+            report(g_phone_present ? "several_devices" : g_unticked_usb ? "usb_not_enabled" : "waiting_for_phone", session);
             sleep(1);
             continue;
         }

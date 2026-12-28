@@ -167,6 +167,24 @@ int main() {
         check("a list or a result is an answer", !cdetect::notHere(0xC, &gone[0], gone.size()) && !cdetect::notHere(0xD, &gone[0], gone.size()));
         check("01 does not count as a refused field", !cdetect::plainRefused(0x220, &gone[0], gone.size()) && cdetect::plainRefused(0x220, &field[0], field.size()));
     }
+    // where a 6WA's guidance shows (268): the state word when the HUD is on, else the size
+    check("5C78, no size yet: on the HUD", cdetect::onHud(0x5C78 & 0x4004, 0, 0));
+    check("5C78 and an old size of the cluster: on the HUD", cdetect::onHud(0x5C78 & 0x4004, 226, 160));
+    check("5C7C, no size yet: in the cluster", !cdetect::onHud(0x5C7C & 0x4004, 0, 0));
+    check("5C7C and an old size of the HUD: in the cluster", !cdetect::onHud(0x5C7C & 0x4004, 184, 94));
+    check("the HUD off: in the cluster", !cdetect::onHud(0x1C78 & 0x4004, 0, 0) && !cdetect::onHud(0x1000 & 0x4004, 226, 160));
+    check("the small pair at full size: 5C7C alone", cdetect::besideHud(0x5C7C & 0x4004) && !cdetect::besideHud(0x5C78 & 0x4004) &&
+          !cdetect::besideHud(0x1C78 & 0x4004) && !cdetect::besideHud(-1));
+    check("5478, then the size of the cluster: moved there", cdetect::placeWord(0x5478 & 0x4004, true, 226, 160) == 0x4004);
+    check("... then the size of the HUD: back on it", cdetect::placeWord(0x5478 & 0x4004, true, 184, 94) == 0x4000);
+    check("5C7C, then the size of the HUD: moved there", cdetect::placeWord(0x5C7C & 0x4004, true, 184, 94) == 0x4000);
+    check("the word after the size: the word", cdetect::placeWord(0x4000, false, 226, 160) == 0x4000 && cdetect::placeWord(0x4004, false, 184, 94) == 0x4004);
+    check("the HUD off or no word: as it is", cdetect::placeWord(0x1C78 & 0x4004, true, 184, 94) == 0 && cdetect::placeWord(-1, true, 184, 94) == -1);
+    check("no word: by the size", cdetect::onHud(-1, 184, 94) && !cdetect::onHud(-1, 226, 160) && !cdetect::onHud(-1, 0, 0));
+    // a forced 6WA asked for 0x17 again (383): until found, not for the colour layout, not when the list names a 6WA
+    check("forced 6WA, list not known or a C01 one: asked for 0x17", cdetect::ask17(true, false, false, 0) && cdetect::ask17(true, false, false, 0xC01));
+    check("not when found, colour, or not forced", !cdetect::ask17(true, true, false, 0) && !cdetect::ask17(true, false, true, 0) && !cdetect::ask17(false, false, false, 0));
+    check("not when the list names a 6WA", !cdetect::ask17(true, false, false, 0xC00) && !cdetect::ask17(true, false, false, 0xC03));
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }

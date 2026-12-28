@@ -17,7 +17,7 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | File | Effect |
 |---|---|
 | `decoder.off` | Do not use the decoder mode: the old picture path (Cinemo). Without it the decoder mode is used whenever `nbt_decoder` is installed (the installer ships it when the build has it) |
-| `decoder.30fps` | Ask the phone for 30 pictures/s instead of 60. Default: 60 (`NBT_VID_FPS`, core patch `nbt-aad-sdr_builder-video-fps.patch`, and the car's stream set to 60, `--fps 60`) |
+| `decoder.30fps` | Ask the phone for 30 pictures/s instead of 60. Default: 60 (`NBT_VID_FPS`, core patch `nbt-aad-sdr_builder-video-fps.patch`). The car's stream is set to 60 either way |
 | `split800` | The 800x480 picture 1:1 at the left edge (`--size 800x480`), iDrive's split screen stays visible; otherwise stretched to 1280x480 |
 | `decoder.stale` | Milliseconds without a new picture before the window is hidden (default 5000, `0` = never) |
 | `decoder.800` | Full screen: the old 800x480 picture stretched to 1280x480. Default (without it): sharp, the phone draws 1280x720 with its interface in the top 480 rows, shown 1:1 (`--rows 480`); 2.4x the pixels to decode on the CPU |
@@ -29,8 +29,6 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | `decoder.fuelscale` | Microlitres of fuel per count of CDS `engine.consumption`, x1000 (default 1000), for the box's instantaneous consumption |
 | `decoder.panelbg` | The box's background as hex RRGGBBAA (default 000000B4, translucent black; FF = opaque). Text and icons are white on a dark background and black on a light one; the 1 px outline is derived from it (lighter on dark, darker on light). Grey is exact; with a coloured one red and blue may come out swapped (not traced) |
 | `decoder.panelflip` | The box's bitmap: 1 rows reversed, 2 columns reversed, 3 both (default 0) |
-| `decoder.novolume` | No volume popup over the picture (Sound > "Show volume changes": Disabled; read every second; wins over `decoder.volpill`) |
-| `decoder.volpill` | Compact CarPlay-style volume pill (376x48) at the top of the screen with slide-and-fade animation and neutral dark/white styling, instead of the stock 540x84 bar (Sound > "Show volume changes": Compact; PR 148 by RobertStaceyCodes; read every second) |
 | `decoder.showfps` | Frame rate overlay in the top left corner: pictures shown in the last second, updated every second, white on opaque black ("Show frame rate" in Display > Overlay; read every second; nothing drawn or uploaded while off; full width only, like the box) |
 | `decoder.panelsize` | The box's size, set by "Widget size" in iDrive's Android Auto page: `full` = full width (384 px); none (the default) or `small` = 256 px (same right edge, x 1003) with two pages, page 2 with `/fs/ram3/nbt-aa-panel-page2`; `trip` / `car` = 256 px with only that page. "Use large info overlay" in iDrive's Advanced settings writes `full` or removes it; read every second, the box changes size at once |
 | `decoder.args` | One line of extra arguments for `nbt_decoder` |
@@ -44,7 +42,7 @@ Reboot after changing them.
 
 ## How it runs
 
-`native_service` starts `nbt_decoder --input annexb.fifo --ready http.ready [--size 800x480] [--fps 60]` once and
+`native_service` starts `nbt_decoder --input annexb.fifo --ready http.ready [--size 800x480]` once and
 keeps it for all following sessions: each session opens the FIFO as writer and closes it at the end. Starting and
 killing the program per session froze the whole iDrive display when the phone was plugged in again (car
 2026-11-18/19, once "NO SIGNAL" and an iDrive restart).
@@ -86,10 +84,10 @@ Inside `nbt_decoder`:
   (`layerrectangle2d`, painted with alpha 0) and iDrive draws its popups over the video. iDrive's page type for a phone's
   screen (`<terminalUI>`, our page 13) has that layer too, over the whole page. Its property 49
   (`TERMINALUI_VIDEMODEVISIBLE`) switches it on, and the plugin does so while a session shows its picture
-  (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so the plugin's copy of
-  the car's rules has it unblocked from the start, from the left edge on, and BMW's blue pictures of the page's
-  sides ("press MENU to exit") off the display: BMW draws them over the layer. Our page shows the same two itself while
-  it waits for a phone (`rules_patch.hpp`, `seeThroughPage`, `sidePictures`). While
+  (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so our page has a rule of
+  its own in the plugin's copy of the car's rules (`rules_patch.hpp`, `phonePage`): the layer unblocked from the start, from
+  the left edge on, without BMW's blue pictures of the page's sides ("press MENU to exit"), which it draws over the layer,
+  and with the title and the lines where iDrive's list pages have them. While
   the page is on the screen without the focus (a popup, the option panel, or iDrive changing pages) the plugin sets
   `/fs/ram3/nbt-aa-behind` (`behind()`) and the picture goes to z 300: behind iDrive's window, before its map and camera
   windows (511 on). The phone keeps sending, the controller belongs to iDrive. The drive mode screen and the option panel
@@ -170,7 +168,8 @@ Every call is queued to the library's worker thread and waits for it, at most `N
   property `0x1789` of `kdCreateStreamNV`. The library allocates that many NV24 surfaces.
 - **Frame rate:** `OnVideoRenderFrame` holds each picture for two display refreshes when the configured rate is below
   32, for one otherwise. Configured with 30, the stream can show at most 30 pictures/s whatever the phone sends (car
-  2026-11-19 with 60 fps from the phone: every upload took ~31 ms and pictures were dropped); with 60 it shows them all.
+  2026-11-19 with 60 fps from the phone: every upload took ~31 ms and pictures were dropped); with 60 it shows them all. Since 2026-12-28 always 60: with 30 the
+  picture stopped for good at the start on three cars (discussion 418), and a phone that sends 30 runs on 60.
 - **`VideoFrame`:** `EVideoFormat` 1 = NV12 (2/3 = YV12 with U/V in either order, 4/5 = packed 4:2:2). The library
   takes a free surface and converts the picture into it on the CPU (`NVVAVideoSurfacePutBits`, NV12 to NV24): this is
   the ~13-15 ms "upload". It waits for a free surface, and surfaces come back only once the stream is composited on
@@ -390,7 +389,7 @@ of the phone's navigation bar: CarPlay's dock and Android Auto's rail, which run
 
 | | Default | "Alternative overlay position" (`decoder.altoverlay`, off by default) |
 |---|---|---|
-| Volume popup | centred as before; pushed past the bar only if it would reach it | as by default |
+| Volume popup | at the top, in the columns beside the bar | as by default |
 | Trip computer box | the edge away from the bar (right edge as before; left edge, 21 px in, with the bar on the right) | next to the bar, 33 px into its assumed width (x 107 with CarPlay's 140 and a left bar), at y 224 |
 | Frame rate box | the top corner, past the bar's width when the bar is on that side (x 12 + the bar's width with a left bar) | as by default |
 
@@ -406,11 +405,9 @@ All of it is read once a second and applies at once: what is in the picture move
 ## Volume popup
 
 iDrive's own volume popup is behind Android Auto's / CarPlay's picture, so the decoder draws one into the picture, in
-the same subpicture as the trip box: the stock look (a photo of the car's screen, 2026-11-27), but 540x84 (64 px
-narrower than the stock 604, so it clears the trip box at its alternative place, user 2026-12-03), centred, its
-middle at 2/3 of the height (clear of the phone's navigation bar, or next to it: [Overlay placement](#overlay-placement)). A dark translucent panel (corners and outline as the trip box's), the speaker (crossed out when muted), a
-dark bar with a light outline and a cream fill with a bright end, and below it "Entertainment" (bold DejaVu Sans) where
-the stock popup names the audio.
+the same subpicture as the trip box: a small bar at the top in the phone's own style (`nbt_volume_aa.h`). There is no
+setting for it. Until 2026-12-28 there were three (page 64, `decoder.volpill`, `decoder.novolume`): an imitation of BMW's
+540x84 popup, a compact pill (PR 148 by RobertStaceyCodes) whose place CarPlay's look has taken, and none.
 
 - Level: `nbt_knob` takes the audio master's volume status from MOST (car trace 2026-11-27: 100F to the HMI, FBlock
   20/00 fkt C08, `01 00 LL KK 64` = level, kind (`00` entertainment, `19` during a call: the telephone volume, car
@@ -419,18 +416,32 @@ the stock popup names the audio.
   within 1 s after the mute key (15/0C C04). The decoder reads the file every 50 ms; the first line it reads is only
   the starting point.
 - By hand: `echo "1 12 100 0 1" > /fs/ram3/nbt-aa-volume`, then the same with 2, 3, ...
-- Type 1 is shown as "Entertainment", type 2 (kind `19`) as "Telephone call", any other as "Volume".
-- Shown for 3 s after the last change (the stock popup's time is not measured), then faded out in 6 steps over
-  300 ms (6 uploads); only while Android Auto's window is shown (on iDrive's own pages iDrive's popup is visible).
-- Corners and outline as the trip box's: radius 16, a 1 px outline a quarter of the way from the panel to white.
+- It slides down and fades in over 180 ms, holds for 1.8 s after the last change and leaves in 220 ms (a step while it
+  leaves brings it back); only while the phone's window is shown (on iDrive's own pages iDrive's popup is visible).
+- Both looks: a pill 344x56 with fully rounded ends at y 14, in the columns beside the phone's navigation bar (left /
+  right-hand drive aware), narrower down to 300 px where there is less room, nowhere below that. In it the speaker
+  (crossed out when muted, a handset during a call) and the track, eased to its new level. No text. Clear of the frame
+  rate box at full width; in a split screen it may cover it (the box is whole again when it leaves).
+- CarPlay (and while no phone is known yet), after iOS's volume bar: centred, a 12 px track filled up to the level, no
+  handle, and up to three waves at the speaker, by the level. Night: white on near-black, the empty part (72,72,74). Day:
+  near-black (28,28,30) on white, the empty part (209,209,214).
+- Android Auto, after Material 3 Expressive's slider: 11 px (`VAA_SHIFT`) from the centre toward the bar (not past the
+  bar), so that it stays clear of the turn banner on the bar's side and the media card on the other side of Android
+  Auto's wide layout at the top of the map; a 16 px track with a filled part, a thin handle and an empty part with a stop
+  dot at its end. Night: light blue (168,199,250), blue-grey (62,71,89), a white handle and icon on near-black. Day
+  (Material's light scheme): blue (11,87,208), pale blue (211,227,253), a near-black icon and handle on white.
+- Day is what the session tells the phone (`day_night.h`, the same rule as `aa_video_capture.cpp` `car_night`: "Suggested
+  Appearance" Always Light / Always Dark, else the headlights in Automatic), read from `color-scheme` and
+  `/fs/ram3/nbt-aa-night` each time the popup comes in; night, no answer or no file is the dark look. It follows what the
+  car tells the phone, not what the phone shows (its own setting may keep it dark or light).
 - Palette (16 entries for all): 0 the stability notice's text colour (transparent pixels are byte 0, alpha 0, so
-  their colour does not matter), 1..9 the box (its background to its text colour), 10..15 the popup's colours. The
-  subpicture is taken out of the picture (`SubPictureAbort`) when nothing is shown.
-- Opt-in pill style (`decoder.volpill`): replaces the 540x84 bar with a compact 376x48 top pill (y 14, radius 24)
-  using a monochrome dark/white palette on entries 10..15 (unaffected by red/blue channel swap), mode-specific icons
-  (speaker, tilted telephone handset for calls, microphone for voice prompts, slashed speaker when muted), smooth bar
-  easing, and a 180 ms slide-down/fade-in and 220 ms slide-up/fade-out animation around a 1.8 s hold. Read every
-  second; switches live without rebooting.
+  their colour does not matter), 1..9 the box (its background to its text colour), 10..15 the notice's and the frame rate
+  box's. None is free, so the popup has 10..15 only while it is in the picture (`vol_palette_sync`, once a round before
+  the picture's upload) and gives them back as soon as it is gone: during those two seconds a stability notice and the
+  frame rate box take its colours too (in the day a white notice with its red or green text, and near-black digits in the
+  frame rate box). The unit shows entries 10..15 with red and blue swapped (see `sub_ycrcb`), so the popup's are fed
+  B, G, R (`sub_palette_make`), as the notice's text is, and reach the screen as meant.
+- The subpicture is taken out of the picture (`SubPictureAbort`) when nothing is shown.
 
 ## Stability notice
 

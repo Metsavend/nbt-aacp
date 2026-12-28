@@ -3338,8 +3338,8 @@ bool g_backLong = false;         // ... and held long enough: it is iDrive's
 long long g_backDownMs = 0;
 // "Hold BACK to show" (user 2026-11-28; unticked: hold-back-off in the package, looked at on every press): BACK held
 // NBT_BACK_LONG_MS while the picture is not on screen brings Android Auto / CarPlay to the front (show request). iDrive
-// acts on BACK only on the release, so the long press is seen first; by then the full screen hold page has the
-// controller.
+// acts on BACK only on the release, so the long press is seen first. nbt-aa-back-held is there until that release: the
+// plugin keeps its page in full screen as long, or iDrive would go back out of it.
 bool g_backOutHeld = false;      // under g_backMx: BACK down with the picture not on screen
 long long g_backOutDownMs = 0;
 
@@ -3364,6 +3364,7 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
         printf("[Knob] BACK held %u ms: for iDrive, leave Android Auto\n", g_backLongMs);
     } else if (g_backOutHeld && nowMs() - g_backOutDownMs >= (long long)g_backLongMs) {
         g_backOutHeld = false;
+        if (FILE* h = fopen("/fs/ram3/nbt-aa-back-held", "w")) fclose(h);
         pthread_mutex_unlock(&g_backMx);
         if (FILE* s = fopen("/fs/ram3/nbt-aa-show", "w")) {   // "back": also without a session (user 2026-12-06)
             fputs("back", s);
@@ -3495,7 +3496,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
                              access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/hold-back-off", F_OK) != 0;
         pthread_mutex_lock(&g_backMx);
         if (mayShow) { g_backOutHeld = true; g_backOutDownMs = nowMs(); }
-        else if (!ev.down) g_backOutHeld = false;
+        else if (!ev.down) { g_backOutHeld = false; unlink("/fs/ram3/nbt-aa-back-held"); }
         if (ev.down && !ev.cancel && !hidden) {
             g_backHeld = true; g_backLong = false; g_backDownMs = nowMs();
             pthread_mutex_unlock(&g_backMx);
@@ -3506,8 +3507,8 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
             g_backHeld = false;
             pthread_mutex_unlock(&g_backMx);
             if (wasLong || ev.cancel) return;
-            // no session (user 2026-12-04: the main page is in full screen without one too, which keeps BACK from
-            // iDrive): a short BACK is iDrive's, sent again as a long one is (no phone to take it)
+            // no session: a short BACK is iDrive's (no phone to take it). On the main page as a normal page iDrive had it
+            // itself; where that is in full screen (the plugin's fullScreen()) it is sent again, as a long one is
             if (!sessionRunning()) {
                 pthread_mutex_lock(&g_backMx);
                 leaveForIdrive(0x02, "BACK");
@@ -4135,6 +4136,9 @@ void onLong(nbt::most::Client& most) {
     if (g_cur.kind == kRing || g_cur.kind == kDial) return;
     if (g_cur.kind == kMenu) { close(most, "long push"); return; }
     if (!sessionRunning()) return;
+    // another source, the radio: iDrive gets the roller too, so every turn in the menu changed its station (harryberlin,
+    // discussion 319)
+    if (!wheelAllowed("WHEEL_LONG")) return;
     menuList(1);
     show(most, "long push");
 }
@@ -4228,14 +4232,25 @@ void step(nbt::most::Client& most) {
         if (phoneMode) callPoll(most);
         else if (g_call.st || !g_call.number.empty()) { g_call = Call(); g_call.st = g_call.dir = 0; }
     }
+    // a call on the car's own telephone: the roller and the cluster are iDrive's (kaiserdj's F56, PR 415: our track list went
+    // over the call, and its end cleared it)
+    const bool carCall = (n || g_cur.kind != kNone) && !callNow() && access("/fs/ram3/nbt-aa-call", F_OK) == 0;
     for (int i = 0; i < n; ++i) {
-        if (q[i].ev == kTurn) onTurn(most, q[i].arg);
+        if (carCall && q[i].ev != kPhone) printf("[Cluster] roller left to iDrive (a call)\n");
+        else if (q[i].ev == kTurn) onTurn(most, q[i].arg);
         else if (q[i].ev == kPush) onPush(most);
         else if (q[i].ev == kLong) onLong(most);
         else if (q[i].ev == kPhone && phoneMode) onPhone(most);
     }
     if (g_cur.kind == kNone) return;
+    if (carCall) {   // not closed: that would clear iDrive's
+        printf("[Cluster] %s left to iDrive (a call)\n", kKindName[g_cur.kind]);
+        g_cur.kind = kNone;
+        listFile(false);
+        return;
+    }
     if (!sessionRunning()) { close(most, "no session"); return; }
+    if (g_cur.kind == kMenu && !wheelAllowed("the overlay menu")) { close(most, "another source"); return; }
     if ((g_cur.kind == kRing && g_call.st != 2) || (g_cur.kind == kDial && !(g_call.st == 1 || g_call.st == 3))) {
         close(most, "call state");
         return;

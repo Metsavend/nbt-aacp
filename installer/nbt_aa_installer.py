@@ -95,7 +95,7 @@ SIZE_MIN = 1024 * 1024
 # among the words before them; '>|' and '&>' write to a file), a slay naming any program not ours (only the last name
 # was looked at); a cd counts only for what follows it with && (cd x || rm y, (cd x); rm y run rm elsewhere).
 CHANGES = {'rm', 'rmdir', 'mv', 'cp', 'touch', 'mkdir', 'chmod', 'ln'}
-READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail', 'qdbc'}
+READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail', 'qdbc', 'aps'}
 OTHERS = {'cd', 'echo', 'slay'}                 # the only other programs the installer runs (checked below)
 OUR_PROGRAMS = {'native_service', 'nbt_cluster', 'nbt_remote'}
 SEPARATORS = {'&&', '||', ';', '(', ')', '|', '&'}
@@ -199,6 +199,8 @@ def refused(command, root=''):
         if verb == 'qdbc' and not (words[1:2] == ['-dmme'] and len(words) == 3 and words[2].startswith('SELECT ')
                                    and ';' not in words[2]):
             return 'not one SELECT on the media database: %s' % ' '.join(words)
+        if verb == 'aps' and words[1:] != ['show', '-v']:
+            return 'aps is only for showing: %s' % ' '.join(words)
         if verb == 'cd':
             problem = outside(args[0]) if args else 'cd without a folder'
             if problem:
@@ -1132,7 +1134,8 @@ def save_logs(nbt, log, target_zip, root=''):
             if staged_ver:
                 pending = staged_ver
         _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s /var/dump /var/dump/save; pidin 2>&1 | '
-                             'grep -e native_service -e nbt_ -e NmeCmdLine; pidin ttimes'   # CPU time per thread
+                             'grep -e native_service -e nbt_ -e NmeCmdLine; pidin ttimes; '   # CPU time per thread
+                             'aps show -v'                                # and of BMW's CPU budgets, over 0.1, 1, 10 s
                              % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
                              check=False)
         if pending:

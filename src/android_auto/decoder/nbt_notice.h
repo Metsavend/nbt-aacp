@@ -16,9 +16,9 @@
  *   The message will auto dismiss in 0:10.
  * NOTICE_FILE (the plugin): "checking <end>" or "validated <end>", end in CLOCK_MONOTONIC seconds (the same clock in
  * every process); no file: nothing. A check 15 s past its end is left over (iDrive went down without ending it): not
- * shown. The lines centred in a box centred NOTICE_BOTTOM px above the bottom edge, as the volume popup looks (its dark
- * panel and 1 px outline), in two looks:
- *   0 over the phone's picture: translucent (NOTICE_ALPHA of 15, the volume popup's is 12), rounded corners;
+ * shown. The lines centred in a box centred NOTICE_BOTTOM px above the bottom edge (a dark panel with a 1 px
+ * outline), in two looks:
+ *   0 over the phone's picture: translucent (NOTICE_ALPHA of 15), rounded corners;
  *   1 alone over iDrive: every pixel opaque, the text's edges too (in the car our window shows our stream's
  *     picture there, not iDrive's: what showed through was the phone's last picture), with the same rounded outline; outside it the corners are near-black
  *     (NOTICE_CORNER), as the NBT project's main-menu badge did, so on iDrive's dark screens it reads rounded.

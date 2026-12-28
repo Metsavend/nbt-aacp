@@ -90,6 +90,11 @@ inline bool silent(bool fktDone, int c04) { return !fktDone && c04 < 0; }
 // (KOMBI 3000 NAVI_NBT_ENABLE, discussion 301): off, it shows 0x05 / 0x06 only and answers for its HUD's
 // terminal 82/02 with the same sizes as for 82/00.
 inline bool has17(int op, const uint8_t* d, size_t len) { return op == 0xD && len >= 6 && d[0] == 0x00 && d[1] == 0x17; }
+// A cluster forced to 6WA is asked for 0x17 until it answers: r56jar's F11 (discussion 383) refused every area with an ErrorAck
+// (05) at one start and answered 0x17 at another. Not one whose function list names a 6WA (listStart C00 or C03; C01 a 6WB's too)
+inline bool ask17(bool forced6wa, bool found, bool colour, unsigned start) {
+    return forced6wa && !found && !colour && (!start || start == 0xC01);
+}
 
 // The device has no such block (MOST error 01, "FBlock not available"): it is not the cluster. ErrorAck (9): our first two
 // bytes, then the code; Error (F): the code first. T3GGS' F26 got it from 0101 for every command, the cluster was 0102
@@ -118,5 +123,22 @@ inline bool navSize(const uint8_t* d, size_t len, int& w, int& h) {
     return true;
 }
 inline bool hudSized(int w, int h) { return w > 0 && w <= 200 && h > 0 && h <= 120; }
+// Whether a 6WA's guidance shows on its head-up display. The size comes only when the guidance moves, so at the start it is
+// not known, or an old one: the arrow came cut off until the HUD was switched off and on (mecombat's F33, discussion 268).
+// The cluster's state word (82/00 C01) can be asked for at any time: 0x4000 the HUD is on, 0x0004 the guidance is in the
+// cluster all the same (the F82: 5C78 on the HUD, 5C7C in the cluster). state: the word, -1 not known. Without the HUD
+// bit the size decides, as before
+inline bool onHud(int state, int w, int h) {
+    return state > 0 && (state & 0x4000) ? !(state & 0x0004) : hudSized(w, h);
+}
+// The word as the last size corrects it. mecombat's F33 (268) named a new size at each move, but never sent the word: the old
+// one won, and the arrow stayed drawn for the other place. sizeNewer: the size changed after the word last did
+inline int placeWord(int state, bool sizeNewer, int w, int h) {
+    if (!sizeNewer || state <= 0 || !(state & 0x4000)) return state;
+    return hudSized(w, h) ? state & ~0x0004 : state | 0x0004;
+}
+// The HUD on, the guidance in the cluster: BMW's navigation draws its picture into the small pair 0x05 / 0x06 there, at its full
+// size (F34, factory trace, discussion 69). The cluster takes the wide pair 0x09 / 0x0A too, but shows nothing of it (F82, 268)
+inline bool besideHud(int state) { return state > 0 && (state & 0x4004) == 0x4004; }
 
 }  // namespace cdetect

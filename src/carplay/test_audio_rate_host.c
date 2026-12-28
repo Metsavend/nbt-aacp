@@ -8,7 +8,8 @@
  * With the mix at the main output's 44.1 kHz: resample() hands a 44.1 kHz stream's frames on unchanged, the output
  * step hands the mix on unchanged, and a tone through the whole way (stream -> queue -> mix -> gain at 0 dB -> output)
  * keeps its level with nothing else added. The same tone with the mix at 48 kHz, as it was, is printed next to it.
- * The call ring gets the same samples at either mix rate, and the prompt output still gets 48 kHz.
+ * The call ring gets the same samples at either mix rate. The prompt output gets the mix's rate, every frame as it came,
+ * and 48 kHz if it refuses that (2026-12-27).
  * 2026-12-13 (hq_resample.h, the exact path): noise, the hardest signal, through the whole way at 0 dB comes out bit for
  * bit, also after a prompt (the duck back at exactly 1) and after the level setting went above 0 dB and back; below
  * 0 dB each sample is the input times the gain, rounded; going above 0 dB makes no click; the channels stay apart; a
@@ -84,6 +85,7 @@ static void fresh(int rate)
     memset(&g_prompt_rs, 0, sizeof(g_prompt_rs));
     lim_reset(&g_main_lim, 1.0);
     lim_reset(&g_prompt_lim, 1.0);
+    g_prompt.rate = STEREO_RATE;   /* (the prompt output's own rate is checked in prompt_rate_checks) */
     g_m_fade = g_m_last_l = g_m_last_r = g_m_tail_l = g_m_tail_r = 0.0;
     g_media_cut = 0;
     g_duck = 1.0;
@@ -514,6 +516,62 @@ static void three_writes(int multich)
         pump(&o, silence);
 }
 
+/* 15. the prompt output's rate: the mix's own; 48 kHz if the input refuses that; the main output on input_stereo_1 always
+ * 48 kHz */
+static unsigned g_opened[4], g_opens, g_refuse;
+static int dev_open(void** h, const struct a2i_config* c)
+{
+    static int one;
+    if (g_opens < 4)
+        g_opened[g_opens] = c->rate;
+    ++g_opens;
+    if (c->rate == g_refuse)
+        return 5;
+    *h = &one;
+    return 0;
+}
+static int prompt_opens(int mix, unsigned refuse)
+{
+    fresh(mix);
+    g_a2i.open = dev_open;
+    g_opens = 0;
+    g_refuse = refuse;
+    snprintf(g_prompt.endpoint, sizeof(g_prompt.endpoint), "input_stereo_3");
+    return out_open(&g_prompt);
+}
+static void prompt_rate_checks(void)
+{
+    static short out[2 * 40000];
+    struct stream s;
+    unsigned i, same = 1;
+    check(!prompt_opens(STEREO_RATE, 0) && g_opens == 1 && g_prompt.rate == 48000, "prompt output, mix 48 kHz: 48 kHz, as before");
+    check(!prompt_opens(MULTI_RATE, MULTI_RATE) && g_opens == 2 && g_opened[0] == 44100 && g_prompt.rate == 48000,
+          "prompt output, 44.1 kHz refused: opened at 48 kHz as before");
+    snprintf(g_main.endpoint, sizeof(g_main.endpoint), "input_stereo_1");
+    g_opens = 0;
+    check(!out_open(&g_main) && g_opens == 1 && g_main.rate == 48000, "main output on input_stereo_1: 48 kHz, as before");
+    check(!prompt_opens(MULTI_RATE, 0) && g_opens == 1 && g_prompt.rate == 44100 && g_prompt.package_ms == 23,
+          "prompt output, mix 44.1 kHz: opened at 44.1 kHz, one buffer 23 ms");
+    g_seed = 348;
+    for (i = 0; i < 2 * N; ++i)
+        g_in3[i] = (short)noise();
+    fresh(MULTI_RATE);
+    g_prompt.rate = MULTI_RATE;
+    memset(&s, 0, sizeof(s));
+    s.rate = 44100;
+    s.channels = 2;
+    for (i = 0; i < N; ++i)
+        resample(&s, &g_q[Q_PROMPT], g_in3[2 * i], g_in3[2 * i + 1]);
+    g_elsewhere = g_ready = 1;
+    for (i = 0; i < 40000; i += 1000)
+        mix_prompt(out + 2 * i, 1000);
+    for (i = 1; i < 40000 && same; ++i)
+        same = out[2 * i] == g_in3[2 * (i - 1)] && out[2 * i + 1] == g_in3[2 * (i - 1) + 1];
+    check(same, "prompt output at the mix's rate: every frame as the iPhone sent it (noise, both channels)");
+    g_a2i.open = 0;
+    g_prompt.h = g_main.h = 0;
+}
+
 int main(void)
 {
     static const double tones[] = {1000, 5000, 10000, 15000, 18000};
@@ -622,6 +680,7 @@ int main(void)
     no_click_check();
     crossover_checks();
     converted_checks();
+    prompt_rate_checks();
 
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

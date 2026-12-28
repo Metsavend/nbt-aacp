@@ -747,19 +747,10 @@ static void testMenu() {
                              menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
                              menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
     check("controller touchpad", menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
-    // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
-    update::put(pkg + "/decoder.novolume", "", 0644);
-    check("volume changes: the old checkbox unticked is Disabled", chosen(menu::json('a'), 4087, 2) &&
-                                                                 !chosen(menu::json('a'), 4087, 0));
-    check("volume changes: Compact", menu::act(4089, 1, false, 'a') == menu::kDone && Has::f(pkg + "/decoder.volpill") &&
-                                     !Has::f(pkg + "/decoder.novolume") && chosen(menu::json('a'), 4087, 1));
-    check("volume changes: Disabled", menu::act(4089, 2, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
-                                      Has::f(pkg + "/decoder.novolume"));
-    check("volume changes: Regular", menu::act(4089, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
-                                     !Has::f(pkg + "/decoder.novolume") && chosen(menu::json('a'), 4087, 0));
     check("the rows of the menu before are gone", menu::act(702, 0, false, 'a') == menu::kUnknown && menu::act(711, 0, false, 'a') == menu::kUnknown && menu::act(713, 1, false, 'a') == menu::kUnknown &&
-                                                menu::act(741, 1, false, 'a') == menu::kUnknown && menu::act(917, 1, false, 'a') == menu::kUnknown && menu::act(3201, 0, false, 'a') == menu::kUnknown);
-    menu::act(4089, 1, false, 'a');   // Compact, for "reset leaves no file" below
+                                                menu::act(741, 1, false, 'a') == menu::kUnknown && menu::act(917, 1, false, 'a') == menu::kUnknown && menu::act(3201, 0, false, 'a') == menu::kUnknown &&
+                                                menu::act(4089, 1, false, 'a') == menu::kUnknown);
+    update::put(pkg + "/decoder.volpill", "compact\n", 0644);   // of an older version, for "reset leaves no file" below
     check("gain while it moves", menu::act(931, 6, true, 'a') == menu::kDone && theFile(ram + "/nbt-aa-gain") == "6\n" && !Has::f(pkg + "/audio-gain"));
     check("gain", menu::act(931, 500, false, 'a') == menu::kDone && theFile(pkg + "/audio-gain") == "24\n" && !Has::f(ram + "/nbt-aa-gain"));
     check("DPI, no session", menu::act(1105, 174, false, 'a') == menu::kDone && theFile(pkg + "/interface-dpi") == "170\n" && !Has::f(ram + "/nbt-aa-reconnect"));
