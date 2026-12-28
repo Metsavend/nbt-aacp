@@ -201,9 +201,10 @@ document.getElementById("fileInput").addEventListener("change", async (e) => {
 });
 document.getElementById("updateForm").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const slot = document.getElementById("updateSlot").value, running = "[[_slotRunning]]";
+    const rawSlot = document.getElementById("updateSlot").value, running = "[[_slotRunning]]".trim();
+    const slot = rawSlot || (running === "a" ? "b" : running === "b" ? "a" : "");
     const srm = document.getElementById("updateSrm").checked;
-    const ask = slot && slot == running ? "[[This slot is the one that runs now: its version is replaced. If the new one does not start, only the version in the other slot is left. Install into it all the same?]]" : "[[Install this version? The one running now stays until the head unit is restarted.]]";
+    const ask = rawSlot && rawSlot == running ? "[[This slot is the one that runs now: its version is replaced. If the new one does not start, only the version in the other slot is left. Install into it all the same?]]" : "[[Install this version? The one running now stays until the head unit is restarted.]]";
     if (!updates_package || !(await Ui_Confirm(ask + "\n\n" + updates_package.version + (srm ? "\n\nSRM" : "")))) return;
     Updates_Busy(true);
     document.getElementById("updateLog").textContent = "";

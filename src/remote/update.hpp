@@ -247,14 +247,16 @@ inline Str writeBootstrap(const Package& p, const Str& root, bool srm, Log* log)
 }
 
 // Stage the package under NbtAndroidAutoUpdate and write the request last. The boot service (guard or loader)
-// applies it on the next start; wanted 0 means the slot not in use (resolved there).
+// applies it on the next start; wanted 0 resolves the inactive slot live from /fs/ram3/nbt-aa-slot-info when running
+// (falling back to 'auto' only when no running slot is reported in RAM).
 inline Str install(const Package& p, const Str& root, const Str& info, char wanted, bool srm, Log* log, char* slot) {
-    (void)info;
-    *slot = wanted;
+    const char running = wanted ? (char)0 : runningSlot(info);
+    const char target = wanted ? wanted : (running == 'a' ? 'b' : running == 'b' ? 'a' : (char)0);
+    *slot = target;
     char b[300];
     snprintf(b, sizeof(b), "Package %s, %lu files", p.version.c_str(), (unsigned long)p.files.size());
     log->line(b);
-    if (wanted) snprintf(b, sizeof(b), "Staging for slot %c", wanted - 'a' + 'A');
+    if (target) snprintf(b, sizeof(b), "Staging for slot %c", target - 'a' + 'A');
     else snprintf(b, sizeof(b), "Staging for the slot not in use (resolved before install)");
     log->line(b);
     const Str base = root + NBT_UPDATE;
@@ -297,7 +299,7 @@ inline Str install(const Package& p, const Str& root, const Str& info, char want
     if (!(err = put(base + "/slot/version", p.version + "\n", 0644)).empty()) return err;
     if (!(err = writeBootstrap(p, root, srm, log)).empty()) return err;
     Str request = "install ";
-    request += wanted ? Str(1, wanted) : Str("auto");
+    request += target ? Str(1, target) : Str("auto");
     request += "\n";
     if (!(err = put(base + "/request", request, 0644)).empty()) return err;
     removeTree(rwDir + "/RHMI-Cache");

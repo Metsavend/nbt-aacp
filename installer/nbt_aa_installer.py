@@ -927,7 +927,15 @@ def install(nbt, log, root='', force=False, slot=None, srm=False):
     request_slot = 'auto' if slot in (None, '', 'auto') else slot
     if request_slot not in ('a', 'b', 'auto'):
         raise InstallError('Install needs slot A, B or auto.')
-    log('Slot: ' + (tr('slot_auto') if request_slot == 'auto' else request_slot.upper()))
+    if request_slot == 'auto' and not root:
+        running, _ = slot_state(nbt, root)
+        if running in ('a', 'b'):
+            request_slot = 'b' if running == 'a' else 'a'
+            log(tr('slot_target') % (request_slot.upper(), running.upper()))
+        else:
+            log('Slot: ' + tr('slot_auto'))
+    else:
+        log('Slot: ' + (tr('slot_auto') if request_slot == 'auto' else request_slot.upper()))
     # stage the complete package under UPDATE_DIR; the guard (SRM) or loader (normal) applies it before the
     # next start's plugin load. The request is written last; 'auto' is resolved there.
     base = root + UPDATE_DIR
