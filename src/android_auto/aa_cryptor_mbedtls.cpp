@@ -148,6 +148,22 @@ bool AACryptor::init() {
     if (rc) return failure("TLS defaults", rc);
     mbedtls_ssl_conf_min_tls_version(&state_->config, MBEDTLS_SSL_VERSION_TLS1_2);
     mbedtls_ssl_conf_max_tls_version(&state_->config, MBEDTLS_SSL_VERSION_TLS1_2);
+    /* Prefer ChaCha20-Poly1305 (5-10x faster than AES-GCM on 2012 Atom without AES-NI),
+     * with standard AES-GCM (accelerated via MBEDTLS_GCM_LARGE_TABLE) and CBC fallbacks. */
+    static const int kCiphersuites[] = {
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        MBEDTLS_TLS_RSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_RSA_WITH_AES_256_GCM_SHA384,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+        0
+    };
+    mbedtls_ssl_conf_ciphersuites(&state_->config, kCiphersuites);
     mbedtls_ssl_conf_authmode(&state_->config, MBEDTLS_SSL_VERIFY_OPTIONAL);   /* any certificate: see verify() */
     mbedtls_ssl_conf_verify(&state_->config, State::verify, state_);
     mbedtls_ssl_conf_rng(&state_->config, mbedtls_ctr_drbg_random, &state_->rng);
@@ -186,6 +202,9 @@ bool AACryptor::handshake(std::vector<uint8_t>& out) {
         const uint32_t result = mbedtls_ssl_get_verify_result(&state_->ssl);
         if (result)
             printf("[TLS] phone certificate not verified (0x%x), accepted\n", (unsigned)result);
+        printf("[TLS] handshake ok: %s / %s\n",
+               mbedtls_ssl_get_version(&state_->ssl),
+               mbedtls_ssl_get_ciphersuite(&state_->ssl));
         state_->complete = true;
         return true;
     }

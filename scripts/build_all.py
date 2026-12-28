@@ -121,6 +121,10 @@ def add_mbedtls(archive):
                                             config, flags=re.M)
                     if count != 1:
                         raise SystemExit("Mbed TLS config: expected exactly one " + option)
+                config, gcm_count = re.subn(r"^//#define MBEDTLS_GCM_LARGE_TABLE\s*$",
+                                            "#define MBEDTLS_GCM_LARGE_TABLE", config, flags=re.M)
+                if gcm_count != 1:
+                    raise SystemExit("Mbed TLS config: expected exactly one //#define MBEDTLS_GCM_LARGE_TABLE")
                 data = config.encode()
             archive.add(item.name, data, 0o700 if item.mode & 0o100 else 0o600)
             leaf = item.name[len(top + "/library/"):]

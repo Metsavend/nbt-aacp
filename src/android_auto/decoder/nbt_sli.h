@@ -604,26 +604,55 @@ static int sli_detect_card(const uint8_t* yp, int ystride, const uint8_t* up, co
 }
 
 /* Check for a vivid Waze camera / hazard orange-amber circular alert badge in the top-left alert banner area.
- * Starts past the CarPlay / Android Auto left dock/status sidebar (x >= 13% of width) so the orange iOS clock pill
- * (active mic/call/location) or orange dock icons never false-trigger a constant camera alert. */
+ * Starts past the CarPlay / Android Auto left dock/status sidebar (x >= 13% of width) and requires a compact
+ * dense 54x54 px badge cluster (>= 68 hits inside one 18x18 3px-stepped window) so small 20 px 2GIS map POI pins
+ * (e.g. orange Home icon) and thin orange traffic lines never sum together into a false camera alert. */
 static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
                             int w, int h, int sign_cx, int sign_cy, int sign_ry)
 {
     const int min_x = (w * 13) / 100;
     const int max_x = (w * 42) / 100, max_y = h < 165 ? h - 8 : 165;
-    int amber = 0;
-    for (int y = 18; y < max_y; y += 3) {
-        for (int x = min_x; x < max_x; x += 3) {
-            if (sign_ry > 0 && abs(x - sign_cx) <= sign_ry + 10 && abs(y - sign_cy) <= sign_ry + 10)
-                continue;
-            const int yv = yp[y * ystride + x];
-            const int uv = up[(y >> 1) * uvstride + (x >> 1)];
-            const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
-            if (yv >= 120 && yv <= 220 && vv >= 162 && uv <= 88 && (vv - uv) >= 78)
-                ++amber;
+    enum { MAX_GW = 160, MAX_GH = 56, WIN = 18 };
+    const int gw = (max_x - min_x + 2) / 3;
+    const int gh = (max_y - 18 + 2) / 3;
+    if (gw <= 0 || gh <= 0 || gw > MAX_GW || gh > MAX_GH)
+        return 0;
+    uint8_t hit[MAX_GH][MAX_GW];
+    int total = 0;
+    for (int gy = 0; gy < gh; ++gy) {
+        const int y = 18 + gy * 3;
+        for (int gx = 0; gx < gw; ++gx) {
+            const int x = min_x + gx * 3;
+            uint8_t on = 0;
+            if (!(sign_ry > 0 && abs(x - sign_cx) <= sign_ry + 10 && abs(y - sign_cy) <= sign_ry + 10)) {
+                const int yv = yp[y * ystride + x];
+                const int uv = up[(y >> 1) * uvstride + (x >> 1)];
+                const int vv = vp[(y >> 1) * uvstride + (x >> 1)];
+                if (yv >= 120 && yv <= 220 && vv >= 162 && uv <= 88 && (vv - uv) >= 78) {
+                    on = 1;
+                    ++total;
+                }
+            }
+            hit[gy][gx] = on;
         }
     }
-    return (amber >= 48 && amber <= 240) ? 1 : 0;
+    if (total < 68 || total > 280)
+        return 0;
+    int best = 0;
+    const int wy_lim = gh > WIN ? gh - WIN : 0;
+    const int wx_lim = gw > WIN ? gw - WIN : 0;
+    for (int y0 = 0; y0 <= wy_lim; y0 += 2) {
+        const int y1 = y0 + WIN < gh ? y0 + WIN : gh;
+        for (int x0 = 0; x0 <= wx_lim; x0 += 2) {
+            const int x1 = x0 + WIN < gw ? x0 + WIN : gw;
+            int cnt = 0;
+            for (int yy = y0; yy < y1; ++yy)
+                for (int xx = x0; xx < x1; ++xx)
+                    cnt += hit[yy][xx];
+            if (cnt > best) best = cnt;
+        }
+    }
+    return (best >= 68 && best <= 230) ? 1 : 0;
 }
 
 /* Waze's speeding pulse (CarPlay, car 2026-12-18): for 2..3 s after the limit drops under the speed, the sign grows over
