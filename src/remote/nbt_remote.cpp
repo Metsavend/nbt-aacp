@@ -1947,6 +1947,8 @@ void routeState(Conn* c) {
 #define CLUSTER_LAYOUT RAM3 "nbt-cluster-layout"
 #define CLUSTER_SIM RAM3 "nbt-cluster-sim.json"
 #define CLUSTER_TUNE RT_DIR "/cluster-6wa-tune"
+#define CLUSTER_THEME RT_DIR "/hud-theme.json"
+#define HUD_STYLE_FILE RT_DIR "/hud-modern-3d"
 // a file of key=value lines as a JSON object of strings
 Str keyValues(const Str& text) {
     Str out = "{";
@@ -2029,6 +2031,36 @@ void clusterLayout(const Map& a) {
     if (!writeFile(settings::g_top + Str(CLUSTER_TUNE), out)) say("cluster: the layout NOT written");
     else say("cluster: layout %s", out.substr(0, out.size() - 1).c_str());
 }
+void clusterThemeGet(Conn* c) {
+    Str json, style;
+    const bool hasTheme = readFile(settings::g_top + Str(CLUSTER_THEME), &json) && !json.empty() && json[0] == '{';
+    readFile(settings::g_top + Str(HUD_STYLE_FILE), &style);
+    while (!style.empty() && (style[style.size() - 1] == '\n' || style[style.size() - 1] == '\r')) style.resize(style.size() - 1);
+    wsSend(c, "cluster_theme", "{\"active\":" + Str(style == "custom" ? "true" : "false") +
+           ",\"style\":" + web::Json::quote(style) +
+           ",\"theme\":" + (hasTheme ? json : Str("null")) + "}");
+}
+void clusterThemeSave(Conn* c, const Map& a) {
+    const Str json = a.count("json") ? a.find("json")->second : Str();
+    if (json.empty() || json.size() > 32768 || json[0] != '{') {
+        wsSend(c, "cluster_theme_status", "{\"ok\":false,\"msg\":\"Invalid HUD theme JSON (max 32 KB).\"}");
+        return;
+    }
+    const bool ok = writeFile(settings::g_top + Str(CLUSTER_THEME), json);
+    if (ok && (!a.count("activate") || a.find("activate")->second != "0"))
+        writeFile(settings::g_top + Str(HUD_STYLE_FILE), "custom\n");
+    say("cluster: custom HUD theme %u bytes %s", (unsigned)json.size(), ok ? "saved" : "NOT written");
+    wsSend(c, "cluster_theme_status", ok ? "{\"ok\":true,\"msg\":\"HUD Theme Pack saved and activated!\"}"
+                                         : "{\"ok\":false,\"msg\":\"Failed to write hud-theme.json.\"}");
+    clusterThemeGet(c);
+}
+void clusterThemeReset(Conn* c) {
+    unlink((settings::g_top + Str(CLUSTER_THEME)).c_str());
+    writeFile(settings::g_top + Str(HUD_STYLE_FILE), "modern\n");
+    say("cluster: custom HUD theme removed, back to Modern 3D");
+    wsSend(c, "cluster_theme_status", "{\"ok\":true,\"msg\":\"Reverted to Modern 3D.\"}");
+    clusterThemeGet(c);
+}
 
 void message(Conn* c, const Str& text) {
     Map m, a;
@@ -2075,6 +2107,12 @@ void message(Conn* c, const Str& text) {
     } else if (m["action"] == "cluster_revert") {   // the built-in layout again: nbt_cluster's own values
         unlink((settings::g_top + Str(CLUSTER_TUNE)).c_str());
         say("cluster: layout back to the built-in values");
+    } else if (m["action"] == "cluster_theme_get") {
+        clusterThemeGet(c);
+    } else if (m["action"] == "cluster_theme_save") {
+        clusterThemeSave(c, a);
+    } else if (m["action"] == "cluster_theme_reset") {
+        clusterThemeReset(c);
     } else if (m["action"] == "route_stop") {
         unlink(ROUTE_FILE);
         say("route simulation: stopped from the page");

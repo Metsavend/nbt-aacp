@@ -14,6 +14,7 @@
 #include <string>
 #include <unistd.h>
 #include <vector>
+#include "hud_theme_pack.hpp"
 
 namespace hud3d {
 
@@ -98,7 +99,7 @@ inline Theme selectTheme() {
     return modernDay();
 }
 
-// HUD layout mode from hud-modern-3d: 0=Regular (BMW 6WA), 1=Modern 3D, 2=Street 3D, 3=Sport Hollow, 4=Minimal Bold
+// HUD layout mode from hud-modern-3d: 0=Regular (BMW 6WA), 1=Modern 3D, 2=Street 3D, 3=Sport Hollow, 4=Minimal Bold, 5=Custom Theme Pack
 inline int readHudLayout() {
     FILE* f = fopen(kModern3dFlag, "r");
     if (!f) return 0;
@@ -109,6 +110,7 @@ inline int readHudLayout() {
     if (!strncmp(buf, "street", 6) || buf[0] == '2') return 2;
     if (!strncmp(buf, "hollow", 6) || buf[0] == '3') return 3;
     if (!strncmp(buf, "bold", 4) || buf[0] == '4') return 4;
+    if (!strncmp(buf, "custom", 6) || buf[0] == '5') return 5;
     return 1; // "modern", "1", or empty legacy checkbox file
 }
 
@@ -820,15 +822,65 @@ inline int inferRoundaboutExitNum(bool hasAngle, long long angle, const std::str
     return 0;
 }
 
+inline uint8_t resolveLayerColor(const CustomLayer& lay, const Theme& th) {
+    if (lay.colorCode >= 0 && lay.colorCode <= 31) return (uint8_t)lay.colorCode;
+    if (!strcmp(lay.colorRole, "bevel"))  return th.arrowBevel;
+    if (!strcmp(lay.colorRole, "shadow")) return th.arrowShadow;
+    if (!strcmp(lay.colorRole, "road"))   return th.crossRoad;
+    if (!strcmp(lay.colorRole, "lane"))   return th.laneActive;
+    if (!strcmp(lay.colorRole, "speed"))  return th.speedRing;
+    if (!strcmp(lay.colorRole, "alert"))  return th.alertRing;
+    return th.arrowMain;
+}
+
+inline void drawCustomShapeLayers(const std::vector<CustomLayer>& layers, double cx, double yTop, double yBot,
+                                  double uScale, const Theme& th) {
+    const double hBox = (yBot - yTop) * 0.92;
+    const double wBox = hBox * uScale;
+    const double x0 = cx - wBox * 0.5;
+    const double y0 = (yTop + yBot) * 0.5 - hBox * 0.5;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        const CustomLayer& lay = layers[i];
+        if (lay.pts.size() < (lay.isLine ? 2u : 3u)) continue;
+        colour(g_inst, resolveLayerColor(lay, th));
+        std::vector<Pt> poly;
+        poly.reserve(lay.pts.size());
+        for (size_t k = 0; k < lay.pts.size(); ++k) {
+            const double px = x0 + (lay.pts[k].first / 100.0) * wBox;
+            const double py = y0 + (lay.pts[k].second / 100.0) * hBox;
+            poly.push_back(P(px, py));
+        }
+        polyline(poly, lay.isLine ? 1 : 3);
+    }
+}
+
 inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::string& exits, int exitNum,
-                           double cx, double yTop, double yBot, const Theme& th, int style = 1, double uScale = 1.0) {
+                           double cx, double yTop, double yBot, const Theme& th, int style = 1, double uScale = 1.0,
+                           const CustomThemePack* customPack = 0) {
     RawCoordsGuard raw;
+    if (customPack && customPack->loaded) {
+        uScale *= customPack->scale;
+        std::map< std::string, std::vector<CustomLayer> >::const_iterator bgIt = customPack->shapes.find("background");
+        if (bgIt != customPack->shapes.end() && !bgIt->second.empty())
+            drawCustomShapeLayers(bgIt->second, cx, yTop, yBot, uScale, th);
+        const char* skey = customShapeKeyForType(type);
+        std::map< std::string, std::vector<CustomLayer> >::const_iterator it = customPack->shapes.find(skey);
+        if (it != customPack->shapes.end() && !it->second.empty()) {
+            const bool streetRoad = (style == 2);
+            const bool wantRoad = (customPack->showRoad == 1) || (customPack->showRoad < 0 && style != 3 && style != 4);
+            if (wantRoad && (bgIt == customPack->shapes.end() || bgIt->second.empty()))
+                drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.48, th, streetRoad, uScale);
+            drawCustomShapeLayers(it->second, cx, yTop, yBot, uScale, th);
+            return;
+        }
+    }
     const bool streetView = (style == 2);
     const bool hollow = (style == 3);
     const bool bold2d = (style == 4);
-    const double dxW = streetView ? 1.6 : 1.7;
-    const double dzW = streetView ? 6.8 : 5.2;
+    const double dxW = (customPack && customPack->loaded && customPack->hasBevelX) ? customPack->bevelX : (streetView ? 1.6 : 1.7);
+    const double dzW = (customPack && customPack->loaded && customPack->hasBevelY) ? customPack->bevelY : (streetView ? 6.8 : 5.2);
     const double boldBoost = bold2d ? 1.22 : 1.0;
+    const bool allowRoad = (customPack && customPack->loaded && customPack->showRoad >= 0) ? (customPack->showRoad == 1) : (!hollow && !bold2d);
 
     // 1. Roundabout: 3D extruded ring + subtle central island + sculpted swept-chevron exit ribbon + centered exit number!
     if ((type >= 32 && type <= 35) || (type >= 43 && type <= 46)) {
@@ -945,7 +997,7 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
 
     // 2. Destination flag
     if (type >= 39 && type <= 42) {
-        if (!hollow && !bold2d)
+        if (allowRoad)
             drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th, streetView, uScale);
         const int startPass = (hollow || bold2d) ? 1 : 0;
         for (int pass = startPass; pass < 2; ++pass) {
@@ -964,7 +1016,7 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
     // 3. U-turn (7-segment smooth arch + pure convex quads = fast MOST tx & zero concave artifacts!)
     if (type == 11 || type == 12) {
         const double s = (type == 11) ? -1.0 : 1.0;
-        if (!hollow && !bold2d)
+        if (allowRoad)
             drawPerspectiveRoad3d(cx, yTop, yBot, false, 0.5, th, streetView, uScale);
         std::vector<V> wpath;
         const double rU = (streetView ? 28.0 : 20.0) * uScale;
@@ -998,7 +1050,7 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
 
     const bool isTurn = fabs(angDeg) > 1.0;
     const double vTurn = streetView ? 0.40 : 0.48;
-    if (!hollow && !bold2d)
+    if (allowRoad)
         drawPerspectiveRoad3d(cx, yTop, yBot, isTurn && fabs(angDeg) >= 75.0, vTurn, th, streetView, uScale);
 
     std::vector<V> wpath;
@@ -1094,7 +1146,34 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     clearInst(target);
     g_inst = target;
     g_item = 0;
-    lineWidth(target, 2);
+
+    const CustomThemePack* customPack = 0;
+    if (style == 5) {
+        const CustomThemePack& cp = getCustomThemePack();
+        if (cp.loaded) {
+            customPack = &cp;
+            style = cp.baseStyle;
+            if (cp.col[0]  >= 0) th.arrowMain    = (uint8_t)cp.col[0];
+            if (cp.col[1]  >= 0) th.arrowBevel   = (uint8_t)cp.col[1];
+            if (cp.col[2]  >= 0) th.arrowShadow  = (uint8_t)cp.col[2];
+            if (cp.col[3]  >= 0) th.crossRoad    = (uint8_t)cp.col[3];
+            if (cp.col[4]  >= 0) th.roadEdge     = (uint8_t)cp.col[4];
+            if (cp.col[5]  >= 0) th.laneActive   = (uint8_t)cp.col[5];
+            if (cp.col[6]  >= 0) th.laneInactive = (uint8_t)cp.col[6];
+            if (cp.col[7]  >= 0) th.laneDivider  = (uint8_t)cp.col[7];
+            if (cp.col[8]  >= 0) th.laneCarpet   = (uint8_t)cp.col[8];
+            if (cp.col[9]  >= 0) th.speedRing    = (uint8_t)cp.col[9];
+            if (cp.col[10] >= 0) th.speedDisc    = (uint8_t)cp.col[10];
+            if (cp.col[11] >= 0) th.speedInk     = (uint8_t)cp.col[11];
+            if (cp.col[12] >= 0) th.alertRing    = (uint8_t)cp.col[12];
+            if (cp.col[13] >= 0) th.alertFill    = (uint8_t)cp.col[13];
+            if (cp.col[14] >= 0) th.alertInk     = (uint8_t)cp.col[14];
+            if (cp.fillAsphalt >= 0) th.fillAsphalt = (cp.fillAsphalt == 1);
+        } else {
+            style = 1; // fallback to Modern 3D if no hud-theme.json uploaded yet
+        }
+    }
+    lineWidth(target, (customPack && customPack->lineW > 0) ? customPack->lineW : 2);
 
     const bool streetView = (style == 2);
     const bool hasSpeed = speedLimit > 0;
@@ -1108,14 +1187,14 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     } else if (showBigLanes && !lanes.empty()) {
         /* Keep main 3D turn arrow in upper area and show compact lane arrows strip neatly underneath */
         drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
-                       streetView ? 6.0 : 5.0, 80.0, th, style, uScale * 0.84);
+                       streetView ? 6.0 : 5.0, 80.0, th, style, uScale * 0.84, customPack);
         const double lHalf = hasBadges ? 43.0 : 66.0;
         const double lLeft = std::max(6.0, arrowCx - lHalf);
         const double lRight = hasBadges ? std::min(94.0, arrowCx + lHalf) : std::min(162.0, arrowCx + lHalf);
         drawLanes3d(lanes, lLeft, lRight, 114.0, 87.0, th, style);
     } else {
         drawManeuver3d(big, hasAngle, angle, curExits, exitNum, arrowCx,
-                       streetView ? 12.0 : 8.0, streetView ? 112.0 : 108.0, th, style, uScale);
+                       streetView ? 12.0 : 8.0, streetView ? 112.0 : 108.0, th, style, uScale, customPack);
     }
 
     if (hasSpeed && alert) {

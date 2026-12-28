@@ -67,6 +67,7 @@ function Cluster_Display(e) {
     cluster_active = true;
     Cluster_Ask();
     Cluster_AskSim();
+    HudTheme_Ask();
     Sim_Render();
     if (!cluster_timer) cluster_timer = setInterval(Cluster_Ask, 2000);
     if (!cluster_sim_timer) cluster_sim_timer = setInterval(Cluster_AskSim, 450);
@@ -756,9 +757,80 @@ document.querySelectorAll('[data-sim-preset]').forEach((b) => b.addEventListener
 document.getElementById("simCountdownBtn").addEventListener("click", Sim_ToggleCountdown);
 document.getElementById("simExportPng").addEventListener("click", Sim_ExportPng);
 
-document.addEventListener("visibilitychange", () => { Cluster_Ask(); Cluster_AskSim(); });
+// ---- Custom HUD Theme Pack (hud-theme.json) ----
+var hud_theme_current = null;
+const HUD_QUICK_PACKS = {
+    msport:  { name: "M-Sport Red",  version: 1, base: "modern", showRoad: true,  scale: 1.04, bevelX: 2.0, bevelY: 5.5, colors: { arrowMain: 4, arrowBevel: 5, arrowShadow: 3, crossRoad: 13, laneActive: 5, laneInactive: 13, speedRing: 5, speedDisc: 7, speedInk: 9, alertRing: 5, alertFill: 7, alertInk: 9 } },
+    alpine:  { name: "Alpine Cyan",  version: 1, base: "street", showRoad: true,  scale: 1.0,  bevelX: 1.8, bevelY: 6.2, colors: { arrowMain: 14, arrowBevel: 13, arrowShadow: 3, crossRoad: 13, laneActive: 14, laneInactive: 4, speedRing: 5, speedDisc: 7, speedInk: 9 } },
+    amber3d: { name: "Amber Street", version: 1, base: "street", showRoad: true,  scale: 1.02, bevelX: 1.6, bevelY: 6.8, colors: { arrowMain: 2, arrowBevel: 3, arrowShadow: 3, crossRoad: 3, laneActive: 4, laneInactive: 2, speedRing: 5, speedDisc: 7, speedInk: 9 } },
+    cyber:   { name: "Cyber Hollow", version: 1, base: "hollow", showRoad: false, scale: 1.08, lineWidth: 3, colors: { arrowMain: 14, arrowBevel: 2, crossRoad: 13, laneActive: 2, laneInactive: 14, speedRing: 5, speedDisc: 7, speedInk: 9 } }
+};
+function HudTheme_Ask() {
+    if (cluster_active && !document.hidden) Cluster_Send("cluster_theme_get");
+}
+function HudTheme_RenderState(d) {
+    const badge = document.getElementById("hudThemeBadge");
+    const msg = document.getElementById("hudThemeMsg");
+    if (!badge) return;
+    hud_theme_current = d && d.theme ? d.theme : null;
+    if (d && d.active && hud_theme_current) {
+        badge.className = "badge bg-success";
+        badge.textContent = hud_theme_current.name ? ("Active: " + hud_theme_current.name) : "Active: Custom Pack";
+        if (msg) msg.textContent = "Custom HUD Theme Pack active (" + (hud_theme_current.base || "modern") + ", " + Object.keys(hud_theme_current.shapes || {}).length + " custom shapes).";
+    } else if (hud_theme_current) {
+        badge.className = "badge bg-warning text-dark";
+        badge.textContent = "Saved (" + (hud_theme_current.name || "Custom") + ")";
+    } else {
+        badge.className = "badge bg-secondary";
+        badge.textContent = "Built-in (" + ((d && d.style) || "regular") + ")";
+    }
+}
+function HudTheme_SaveObj(obj) {
+    const txt = JSON.stringify(obj);
+    if (txt.length > 32768) {
+        document.getElementById("hudThemeMsg").textContent = "Theme JSON exceeds 32 KB limit.";
+        return;
+    }
+    Cluster_Send("cluster_theme_save", { json: txt, activate: "1" });
+    setTimeout(Cluster_AskSim, 500);
+}
+if (document.getElementById("hudThemeUpload")) {
+    document.getElementById("hudThemeUpload").addEventListener("click", () => {
+        const inp = document.getElementById("hudThemeFile");
+        if (!inp.files || !inp.files[0]) { document.getElementById("hudThemeMsg").textContent = "Choose a .json HUD Theme Pack first."; return; }
+        const r = new FileReader();
+        r.onload = () => {
+            try {
+                const obj = JSON.parse(r.result);
+                if (!obj || typeof obj !== "object") throw new Error("not object");
+                HudTheme_SaveObj(obj);
+            } catch (e) {
+                document.getElementById("hudThemeMsg").textContent = "Invalid JSON file: " + e.message;
+            }
+        };
+        r.readAsText(inp.files[0]);
+    });
+    document.querySelectorAll("[data-hud-pack]").forEach((b) => b.addEventListener("click", () => {
+        const p = HUD_QUICK_PACKS[b.getAttribute("data-hud-pack")];
+        if (p) HudTheme_SaveObj(p);
+    }));
+    document.getElementById("hudThemeDownload").addEventListener("click", () => {
+        const obj = hud_theme_current || HUD_QUICK_PACKS.msport;
+        const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "hud-theme.json";
+        a.click();
+    });
+    document.getElementById("hudThemeReset").addEventListener("click", () => {
+        Cluster_Send("cluster_theme_reset");
+        setTimeout(Cluster_AskSim, 500);
+    });
+}
+
+document.addEventListener("visibilitychange", () => { Cluster_Ask(); Cluster_AskSim(); HudTheme_Ask(); });
 cbDisplayDefault.push((e) => { cluster_active = false; });
-cbSocketOnOpen.push((event) => { if (cluster_active) { Cluster_Ask(); Cluster_AskSim(); } });
+cbSocketOnOpen.push((event) => { if (cluster_active) { Cluster_Ask(); Cluster_AskSim(); HudTheme_Ask(); } });
 cbSocketOnMessage.push((event) => {
     if (typeof event.data != "string") return;
     if (event.data.startsWith('{"action":"cluster_state"')) {
@@ -768,6 +840,12 @@ cbSocketOnMessage.push((event) => {
         const d = JSON.parse(event.data).data;
         if (d && d.seq) cluster_sim = d;
         if (cluster_active) Sim_Render();
+    } else if (event.data.startsWith('{"action":"cluster_theme"')) {
+        HudTheme_RenderState(JSON.parse(event.data).data);
+    } else if (event.data.startsWith('{"action":"cluster_theme_status"')) {
+        const st = JSON.parse(event.data).data;
+        const el = document.getElementById("hudThemeMsg");
+        if (el && st && st.msg) el.textContent = st.msg;
     }
 });
 Sim_Render();

@@ -205,13 +205,14 @@ const char* const kBmwTitles[]={"Send BACK","Send MENU","Trigger shortcut 8","Do
 const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens iDrive's main menu",
                                "Press button 8 on the user programmable row",
                                "The session will remain on screen"};
-const char* const kHudStyleValues[]={"regular","modern","street","hollow","bold"};
-const char* const kHudStyleShown[]={"Classic BMW","Modern 3D","Street 3D","Sport Hollow","Minimal Bold"};
+const char* const kHudStyleValues[]={"regular","modern","street","hollow","bold","custom"};
+const char* const kHudStyleShown[]={"Classic BMW","Modern 3D","Street 3D","Sport Hollow","Minimal Bold","Custom Pack"};
 const char* const kHudStyleAbout[]={"Factory BMW 6WA / 6WB cluster and HUD graphics",
                                     "3D perspective white/amber arrows with bevel and lane bar",
                                     "3D street perspective road with floating direction chevron",
                                     "Sport hollow outlined 3D arrows for high visibility",
-                                    "Minimal bold clean 3D arrows without extra clutter"};
+                                    "Minimal bold clean 3D arrows without extra clutter",
+                                    "User-uploaded HUD Theme Pack (hud-theme.json via WebUI)"};
 const char* const kHudTopValues[]={"street","eta-dist","eta-time","off","time-dist","time-dist-fuel"};
 const char* const kHudTopShown[]={"Street name","ETA + dist","ETA + time","Off","Time + dist","Time+dist+fuel"};
 const char* const kHudTopTitles[]={"Street name","ETA + distance","ETA + time remaining","Off","Time + distance","Time + dist + fuel range"};
@@ -239,7 +240,7 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
                          {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout},
-                         {"hud-modern-3d","HUD arrow style",5,0,4180,79,false,kHudStyleValues,kHudStyleShown,kHudStyleShown,kHudStyleAbout},
+                         {"hud-modern-3d","HUD arrow style",6,0,4180,79,false,kHudStyleValues,kHudStyleShown,kHudStyleShown,kHudStyleAbout},
                          {"hud-top-mode","HUD top line",6,0,4200,80,false,kHudTopValues,kHudTopShown,kHudTopTitles,kHudTopAbout},
                          {"cluster-f15-hud","HUD hardware mode",5,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeTitles,kHudModeAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
