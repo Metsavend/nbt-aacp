@@ -136,7 +136,50 @@ Verified live on real BMW NBT head units — you only need a **FAT32 (MBR) USB s
 
 ---
 
-### Option B — Classic ENET / SSH Install
+### Option B — Laptop-Free Android Phone Install (USB-C ENET + BMW NBT Manager v1.6.5+ ✅)
+
+No Windows/Mac laptop needed! Verified on real BMW F-Series `HU_NBT` — using **[BMW NBT Manager v1.6.5+ (Android APK)](https://nbt.metsavend.ee/#store)**, an **OBD-II ENET cable**, and a standard **USB-C to RJ45 Ethernet adapter** (or Wi-Fi ENET adapter), you can unlock SSH and run the complete first-time installation straight from your Android phone:
+
+<a href="https://nbt.metsavend.ee/guides.html#install">
+  <img src="docs/images/enet-phone-install.gif" width="820" alt="BMW NBT Manager v1.6.5 Laptop-Free USB-C ENET SSH Unlock and First-Time Install Walkthrough">
+</a>
+
+> 🎬 **Full 720p HD Video Guides:** [**Watch in English (MP4)**](https://nbt.metsavend.ee/img/enet-phone-install-en.mp4) · [**Vaata eesti keeles (MP4)**](https://nbt.metsavend.ee/img/enet-phone-install-et.mp4) · [**Full Interactive Guide on nbt.metsavend.ee**](https://nbt.metsavend.ee/guides.html#install)
+
+<img src="docs/images/enet-phone-install-6steps.jpg" width="900" alt="6-Step Visual Guide: Laptop-Free First-Time Install from Android Phone via USB-C ENET">
+
+1. **Tap 1st — `Settings → 1. Download OTA`:**
+   Install and open **[BMW NBT Manager (`v1.6.5+`)](https://nbt.metsavend.ee/#store)** on your Android phone, tap the **Settings** tab, scroll down to **HU_NBT SSH Unlock**, and tap **`1. Download OTA`**. The app downloads and SHA-256 verifies the latest release offline on your phone over 4G/5G or Wi-Fi *(thanks to Dual-Network routing, this even works while the car cable is already plugged in!)*.
+2. **Tap 2nd — Plug USB-C ENET & tap `Check HU_NBT`:**
+   Turn your BMW **ignition ON** (engine OFF) and plug the **OBD ENET cable + USB-C Ethernet adapter** into your phone. Wait until the top status card turns green (`CAR: OBD ENET CONNECTED`), then tap **`Check HU_NBT`** — this verifies original `BTLD_00001275`, detects ZGW/HU IP and SSH state, and unlocks the safety-gated action buttons.
+3. **Tap 3rd (only if SSH is closed) — `Unlock SSH`:**
+   If `Check HU_NBT` reports `SSH: CLOSED`, tap the green **`Unlock SSH`** button once — it unlocks standard QNX SSH (port `22`) directly over ENET with **no password needed**. *(If it already shows `SSH: OPEN`, skip straight to Step 4!)*
+4. **Tap 4th — `2. First-Time Install (SSH)`:**
+   Tap the blue **`2. First-Time Install (SSH)`** button, confirm SSH port (`22`, or `31` for HUTool), enter the NBT `root` password (remembered automatically for next time), and tap **Start SSH Install**.
+5. **Wait for `100% — Completed!`:**
+   All **46 files** are uploaded over SSH and verified byte-for-byte on QNX (`33% → 90% Swapping iDrive plugin loader → 100%`), after which `HU_NBT` reboots automatically.
+6. **Wait 2 Minutes on BMW iDrive:**
+   After reboot, BMW iDrive displays **`Checking new version for stability (1:46)...`**. **Keep ignition ON for 2 full minutes** — do not lock the car or reboot manually until the countdown finishes. Hold iDrive <kbd>BACK</kbd> to launch Wireless CarPlay, Android Auto & 3D HUD!
+
+<details>
+<summary><b>🇪🇪 Eesti keeles — Arvutivaba esmane SSH avamine ja paigaldus otse Androidi telefonist (USB-C ENET)</b></summary>
+
+<br>
+
+Sülearvutit pole enam autosse vaja! **[BMW NBT Manager v1.6.5+ Android äpi](https://nbt.metsavend.ee/#store)**, **OBD-II ENET kaabli** ja tavalise **USB-C → RJ45 võrguadapteriga** saad SSH lukust lahti teha ja kogu CarPlay / Android Auto / 3D HUD tarkvara paigaldada otse telefonist ([**Vaata eestikeelset HD videot**](https://nbt.metsavend.ee/img/enet-phone-install-et.mp4)):
+
+1. **1. vajutus — `Settings → 1. Download OTA`:** Ava **BMW NBT Manager**, vali paremalt vahekaart **Settings**, keri kaardini **HU_NBT SSH Unlock** ja vajuta esimesena **`1. Download OTA`**. Äpp laeb uusima paketi telefoni ja kontrollib SHA-256 räsi üle 4G/5G või Wi-Fi (töötab samal ajal ka siis, kui auto kaabel on juba telefonis!).
+2. **2. vajutus — Ühenda USB-C ENET kaabel ja vajuta `Check HU_NBT`:** Pane auto **süüde sisse** (mootor seisab) ning ühenda OBD ENET kaabel läbi USB-C adapteri telefoni. Oota kuni ülemine riba läheb roheliseks (`CAR: OBD ENET CONNECTED`) ja vajuta **`Check HU_NBT`** — äpp kontrollib `BTLD_00001275` alglaadurit, leiab IP ja SSH oleku ning teeb alumised nupud lukust lahti.
+3. **3. vajutus (ainult siis, kui SSH on suletud) — `Unlock SSH`:** Kui kontroll näitas `SSH: CLOSED`, vajuta ühe korra rohelist nuppu **`Unlock SSH`** — see avab raadio SSH pordi (`22`) otse üle kaabli (**ühtegi parooli pole avamiseks vaja**). *(Kui üleval näitab juba `SSH: OPEN`, jäta see samm vahele ja liigu kohe 4. sammu juurde!)*
+4. **4. vajutus — `2. First-Time Install (SSH)`:** Vajuta sinist nuppu **`2. First-Time Install (SSH)`**, kinnita SSH port (`22`, või `31` HUTool korral), sisesta NBT `root` parool (äpp jätab parooli automaatselt meelde) ja vajuta **Start SSH Install**.
+5. **Oota kuni ilmub `100% — Completed!`:** Kõik **46 faili** laetakse üle SSH raadiosse ja kontrollitakse bait-baidilt üle (`33% → 90% Swapping iDrive plugin loader → 100%`), misjärel teeb `HU_NBT` automaatselt restardi.
+6. **Oota BMW iDrive ekraanil 2 minutit:** Pärast taaskäivitust kuvab iDrive teate **`Checking new version for stability (1:46)...`**. **Hoia süüde sees 2 minutit** — ära lukusta autot ega tee käsitsi restarti enne loenduri lõppu. Seejärel hoia iDrive <kbd>BACK</kbd> nuppu all ja CarPlay, Android Auto ning 3D HUD ongi valmis!
+
+</details>
+
+---
+
+### Option C — Classic Laptop ENET / SSH Install
 
 #### Requirements (before you start)
 
