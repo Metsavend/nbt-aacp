@@ -455,22 +455,91 @@ static int ac_label_type(const char* l, struct ac_result* r)
 }
 
 /* the turn that components ks show, an icon of that kind or, being none, the mirror image of one (the recorded drive had
- * no slight turn to the left: the F10's card without a symbol, 2026-12-22); not of a roundabout's, whose traffic would go
- * round the other way */
+ * no slight turn to the left or left-exit graphical roundabout R270: mirror R90 -> 270 deg while keeping type=34) */
 static int ac_turn(int kind, const int* ks, int nk, struct ac_result* r)
 {
     int t = -1, diff;
     for (ac.flip = 0; ac.flip < 2; ++ac.flip) {
         t = ac_match(kind, ks, nk, 3, &diff);
-        if (t >= 0 && diff <= AC_MATCH + 8 && (!ac.flip || ac_tpl[t].label[0] != 'R'))
+        if (t >= 0 && diff <= AC_MATCH + 8)
             break;
     }
     const int flipped = ac.flip;   /* 2: neither */
     ac.flip = 0;
     if (flipped > 1 || !ac_label_type(ac_tpl[t].label, r))
         return 0;
-    if (flipped && r->type)   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
-        r->type += r->type & 1 ? 1 : -1;
+    if (flipped) {
+        if (ac_tpl[t].label[0] == 'R') {
+            if (r->angle > 0 && r->angle < 360)
+                r->angle = 360 - r->angle;
+        } else if (r->type) {   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
+            r->type += r->type & 1 ? 1 : -1;
+        }
+    }
+    return 1;
+}
+
+/* Geometric fallback for Waze's unnumbered graphical roundabout icon (white ring + bottom stem + exit arrow
+ * pointing left/straight/right, when no template matches closely enough). Looks for an enclosed empty center hole
+ * surrounded by ink in all 4 directions, then infers the exit angle (90=right, 180=straight, 270=left) from the
+ * furthest protruding arrowhead outside the ring. */
+static int ac_graphical_roundabout(const int* ks, int nk, struct ac_result* r)
+{
+    int x0 = AC_W, y0 = AC_H, x1 = -1, y1 = -1;
+    for (int i = 0; i < nk; ++i) {
+        const struct ac_comp* c = &ac.c[ks[i]];
+        if (c->x0 < x0) x0 = c->x0;
+        if (c->y0 < y0) y0 = c->y0;
+        if (c->x1 > x1) x1 = c->x1;
+        if (c->y1 > y1) y1 = c->y1;
+    }
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < 22 || bw > 95 || bh < 22 || bh > 95)
+        return 0;
+    /* Find an interior dark pixel (hole) enclosed by icon ink in all 4 cardinal directions */
+    int hx = -1, hy = -1, best_sym = 9999;
+    for (int y = y0 + 5; y <= y1 - 5; y += 2) {
+        const int yy = y - ac.top;
+        if (yy < 0 || yy >= ac.h) continue;
+        for (int x = x0 + 5; x <= x1 - 5; x += 2) {
+            if (ac.lab[yy * AC_W + x]) continue;
+            int dl = 0, dr = 0, du = 0, dd = 0;
+            while (x - dl > x0 && !ac.lab[yy * AC_W + (x - dl)]) ++dl;
+            while (x + dr < x1 && !ac.lab[yy * AC_W + (x + dr)]) ++dr;
+            while (y - du > y0 && !ac.lab[(y - du - ac.top) * AC_W + x]) ++du;
+            while (y + dd < y1 && !ac.lab[(y + dd - ac.top) * AC_W + x]) ++dd;
+            if (!ac.lab[yy * AC_W + (x - dl)] || !ac.lab[yy * AC_W + (x + dr)] ||
+                !ac.lab[(y - du - ac.top) * AC_W + x] || !ac.lab[(y + dd - ac.top) * AC_W + x])
+                continue;
+            const int diam_x = dl + dr, diam_y = du + dd;
+            if (diam_x < 8 || diam_x > 40 || diam_y < 8 || diam_y > 40) continue;
+            const int sym = abs(dl - dr) + abs(du - dd) + abs(diam_x - diam_y);
+            if (sym < best_sym && sym <= 10) {
+                best_sym = sym;
+                hx = x;
+                hy = y;
+            }
+        }
+    }
+    if (hx < 0)
+        return 0;
+    /* Compare how far the icon extends left, top, and right from the ring center (hx, hy) */
+    const int ext_l = hx - x0;
+    const int ext_r = x1 - hx;
+    const int ext_u = hy - y0;
+    const int ext_d = y1 - hy;
+    /* Must have a bottom entry stem and a clear protruding exit arrow */
+    if (ext_d < 10)
+        return 0;
+    r->type = 34;
+    r->has_angle = 1;
+    r->exit_no = 0;
+    if (ext_l >= ext_r + 5 && ext_l >= ext_u + 2)
+        r->angle = 270;   /* left exit */
+    else if (ext_r >= ext_l + 5 && ext_r >= ext_u + 2)
+        r->angle = 90;    /* right exit */
+    else
+        r->angle = 180;   /* straight exit */
     return 1;
 }
 
@@ -577,6 +646,8 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
             parts[np++] = ks[i];
     }
     if (ac_turn(ACT_ICON, parts, np, r))
+        return 1;
+    if (ac_graphical_roundabout(parts, np, r))
         return 1;
     r->type = AC_UNKNOWN;   /* an icon none of ours (Waze's destination flag, 2026-12-19): the card still counts */
     r->angle = r->has_angle = r->exit_no = 0;

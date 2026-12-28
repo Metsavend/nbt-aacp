@@ -182,9 +182,9 @@ const char* const kTuneFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa
 const char* const kTuneHudFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-hud-tune";
 const char* const kLayoutFile = "/fs/ram3/nbt-cluster-layout";
 const char* const kDemoFile = "/fs/ram3/nbt-cluster-demo";
-struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR; unsigned version; std::string text; };
+struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR, laneDy; unsigned version; std::string text; };
 // owner 2026-12-21 (tuned on the Cluster page): the picture 13 right and 80 %, the sign under the alert, both radius 28
-const Tune6wa kTuneDefault = { 13, 0, 0.8, 168, 96, 28, 168, 49, 28, 0, "" };
+const Tune6wa kTuneDefault = { 13, 0, 0.8, 168, 96, 28, 168, 49, 28, 0, 0, "" };
 Tune6wa g_tune = kTuneDefault;
 bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
 double g_tuneExtra = 1;  // ... times this: a sharp turn's near view at 95 % (owner 2026-12-19: a little big)
@@ -219,11 +219,15 @@ void readTune() {
     if ((p = strstr(b, "scale=")) != 0 && atof(p + 6) >= 30 && atof(p + 6) <= 150) t.scale = atof(p + 6) / 100.0;
     if ((p = strstr(b, "sign=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.signX = v1; t.signY = v2; t.signR = v3; }
     if ((p = strstr(b, "alert=")) != 0 && sscanf(p + 6, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.alertX = v1; t.alertY = v2; t.alertR = v3; }
+    if ((p = strstr(b, "lane-dy=")) != 0) t.laneDy = atof(p + 8);
+    else if ((p = strstr(b, "lane_dy=")) != 0) t.laneDy = atof(p + 8);
+    if (t.laneDy < -120) t.laneDy = -120;
+    if (t.laneDy > 80) t.laneDy = 80;
     g_tune = t;
     writeLayout(f != 0);
     written = true;
-    printf("[cluster] 6WA layout: dx %.0f dy %.0f scale %.0f %%, sign %.0f,%.0f r %.0f, alert %.0f,%.0f r %.0f%s\n", t.dx, t.dy,
-           t.scale * 100, t.signX, t.signY, t.signR, t.alertX, t.alertY, t.alertR, f ? "" : " (built in)");
+    printf("[cluster] 6WA layout: dx %.0f dy %.0f scale %.0f %%, sign %.0f,%.0f r %.0f, alert %.0f,%.0f r %.0f, lane-dy %.0f%s\n", t.dx, t.dy,
+           t.scale * 100, t.signX, t.signY, t.signR, t.alertX, t.alertY, t.alertR, t.laneDy, f ? "" : " (built in)");
 }
 // the Cluster page's demo (kDemoFile): mode 0 none (the phone's), 1 our scenes, 2 exactly what the page set
 struct Demo { int mode, type, exitNo, unit, limit, angle; bool alert, hasAngle; long long dist; std::string distText, street, lanes, text; };
@@ -2637,9 +2641,15 @@ int main(int argc, char** argv) {
                         const bool numberHere = n.exitNo > 0 && n.exitNo < 100 && isRoundabout(big) &&
                                                 (ringNumber || ((kind == gv::kFar || kind == gv::kLg) &&
                                                                 gv::exitNumberAt(numberOn, kind == gv::kFar, at)));
-                        const size_t laneFrom = v.size();   // the lane row is not moved by cluster-6wa-tune
+                        const size_t laneFrom = v.size();   // the lane row is not moved by cluster-6wa-tune (except explicit lane-dy)
                         if (g_plain6wa && !lanes.empty()) {   // BMW's lane row in its strip, with the picture (one gvDraw:
-                            const gv::Items l = gvLaneItems(g_gv[0], lanes);   // a 6WA's items count from 0 in it)
+                            gv::Items l = gvLaneItems(g_gv[0], lanes);   // a 6WA's items count from 0 in it)
+                            if (g_tune.laneDy != 0) {
+                                const int ldy = (int)(g_tune.laneDy >= 0 ? g_tune.laneDy + 0.5 : g_tune.laneDy - 0.5);
+                                for (size_t li = 0; li < l.size(); ++li)
+                                    for (size_t lj = 0; lj < l[li].p.size(); ++lj)
+                                        l[li].p[lj].y += ldy;
+                            }
                             v.insert(v.end(), l.begin(), l.end());
                         }
                         g_xf = g_hud05;   // hud-6wa-05: the same picture at the HUD's size

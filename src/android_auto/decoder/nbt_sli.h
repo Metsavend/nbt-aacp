@@ -655,6 +655,80 @@ static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, c
     return (best >= 68 && best <= 230) ? 1 : 0;
 }
 
+/* 2GIS CarPlay speed camera badge detector:
+ * When approaching a speed camera, 2GIS draws a high-contrast monochrome camera glyph (camera body + lens + radar
+ * waves) centered directly on the bottom rim of the circular speedometer located to the bottom-left of the speed
+ * limit sign (sign_cx, sign_cy, sign_ry). Locked to the detected speed sign geometry so Waze/Maps never trigger it. */
+static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
+                                  int sign_cx, int sign_cy, int sign_ry, int x_aspect_q8)
+{
+    if (sign_ry < 13 || sign_ry > 42)
+        return 0;
+    const int rx = (sign_ry * 256) / x_aspect_q8;
+    /* 2GIS speedometer center relative to speed limit sign: ~1.45*rx left, ~1.15*ry down, radius ~1.38*ry */
+    const int mx = sign_cx - (rx * 145) / 100;
+    const int my = sign_cy + (sign_ry * 115) / 100;
+    const int mr = (sign_ry * 138) / 100;
+    const int cam_y = my + mr;
+    if (mx - mr < 6 || mx + mr >= w - 6 || my - mr < 4 || cam_y + (sign_ry / 2) >= h - 4)
+        return 0;
+
+    /* Verify a 2GIS speedometer disc exists at (mx, my): sample 8 interior points around radius 0.65*mr;
+     * in day mode they are bright white (Y >= 195), in night mode dark charcoal (Y <= 55). */
+    int bright = 0, dark = 0;
+    static const int off8[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {0, 0}};
+    for (int i = 0; i < 8; ++i) {
+        const int sx = mx + (off8[i][0] * mr * 62) / 100;
+        const int sy = my + (off8[i][1] * mr * 62) / 100;
+        const int yv = yp[sy * ystride + sx];
+        if (yv >= 190) ++bright;
+        else if (yv <= 60) ++dark;
+    }
+    if (bright < 6 && dark < 6)
+        return 0;
+    const int is_dark_ui = (dark >= 6);
+
+    /* Inspect the camera badge box on the bottom rim of the speedometer: (mx +- 0.35*rx, cam_y +- 0.45*ry).
+     * Without a camera, the rim is clean (1-2 vertical luminance transitions); with the 2GIS camera icon + lens +
+     * radar arcs, there is strong contrast (hi - lo >= 115) and >= 4 vertical edges + >= 4 horizontal edges. */
+    const int bw = (rx * 38) / 100 > 6 ? (rx * 38) / 100 : 6;
+    const int bh = (sign_ry * 48) / 100 > 7 ? (sign_ry * 48) / 100 : 7;
+    int ymin = 255, ymax = 0, ink = 0, total = 0;
+    for (int y = cam_y - bh; y <= cam_y + bh; ++y) {
+        for (int x = mx - bw; x <= mx + bw; ++x) {
+            const int yv = yp[y * ystride + x];
+            if (yv < ymin) ymin = yv;
+            if (yv > ymax) ymax = yv;
+            if (is_dark_ui ? (yv >= 155) : (yv <= 85))
+                ++ink;
+            ++total;
+        }
+    }
+    if (ymax - ymin < 115 || total <= 0 || ink * 100 < total * 16 || ink * 100 > total * 68)
+        return 0;
+    const int mid = (ymin + ymax) / 2;
+    int v_edges = 0, h_edges = 0;
+    for (int dx = -2; dx <= 2; dx += 2) {
+        int prev = yp[(cam_y - bh) * ystride + (mx + dx)] > mid;
+        int e = 0;
+        for (int y = cam_y - bh + 1; y <= cam_y + bh; ++y) {
+            const int cur = yp[y * ystride + (mx + dx)] > mid;
+            if (cur != prev) { ++e; prev = cur; }
+        }
+        if (e > v_edges) v_edges = e;
+    }
+    for (int dy = -2; dy <= 2; dy += 2) {
+        int prev = yp[(cam_y + dy) * ystride + (mx - bw)] > mid;
+        int e = 0;
+        for (int x = mx - bw + 1; x <= mx + bw; ++x) {
+            const int cur = yp[(cam_y + dy) * ystride + x] > mid;
+            if (cur != prev) { ++e; prev = cur; }
+        }
+        if (e > h_edges) h_edges = e;
+    }
+    return (v_edges >= 4 && h_edges >= 4) ? 1 : 0;
+}
+
 /* Waze's speeding pulse (CarPlay, car 2026-12-18): for 2..3 s after the limit drops under the speed, the sign grows over
  * the speed gauge as a filled red disc with the new limit in white, then shrinks back into the usual sign. Read here so
  * the new limit counts at once: a disc of red with white only for its digits, 36..200 px high, about as wide; frames
@@ -987,7 +1061,8 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
         sli_pulse_read = best_speed > 0;
     }
     *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry) ||
-                 sli_detect_card(yp, ystride, up, vp, uvstride, w, act_h);
+                 sli_detect_card(yp, ystride, up, vp, uvstride, w, act_h) ||
+                 (best_speed > 0 && sli_detect_2gis_camera(yp, ystride, w, act_h, best_cx, best_cy, best_ry, x_aspect_q8));
     return best_speed;
 }
 
