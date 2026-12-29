@@ -2647,7 +2647,7 @@ int main(int argc, char** argv) {
                             lineWidth(nextBuf, 0);
                             g_inst = nextBuf;
                             g_xf = false;
-                            badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0, here && alert);
+                            badges((g_hud05 || g_small6wa) ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0, here && alert);
                             g_inst = kDraw;
                         }
                     } else if (modern3d) {
@@ -2758,7 +2758,7 @@ int main(int argc, char** argv) {
                                        at.centred ? "in the ring" : "beside the symbol");
                             }
                             g_xf = false;   // the badges' places are the HUD's own with hud-6wa-05 (kOnMirror)
-                            badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0,
+                            badges((g_hud05 || g_small6wa) ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0,
                                    here && alert);
                             g_inst = kDraw;
                         }
