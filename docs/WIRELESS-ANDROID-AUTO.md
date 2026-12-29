@@ -33,7 +33,8 @@ Native **Wireless Android Auto** over `nbt_wifi`'s access point and `lwIP` (`one
 - [`src/android_auto/aa_wifi.c`](../src/android_auto/aa_wifi.c) and [`src/android_auto/aa_wifi_tcp.c`](../src/android_auto/aa_wifi_tcp.c) connect `oneplus_native --wireless-local` to `nbt_wifi`'s Ethernet frame socket (`/fs/ram3/nbt-aa-native/wifi.sock`) and bring up an `lwIP` IPv4 interface (`192.168.105.1/24`).
 - **Bluetooth:** while a phone is ticked in Settings > Connections > Wireless (uses Bluetooth and Wi-Fi), `nbt_btlink`
   ([`aa_bt.c`](../src/android_auto/aa_bt.c)) offers the wireless Android Auto service
-  (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) on the car's Bluetooth. A ticked phone that asks for it gets the network's
+  (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) on the car's Bluetooth, from the car's start and also while a phone is on the
+  cable: a phone looks for it when it connects, and may not look again. A ticked phone that asks for it gets the network's
   name and password and our address, joins the Wi-Fi and connects.
 - **Which program:** `nbt_carplay` waits for a phone. When an Android phone asks, native_service ends it and starts
   `oneplus_native --wireless-local`; the phone has 90 s to come. After the session both kinds of phone are waited for

@@ -32,6 +32,7 @@
 #define AA_BT_TICK_DIR "/tmp/nbt-tests/aa-bt"
 #define NBT_BT_WAIT "/tmp/nbt-tests/aa-bt-wait"
 #define AA_BT_PHONE_FILE "/tmp/nbt-tests/aa-bt-phone"
+#define AA_BT_ACTIVE_FILE "/tmp/nbt-tests/aa-bt-active"
 #define IAP_DEV_PATH "/tmp/nbt-tests/aa-bt-IAP1"
 #define AA_BT_RENEW_MS 1000
 static int fake_open(const char* path, int flags, ...);
@@ -61,6 +62,7 @@ static volatile int g_out, g_renewals, g_iap_out;   /* AAW is out; out and in ag
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
 static int g_2012;                             /* NBT_C12341I: a register with an empty uuidReg is refused */
 static volatile int g_own_uuid;                /* registers of the iPhone's service with the car's own UUID */
+static volatile int g_mute;                    /* WICOME takes what is sent and answers nothing */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
 /* WICOME's two tables, [0] the iPhone's service, [1] Android Auto's: the names (a register of one that is there:
@@ -82,6 +84,8 @@ static void* wicome(void* arg)
         const char* c;
         m[r] = '\0';
         a[0] = '\0';
+        if (g_mute)
+            continue;
         c = strstr(m, AA_BT_CLIENT ":");
         if (strstr(m, "CTRL REGS"))
             strcpy(a, "CTRL CNFG " AA_BT_CLIENT " ;");
@@ -250,11 +254,34 @@ static void begin(const struct wl_up* up, int coded, int bad_list)
     memset(g_asks, 0, sizeof(g_asks));
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
+    touch(AA_BT_ACTIVE_FILE);
     alarm(60);
     aa_bt_update(up);
     aa_bt_start(5277);
     while (!g_ready)
         usleep(1000);
+}
+
+/* started as at the car's start: no phone may be asked or answered yet */
+static void begin_passive(const struct wl_up* up)
+{
+    unlink(AA_BT_ACTIVE_FILE);
+    g_coded = 0;
+    g_bad_list = 0;
+    g_quiet_register = g_busy = 0;
+    g_name[0] = g_name[1] = g_tab[0] = g_tab[1] = g_fresh[0] = g_fresh[1] = 0;
+    g_out = g_renewals = g_iap_out = 0;
+    g_lists = g_iap_asked = g_aa_accepted = g_aa_let_go = 0;
+    g_phone_fd = -1;
+    g_list_bad = 0;
+    memset(g_asks, 0, sizeof(g_asks));
+    alarm(60);
+    aa_bt_update(up);
+    aa_bt_start(5277);
+    while (!g_ready) {
+        aa_bt_tick();
+        usleep(20000);
+    }
 }
 
 static void finish(void)
@@ -438,6 +465,79 @@ static int runs(const struct wl_up* up)
     g_2012 = 0;
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
+
+    /* passive mode: AAW stays registered with zero renewals and zero iAP polling;
+     * a request from a ticked phone is held while passive and accepted once active. */
+    begin_passive(up);
+    touch(NBT_BT_WAIT);
+    until(&g_renewals, 1, 1500);
+    ok &= check(g_tab[1] && !g_lists && !g_iap_asked && !g_renewals,
+                "passive: AAW registered, no iAP polling and no deregister blink");
+    ok &= check(!g_tab[0], "passive: the iPhone's service is not ours yet (a coded car registers it itself)");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    until(&g_aa_accepted, 1, 300);
+    ok &= check(!g_aa_accepted, "passive: incoming AAW request held, not accepted");
+    touch(AA_BT_ACTIVE_FILE);
+    ok &= check(until(&g_aa_accepted, 1, 1000), "passive -> active: held AAW request accepted");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+
+    /* the car's own software registers the iPhone's service after us (BTAS_IAP coded): it stays the car's */
+    begin_passive(up);
+    g_coded = 1;
+    touch(NBT_BT_WAIT);
+    touch(AA_BT_ACTIVE_FILE);
+    until(&g_iap_asked, 1, 6000);
+    ok &= check(g_iap_ours == 2 && !g_iap_asked && g_tab[1], "BTAS_IAP coded, we were first: left to the car");
+    finish();
+
+    /* the cable and back: the iPhone asked like after a fresh start, whatever failed before */
+    begin_passive(up);
+    ask_of("02:1A:2B:3C:4D:5F")->fails = 5;
+    ask_of("02:1A:2B:3C:4D:5F")->next = now_ms() + 60000;
+    ask_of("02:1A:2B:3C:4D:5F")->seen = 1;
+    touch(NBT_BT_WAIT);
+    touch(AA_BT_ACTIVE_FILE);
+    ok &= check(until(&g_iap_asked, 1, 8000) && g_iap_ours == 1 && !g_crashes,
+                "passive -> active: the iPhone's service registered, the iPhone asked without the old wait");
+    finish();
+
+    /* Android let down while passive (the wired session): the service made anew once active, access point or not */
+    begin_passive(0);
+    phone_asks("02:1A:2B:3C:4D:5F");
+    g_request_at -= 13000;
+    aa_bt_tick();
+    touch(AA_BT_ACTIVE_FILE);
+    ok &= check(!g_request[0] && until(&g_renewals, 1, 1000), "passive -> active: a phone let down gets the service anew at once");
+    finish();
+
+    /* /dev/scp_pss is there before the stack answers */
+    g_mute = 1;
+    unlink(AA_BT_ACTIVE_FILE);
+    g_name[0] = g_name[1] = g_tab[0] = g_tab[1] = 0;
+    alarm(60);
+    aa_bt_start(5277);
+    until(&g_ready, 1, 2000);
+    g_mute = 0;
+    ok &= check(until(&g_ready, 1, 15000) && g_tab[1], "a stack that answers nothing at first: registered once it does");
+    finish();
+
+    /* active -> passive while iAP1 is open: disconnects handle 8 and keeps AAW registered */
+    g_iap_opens = 1;
+    g_closed = g_got_dereg = 0;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 1, 8000);
+    until(&g_iap_handle, 8, 1000);
+    ok &= check(g_iap_handle == 8, "passive transition: iAP link open");
+    unlink(AA_BT_ACTIVE_FILE);
+    ok &= check(until(&g_closed, 1, 2000) && g_tab[1] && !g_out && !g_got_dereg,
+                "passive transition: iAP link disconnected, AAW stays registered");
+    finish();
+    g_iap_opens = 0;
+    unlink(NBT_BT_WAIT);
+    unlink(AA_BT_PHONE_FILE);
+    unlink(AA_BT_ACTIVE_FILE);
     return ok;
 }
 

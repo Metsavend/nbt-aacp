@@ -86,6 +86,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **A phone on the cable that isn't ticked: the screen says so,** and where to tick it, instead of "No phone connected"
   (kaiserdj, #414): car (MINI F56).
+- **Wireless Android Auto: the phone finds us from the car's start on.** The service it looks for on Bluetooth came only when our
+  wireless started, and a phone that was connected to the car by then never asked for it (#394). It is there as long as a phone
+  is ticked for wireless now, also while one is on the cable (kaiserdj, #411): car (MINI F56). When wireless starts, phones
+  turned away before are asked again at once, and the iPhone's service waits until then: host.
 - **The navigation voice no longer stutters with "Mute audio when announcing navigation" ticked (CarPlay).** On F3 it was written 2
   to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
   OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were

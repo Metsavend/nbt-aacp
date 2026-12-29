@@ -64,8 +64,11 @@ head unit coded `BTAS_IAP` = `aktiv`. A car that is coded so keeps working: the 
 
 ## How a session goes
 
-1. native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
-   `nbt_iapgate`, `nbt_btlink`, then `nbt_wifi`, then `nbt_carplay --wireless-local`.
+1. While a phone is ticked for wireless, native_service runs `nbt_btlink` from the car's start on. It is passive at first:
+   only the Android Auto service (`AAW`) is registered, and no phone is asked or answered.
+   native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
+   `nbt_iapgate`, makes `nbt_btlink` active (the iPhone's service too), then starts `nbt_wifi` and
+   `nbt_carplay --wireless-local`.
 2. nbt_wifi: firmware checked (size, SHA-256) and loaded, radio on channel 36, beacons; WL_LINK_UP to nbt_carplay
    (SSID, passphrase, channel, BSSID, our address).
 3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW 56985"._airplay._tcp` (the car's name, as its Wi-Fi and Bluetooth) (the TXT keys the
@@ -306,8 +309,8 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (System > Developer Opt
   lines are rtw88's own messages.
 - `iapgate.log` (nbt_iapgate): `in front of /dev/IAP1: passing it to nbt_carplay only`, then one line per open
   (`passed on` / `refused`, the process and pid).
-- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: ours` (both services with the car's
-  Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
+- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: not yet (passive)`, then
+  `IAP_BT_REGISTERED active: ours` once wireless starts (the two services with the car's Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
   (with the stack's error), `AA_BT_SERVICE_REQUEST` / `AA_BT_CONNECTED` (an Android phone). No names, no addresses.
 - `carplay-N.log` (nbt_carplay): `wifi-link:` (the socket, the access point, the iPhone on our Wi-Fi, its DHCP
   address), `mdns:` / `invite:`, `bt:` (`/dev/IAP1`), `iap2-bt:`, `airplay:` as in board mode.

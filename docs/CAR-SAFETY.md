@@ -48,8 +48,9 @@ and prints the others.
 
 Never: natp, io-nme, HmiMain3D, WalServer or any other stock process (docs/DEVELOPMENT.md, safety rules).
 
-**nbt_btlink** (the same mode) registers two services with the car's Bluetooth stack (memory only, taken back when it
-ends; the car's own registrations are not touched) and opens links to phones ticked for wireless only. It never closes the
+**nbt_btlink** (the same mode, only while a phone is ticked for wireless) registers two services with the car's Bluetooth
+stack (memory only, taken back when it ends; the car's own registrations are not touched, and the iPhone's service is
+registered only when wireless starts, so a car coded for its own comes first) and opens links to phones ticked for wireless only. It never closes the
 stack (`BSS_GAP_Close`).
 
 **nbt_iapgate** (local wireless mode, docs/WIRELESS-LOCAL-WIFI.md) stops no process but **refuses stock processes the
