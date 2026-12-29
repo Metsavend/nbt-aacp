@@ -658,11 +658,15 @@ static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, c
 /* 2GIS CarPlay speed camera badge detector:
  * When approaching a speed camera, 2GIS draws a high-contrast monochrome camera glyph (camera body + lens + radar
  * waves) centered directly on the bottom rim of the circular speedometer located to the bottom-left of the speed
- * limit sign (sign_cx, sign_cy, sign_ry). Locked to the detected speed sign geometry so Waze/Maps never trigger it. */
+ * limit sign (sign_cx, sign_cy, sign_ry). Locked to the detected speed sign geometry so Waze/Maps never trigger it.
+ * Also sets *out_is_2gis = 1 whenever the 2GIS top-right speedometer widget is confirmed, so Waze-specific orange/blue
+ * alert detectors (sli_detect_alert / sli_detect_card) are suppressed in 2GIS (eliminating false alerts on 2GIS
+ * orange Home/Work map pins, orange/red traffic jam roads, and blue parking zones). */
 static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
-                                  int sign_cx, int sign_cy, int sign_ry, int x_aspect_q8)
+                                  int sign_cx, int sign_cy, int sign_ry, int x_aspect_q8, int* out_is_2gis)
 {
-    if (sign_ry < 13 || sign_ry > 42)
+    if (out_is_2gis) *out_is_2gis = 0;
+    if (sign_ry < 13 || sign_ry > 42 || sign_cx < (w * 65) / 100)
         return 0;
     const int rx = (sign_ry * 256) / x_aspect_q8;
     /* 2GIS speedometer center relative to speed limit sign: ~1.45*rx left, ~1.15*ry down, radius ~1.38*ry */
@@ -673,8 +677,8 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
     if (mx - mr < 6 || mx + mr >= w - 6 || my - mr < 4 || cam_y + (sign_ry / 2) >= h - 4)
         return 0;
 
-    /* Verify a 2GIS speedometer disc exists at (mx, my): sample 8 interior points around radius 0.65*mr;
-     * in day mode they are bright white (Y >= 195), in night mode dark charcoal (Y <= 55). */
+    /* Verify a 2GIS speedometer disc exists at (mx, my): sample 8 interior points around radius 0.62*mr;
+     * in day mode they are bright white (Y >= 190), in night mode dark charcoal (Y <= 60). */
     int bright = 0, dark = 0;
     static const int off8[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {0, 0}};
     for (int i = 0; i < 8; ++i) {
@@ -687,6 +691,26 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
     if (bright < 6 && dark < 6)
         return 0;
     const int is_dark_ui = (dark >= 6);
+
+    /* Confirm the speedometer's circular rim exists (at least 2 of 3 non-camera cardinal sides have a contrasting
+     * ring pixel around radius 0.92..1.08*mr) so plain map background never sets is_2gis. */
+    int rim_sides = 0;
+    static const int rim3[3][2] = {{-1, 0}, {1, 0}, {0, -1}};
+    for (int i = 0; i < 3; ++i) {
+        int found = 0;
+        for (int dr = -3; dr <= 3 && !found; ++dr) {
+            const int sx = mx + rim3[i][0] * (mr + dr);
+            const int sy = my + rim3[i][1] * (mr + dr);
+            if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+            const int yv = yp[sy * ystride + sx];
+            if (is_dark_ui ? (yv >= 95) : (yv <= 155))
+                found = 1;
+        }
+        rim_sides += found;
+    }
+    if (rim_sides < 2)
+        return 0;
+    if (out_is_2gis) *out_is_2gis = 1;
 
     /* Inspect the camera badge box on the bottom rim of the speedometer: (mx +- 0.35*rx, cam_y +- 0.45*ry).
      * Without a camera, the rim is clean (1-2 vertical luminance transitions); with the 2GIS camera icon + lens +
@@ -1060,9 +1084,22 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
         best_speed = sli_read_pulse(yp, ystride, up, vp, uvstride, w, act_h, x_aspect_q8, &conf);
         sli_pulse_read = best_speed > 0;
     }
-    *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry) ||
-                 sli_detect_card(yp, ystride, up, vp, uvstride, w, act_h) ||
-                 (best_speed > 0 && sli_detect_2gis_camera(yp, ystride, w, act_h, best_cx, best_cy, best_ry, x_aspect_q8));
+    static int sli_2gis_hold = 0;
+    int is_2gis = 0;
+    const int cam_2gis = (best_speed > 0 && !sli_pulse_read)
+                             ? sli_detect_2gis_camera(yp, ystride, w, act_h, best_cx, best_cy, best_ry, x_aspect_q8, &is_2gis)
+                             : 0;
+    if (is_2gis)
+        sli_2gis_hold = 10;   /* ~5 s bridge across transient speed-sign occlusion */
+    else if (sli_2gis_hold > 0)
+        --sli_2gis_hold;
+    if (is_2gis || sli_2gis_hold > 0) {
+        /* 2GIS UI active: rely strictly on the 2GIS speedometer camera badge; never fire Waze orange/blue map detectors */
+        *out_alert = cam_2gis;
+    } else {
+        *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry) ||
+                     sli_detect_card(yp, ystride, up, vp, uvstride, w, act_h);
+    }
     return best_speed;
 }
 
