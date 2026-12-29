@@ -27,6 +27,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "wifi_usb.h"
+#include "../remote/nv_read.h"
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));   /* nbt_wifi.c */
 
@@ -55,6 +56,8 @@ struct wusb {
     unsigned nout;
     volatile int gone;
     volatile int wedged;
+    volatile unsigned sent;   /* transfers out since something last came in, at `heard` */
+    long long heard;
 };
 
 static struct usbd_connection* g_conn;
@@ -406,6 +409,7 @@ int wusb_out(struct wusb* u, unsigned i, const void* buf, unsigned n, unsigned m
     pthread_mutex_lock(&u->out[i].xm);
     rc = xfer(u, &u->out[i], buf, n, ms, &actual);
     pthread_mutex_unlock(&u->out[i].xm);
+    u->sent += !rc;
     return rc ? rc : actual == n ? 0 : EIO;
 }
 
@@ -420,18 +424,42 @@ static int read_start(struct pipe* p, unsigned n)
     return rc;
 }
 
+static long long mono_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
 int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
 {
     struct pipe* p = &u->in;
     unsigned char* got;
     unsigned actual, bad;
+    if (!u->heard) {   /* the first read: the firmware went out before it */
+        u->heard = mono_ms();
+        u->sent = 0;
+    }
     if (n > p->size || g_closing || (!p->pending && (u->gone || read_start(p, n) != EOK))) {
         if (!u->gone)
             usleep(50000);   /* an error: not at once again */
         return u->gone ? -1 : 0;
     }
-    if (!wait_done(p, ms))
-        return 0;   /* still with the stack: the next call waits for it */
+    if (!wait_done(p, ms)) {
+        if (u->sent < 5 || mono_ms() - u->heard < 3000)
+            return 0;   /* still with the stack: the next call waits for it */
+        /* the stack can lose a read: an RTL8812BU brought nothing from one moment to the next, not one frame in 125 s, while
+         * sending went on, until it was unplugged (mecombat's log 2026-12-27, wifi.log 3625 to 3750; discussion 268) */
+        say("usb: nothing came in for 3 s while sending: the read is taken back and given again");
+        usbd_abort_pipe(p->pipe);
+        if (!wait_done(p, 2000)) {
+            say("usb: the read did not end after its abort (pipe wedged: resetting)");
+            u->wedged = 1;
+            return 0;
+        }
+    }
+    u->sent = 0;
+    u->heard = mono_ms();
     p->pending = 0;
     actual = p->actual < n ? p->actual : n;
     bad = p->status & (USBD_STATUS_CMP_ERR | USBD_STATUS_ABORTED);
@@ -445,7 +473,7 @@ int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
     p->next = got;
     if (!u->gone && !g_closing)
         read_start(p, n);   /* refused: the next call tries it again */
-    memcpy(buf, got, actual);
+    nv_copy(buf, got, actual);
     return (int)actual;
 }
 

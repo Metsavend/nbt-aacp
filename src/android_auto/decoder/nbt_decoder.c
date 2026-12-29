@@ -452,7 +452,7 @@ static void display_sync(void);
  * picture); out_h = the height of those buffers (the window shows a whole buffer), h for the whole picture */
 static void car_release(int streamed);
 static unsigned long g_turn;       /* the stream's buffer for the next picture */
-static int g_handed_back;          /* a stream of this process was closed before (stream_back) */
+static int g_handed_back;          /* a stream of this process was closed before */
 enum { CVIDEO_CAPTURE_AT = 0x5c };
 
 static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, const struct rect* source,
@@ -500,7 +500,7 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
     nv_unlock(nvl);
     if (r < 0) {
         say("video: VideoStreamCreate failed 0x%08x", r);
-        car_release(0);
+        car_release(-1);
         return -1;
     }
     const struct rect all = {0, 0, (uint32_t)w, (uint32_t)h};
@@ -553,13 +553,22 @@ static void window_set(int show)
  * restart the service, plug it in: the next nbt_decoder's stream (same id) showed garbage and the head unit went
  * down. streamed: 1 VideoStreamCreate worked; 2 and the program goes on (stream_back): in the order of BMW's own
  * dev-nvideocapture then, the buffers back from the window server first. Without that the next stream stopped after a few
- * pictures (VideoDecode 0x80110053; PCichowczyc's F11, discussion 120) */
+ * pictures (VideoDecode 0x80110053; PCichowczyc's F11, discussion 120). -1 VideoStreamCreate failed, maybe only because it took
+ * longer than decoder.timeout: the library goes on with it and reads our buffers. VideoClose waits for that, so it comes first
+ * (2012 software, MrMobbss's F10, issue 348: eight cores alike, with buffers[0] already 0) */
 static void car_release(int streamed)
 {
     void* nv = g_car.nv;
     int r1 = 0, r2 = 0, r3 = 0;
     const int nvl = nv_lock();
-    if (streamed == 2)
+    if (streamed < 0) {
+        r3 = ((nv_handle_fn)nv_method(nv, NV_CLOSE))(nv, g_car.stream);
+        if (r3 < 0) {
+            say("video: VideoStreamCreate still runs (close 0x%08x), ending", r3);
+            _exit(3);
+        }
+        g_car.stream = 0;
+    } else if (streamed == 2)
         ((nv_handle_fn)nv_method(nv, NV_STREAM_FLUSH))(nv, g_car.stream);
     else if (streamed)
         r1 = ((nv_handle_fn)nv_method(nv, NV_STREAM_DESTROY))(nv, g_car.stream);
@@ -577,6 +586,7 @@ static void car_release(int streamed)
     nv_unlock(nvl);
     g_car.stream = 0;
     g_car.ready = 0;
+    g_handed_back = 1;
     say("video: stream closed (stream 0x%08x, buffers 0x%08x, close 0x%08x)", r1, r2, r3);
 }
 
@@ -1163,12 +1173,18 @@ static int shape_samples(int col, int row, double inset)
         }
     return in;
 }
+/* sampled only at the corners: between them a pixel is as the one before it, or above it. Every pixel sampled took 0.5 to
+ * 0.7 s, with the picture waiting for it at each return from a camera (logs 2026-12-26, 2026-12-28) */
 static void corner_mask(void)
 {
-    for (int row = 0; row < g_panel.h; ++row)
-        for (int col = 0; col < g_panel.w; ++col) {
-            g_corner[row * g_panel.w + col] = (uint8_t)(shape_samples(col, row, 0) * 255 / 16);
-            g_inner[row * g_panel.w + col] = (uint8_t)(shape_samples(col, row, 1) * 255 / 16);
+    const int W = g_panel.w, H = g_panel.h;
+    for (int row = 0; row < H; ++row)
+        for (int col = 0; col < W; ++col) {
+            const int i = row * W + col, back = col > PANEL_RADIUS && col < W - PANEL_RADIUS   ? 1
+                                                : row > PANEL_RADIUS && row < H - PANEL_RADIUS ? W
+                                                                                               : 0;
+            g_corner[i] = back ? g_corner[i - back] : (uint8_t)(shape_samples(col, row, 0) * 255 / 16);
+            g_inner[i] = back ? g_inner[i - back] : (uint8_t)(shape_samples(col, row, 1) * 255 / 16);
         }
 }
 
@@ -1623,7 +1639,7 @@ static void box_take(void)
 
 /* ---- the volume popup (user 2026-11-27) ----
  * iDrive's own volume popup is behind Android Auto's / CarPlay's picture, so ours is drawn into it: a small bar at the
- * top, clear of the phone's navigation bar, in the look of the phone's own (nbt_volume_aa.h), light in the car's day.
+ * top, clear of the phone's navigation bar, in the look of the phone's own (nbt_volume_aa.h), Android Auto's light in the car's day.
  * The level comes from /fs/ram3/nbt-aa-volume, one line "<number> <level> <maximum> <muted 0/1> <type>", written by
  * nbt_knob from the audio master's volume status (MOST 20/00 C08) on every step (the number counts up, so the same
  * level again, at the maximum, shows the popup too). Type 2 = the call's volume (the keys during a call, car 2026-12-01).
@@ -1674,6 +1690,8 @@ static void vol_draw(void)
         vaa_base(&is.g, is.muted, is.type, base);
     was = is;
     memcpy(g_vol_px, base, (size_t)is.g.w * is.g.h);
+    if (g_carplay && !g_vol.muted && g_vol.max > 0)
+        vaa_percent(&is.g, (g_vol.level * 100 + g_vol.max / 2) / g_vol.max, g_vol_px);
     vaa_bar_at(&is.g, g_vol.disp_fill >> 4, g_vol_px);
 }
 
@@ -1859,7 +1877,7 @@ static void vol_policy(long long now)
                 g_vol.muted = muted;
                 g_vol.type = type;
                 if (g_vol.fade == 0) {
-                    g_vol_day = vol_day();   /* its colours, this time */
+                    g_vol_day = !g_carplay && vol_day();   /* its colours, this time (CarPlay's look has one set) */
                     g_vol.disp_fill = vol_target() * 16;
                     g_vol.fade = 1;
                     g_vol.until = now;
@@ -3888,7 +3906,6 @@ static void stream_back(void)
     g_win.shown = 0;
     g_win.last_picture = 0;
     car_release(2);
-    g_handed_back = 1;
     g_hw.active = 0;
     g_hw.reconf_first = 1;
     display_resume();

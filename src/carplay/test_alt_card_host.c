@@ -562,6 +562,29 @@ static void test_publish(void)
     check("publish: then a card", alt_pub_tick(&p, 900, 0));
     check("publish: the end clears ours", alt_pub_end(&p));
 
+    /* the iPhone's own guidance stops for a moment at a new route: its app's card is not Waze's (discussion 445) */
+    memset(&p, 0, sizeof(p));
+    struct ac_result foreign = card(AC_UNKNOWN, "300", ""), words = none;
+    words.status = AC_OTHER;
+    alt_pub_reading(&p, &foreign, 0);
+    check("new route: nothing while it guides", !alt_pub_tick(&p, 5000, 1));
+    check("new route: a card with an icon not known is not taken", !alt_pub_tick(&p, 5100, 0) && !alt_pub_tick(&p, 6900, 0) &&
+          !alt_pub_tick(&p, 60000, 0) && !p.ours);
+    check("new route: it guides again", !alt_pub_tick(&p, 60100, 1));
+    alt_pub_reading(&p, &a, 61000);
+    check("then Waze: its card once it stood", !alt_pub_tick(&p, 61200, 0) && alt_pub_tick(&p, 61300, 0) && alt_same(&p.shown, &a));
+    alt_pub_reading(&p, &foreign, 62000);
+    check("then Waze: an icon not known is shown as before", alt_pub_tick(&p, 63500, 0) && alt_same(&p.shown, &foreign));
+    alt_pub_reading(&p, &a, 64000);
+    alt_pub_tick(&p, 64300, 0);
+    check("Waze's card, then the iPhone's own guidance", p.ours && !alt_pub_tick(&p, 65000, 1) && !p.ours);
+    alt_pub_reading(&p, &words, 65100);
+    check("new route: words without a card do not bring Waze's old card back", !alt_pub_tick(&p, 66000, 0) &&
+          !alt_pub_tick(&p, 80000, 0) && !p.ours);
+    alt_pub_tick(&p, 80100, 1);
+    alt_pub_reading(&p, &a, 81000);
+    check("Waze again, the same card as before", alt_pub_tick(&p, 81300, 0) && alt_same(&p.shown, &a) && p.ours);
+
     /* a roundabout with its exit's number says not which way round: as the last one shown that did (discussion 327) */
     memset(&p, 0, sizeof(p));
     struct ac_result num = card(34, "300", "Ring Rd"), left = card(32, "200", "First St"), right = card(34, "100", "Second St");

@@ -574,6 +574,7 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
         }
         if (peer_fd >= 0) {
             unlink(NBT_AA_PHONE);   /* it came: from here on this is a session */
+            send_record(WL_SESSION, "\1", 1);
             aa_tcp_setup_session(peer_fd);
             rc = nbt_video_capture_run(aa_tcp_transfer, &peer_fd, prefix ? prefix : "/fs/ram3/nbt-aa-wifi");
             aa_tcp_close(peer_fd);

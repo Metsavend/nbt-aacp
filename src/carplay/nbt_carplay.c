@@ -116,7 +116,7 @@ static void* gone_watch(void* arg)
 static void* watch(void* arg)
 {
     long long idle_since = 0;
-    int seen = 0;
+    int seen = 0, session = 0;
     (void)arg;
     while (!g_stop) {
         if (g_reached_at && ms_now() - g_reached_at >= g_opt.seconds * 1000LL) {
@@ -131,6 +131,8 @@ static void* watch(void* arg)
         }
         if (g_opt.wireless_local && !airplay_sessions())
             wifi_link_hang_up_old();
+        else if (g_opt.wireless_local && !session)
+            wifi_link_session(session = 1);
         airplay_night_poll();
         audio_gain_poll();
         location_poll();

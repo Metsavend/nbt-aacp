@@ -113,6 +113,7 @@ struct ap {
     int five_ghz;
     struct ap_sta sta;               /* one station */
     int tim_bit;                     /* the TIM in the beacon has the station's AID set */
+    long long keep_until;            /* no other station takes the connected one's place before that (ap_keep) */
     unsigned long long rx_mgmt, rx_data, rx_other;
 };
 
@@ -125,6 +126,9 @@ void ap_from_stack(struct ap* ap, const unsigned char* eth, unsigned n);        
 void ap_ba_tick(struct ap* ap);   /* every 20 ms when BA is active: flush reorder gaps older than AP_BA_TIMEOUT_MS */
 void ap_tick(struct ap* ap);      /* every 100 ms or so: EAPOL retries, BA timeouts, the station's silence */
 void ap_deauth(struct ap* ap, unsigned reason);   /* the station (if any) */
+/* the connected station keeps its place that long from now (-1: until the next call) */
+void ap_keep(struct ap* ap, long long ms);
+#define AP_KEEP_MS 15000      /* ... after it connected and after its session: a session takes 3 to 13 s to come (back) */
 #define AP_SILENCE_MS 60000   /* a station silent that long is taken as gone */
 
 #endif

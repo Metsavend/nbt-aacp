@@ -66,12 +66,41 @@ inline bool parkOpenCounts(bool inMacro, bool ourPageFocused)
     return !inMacro || ourPageFocused;
 }
 
+// after the parking display's off: iDrive shows our page but leaves it without the focus, so the picture does not come. 2012
+// software (MrMobbss's F10, NBT_A12201I, issue 348): visible 0.04 s before the off and no focus for 54 s, until a show request;
+// with one after 0.5 s it was there 0.16 s later. On the 2014 F10 the two come 2 to 4 ms apart.
+inline bool parkReturnWithoutFocus(bool ourPageVisible, bool ourPageFocused, long long msSinceOff)
+{
+    return ourPageVisible && !ourPageFocused && msSinceOff >= 500;
+}
+
 // a button asks for our page (nbt_knob's show request: a redirected MEDIA / TEL / NAV, a long BACK) while the side view or
 // night vision counts as on: over. Neither says so when the driver leaves it with MENU, and every press was dropped until our
 // page came up another way (harryberlin's F11, discussion 293: 355.231 to 374.913). Never the rear camera's display.
 inline bool buttonEndsCamera(bool pdcOn, bool sideOnly, const char* why)
 {
     return pdcOn && sideOnly && (!strncmp(why, "redirec", 7) || !strncmp(why, "back", 4));   // why: 7 characters are read
+}
+
+// MENU while a camera display counts as on and our page is not in front: the driver left it for iDrive's menu, the rear
+// camera too. Car F11 (discussion 230, build 174): MENU at 305.730, BMW's video closed at 305.792, but PDCStatus stayed 1
+// until 316.949 and three NAV presses did nothing (308.827, 313.442, 315.421); and after MENU at 484.255 and 508.152 the
+// close of the next camera brought our page although iDrive's menu had been under it. So the camera is over and so is the
+// way back. key: what nbt_knob wrote; pressedAt, openedAt: seconds (a MENU from before the display opened, or in the
+// same second, does not count).
+inline bool menuLeftCamera(bool pdcOn, bool ourPageFocused, const char* key, long pressedAt, long openedAt)
+{
+    return pdcOn && !ourPageFocused && !strncmp(key, "MENU", 4) && pressedAt > openedAt;
+}
+
+// the side view or night vision opens while the rear camera, itself opened over our page, is in front: iDrive still says the
+// application of our page then (the rear camera's is not set over it), so it is told the rear camera's first. Car F11
+// (discussion 230, build 174): side view at 449.128 with curApp=14, the rear camera's video closed at 449.193 and the next one
+// came only at 461.762, after the car had opened it again; with a camera's application active it took 0.6 and 1.0 s (495.023,
+// 512.300). Seen once: the cause is likely, not proven.
+inline bool rearUnderNext(bool isPark, bool pdcOn, bool sideOnly, bool savedHold, bool inMacro, bool ourPageFocused)
+{
+    return !isPark && pdcOn && !sideOnly && savedHold && !inMacro && !ourPageFocused;
 }
 
 // our page got the focus while the parking assistant counts as on: over when it has been on for kPdcFocusMinMs, in R

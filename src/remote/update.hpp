@@ -1,11 +1,10 @@
-// update.hpp - a new version of NBT Android Auto / CarPlay from the web page, out of the Windows installer itself, installed as
+// update.hpp - a new version of NBT Android Auto / CarPlay from the web page, out of the installer itself, installed as
 // installer/nbt_aa_installer.py does over SSH.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
-// The installer (PyInstaller, one file) ends with a list of what is in it; the package's files are in there one by one, each
-// packed with zlib, with the manifest that names their targets, modes and SHA-256. The page reads the list and the manifest
-// (static/files_*.js) and sends only those: "NBTUPDATE2\n", "version <text>\n", a line "<mode> <size> <SHA-256> <packed size>
+// The installer is a zip with the package's files in payload/, with the manifest that names their targets, modes and SHA-256.
+// The page reads the zip's list and the manifest (static/files_*.js) and sends only those, each packed with zlib: "NBTUPDATE2\n", "version <text>\n", a line "<mode> <size> <SHA-256> <packed size>
 // <target>\n" for each file, an empty line, then the packed files one after the other. A target is {slot}/<name> or a path in
 // one of our two folders.
 //

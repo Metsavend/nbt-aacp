@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu. GNU GPL version 3 with the additional permission in NOTICE.md (GPLv3 parts). */
-/* Host test for nbt_picture_stale.h: time with our page off the screen does not count as "no picture".
+/* Host test for nbt_picture_stale.h: time with our page off the screen does not count as "no picture", and the
+ * phone goes away and back when a key frame was dropped.
  *   gcc -Wall -Wextra -o test_picture_stale_host test_picture_stale_host.c && ./test_picture_stale_host
  *
  * The two timelines are from a car's nbt_decoder log (JayJay3071/nbt-android-auto#152, 2026-12-13, times in ms since
@@ -35,8 +36,63 @@ static long stale_time(long long last_picture, long long away_from, long long aw
     return stale;
 }
 
+/* Android Auto and the side cameras (focus_next). The page is away from `from` to `to`; the decoder gave its stream back
+ * at `from`, drops what comes until the page is back and leaves DECODER_KEY at each drop. The phone sends pictures while
+ * it takes itself to be on screen and a key frame only when it goes on, 150 ms later; at `asks` it goes on by itself (NAV
+ * with the camera open, 0: never). Checked every 250 ms. old: the rule until 2026-12-28. Returns the ms from the page's
+ * return to the first key frame the decoder gets, -1 none in 100 s; *rounds: how often the phone was sent away */
+static long key_after(long from, long to, long asks, int old, int* rounds)
+{
+    int shown = 1, on = 1, key = 1;
+    long t, key_at = 0;
+    *rounds = 0;
+    for (t = from; t < to + 100000; t += 10) {
+        const int page = t >= to;
+        if (asks && t == asks && !on) {
+            on = 1;
+            key_at = t + 150;
+        }
+        if (on && !page)
+            key = 1;
+        if (on && page && key_at && t >= key_at && key_at >= to)
+            return t - to;
+        if ((t - from) % 250 == 0) {
+            int tell;
+            if (old) {
+                const int v = key && shown ? 0 : page;
+                tell = v != shown ? v : -1;
+            } else {
+                tell = focus_next(page, shown, on, key);
+            }
+            key = 0;
+            if (tell == 1 && !on)
+                key_at = t + 150;
+            if (tell == 0)
+                ++*rounds;
+            if (tell >= 0)
+                shown = on = tell;
+        }
+    }
+    return -1;
+}
+
 int main(void)
 {
+    /* harryberlin's log (discussion 230, 2026-12-28): side camera at 436.5 s, NAV at 450.7 s, the page at 454.9 s */
+    {
+        int r;
+        check(key_after(436500, 454880, 450740, 1, &r) == -1, "the old rule: no key frame after NAV with the camera open");
+        const long ms = key_after(436500, 454880, 450740, 0, &r);
+        check(ms >= 0 && ms <= 1000, "NAV with the camera open: a key frame within 1 s of the page");
+        check(key_after(436500, 454880, 454800, 0, &r) >= 0, "NAV just before the page: a key frame");
+        check(key_after(436500, 454880, 454870, 0, &r) >= 0, "NAV with the page: a key frame");
+        /* the usual return: no extra round */
+        const long was = key_after(436500, 454880, 0, 1, &r), is = key_after(436500, 454880, 0, 0, &r);
+        check(is == was && is >= 0 && r == 1, "back without NAV: as before, sent away once");
+        check(key_after(436500, 436640, 0, 0, &r) >= 0, "away for 0.14 s: a key frame");
+    }
+    check(focus_next(1, 1, 1, 0) == -1 && focus_next(0, 0, 0, 1) == -1, "nothing changed: nothing said");
+    check(focus_next(0, 0, 1, 0) == -1, "the phone on by itself, nothing dropped: left alone");
     /* back after 3.5 s: the last picture is 4.6 s old, the iPhone's key frame comes 0.95 s later. Before, the picture
      * was shown, taken away 0.44 s later as stale and shown again with the key frame: a flash of the page underneath */
     check(stale_time(332123, 333136, 336685, 332123, 337637) == 0, "back after 3.5 s: not stale until the key frame");

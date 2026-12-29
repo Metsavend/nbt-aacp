@@ -82,6 +82,17 @@ inline int px6wb(unsigned c) {
 // 190. What is wider loses its last letters (its first beside a picture). A few px less, for a letter drawn 1 px wider
 const int k6wbStreetPx = 298, k6wbStreetPxPicture = 205;
 
+// The 6WB and its HUD draw a letter their font lacks as '?' ("Đ??ng s? 1", discussion 422). BMW Type Global (KOMBI 16E6) has
+// à á ã â ă đ è é ê ì í ĩ ò ó õ ô ù ú ũ ý ỳ of Vietnamese; the rest goes without its tone mark, ơ and ư as o and u
+inline unsigned font6wb(unsigned c) {
+    static const wchar_t base[] = L"aa\xE2\xE2\xE2\xE2\xE2\x103\x103\x103\x103\x103" L"eee\xEA\xEA\xEA\xEA\xEA" L"ii"
+                                  L"oo\xF4\xF4\xF4\xF4\xF4" L"ooooo" L"uuuuuuu" L"yyyy";   // U+1EA0..1EF9, two (capital, small) each
+    const unsigned b = c == 0x1A0 || c == 0x1A1 ? 'o' : c == 0x1AF || c == 0x1B0 ? 'u' :
+                       c >= 0x1EA0 && c <= 0x1EF9 && c != 0x1EF2 && c != 0x1EF3 ? (unsigned)base[(c - 0x1EA0) / 2] : 0;
+    const bool capital = c == 0x1A0 || c == 0x1AF || (c >= 0x1EA0 && !(c & 1));
+    return !b ? c : !capital ? b : b == 0x103 ? 0x102 : b - 0x20;
+}
+
 typedef int (*Width)(unsigned);
 inline int width(const std::vector<unsigned>& s, size_t n, Width wide = width) { int w = 0; for (size_t i = 0; i < n; ++i) w += wide(s[i]); return w; }
 
@@ -120,7 +131,7 @@ inline std::vector<unsigned> fitStreet(std::vector<unsigned> s, int cols = 15, W
     {   // symbols out, spaces single, none at either end
         std::vector<unsigned> t;
         for (size_t i = 0; i < s.size(); ++i) {
-            const unsigned c = symbol(s[i]) ? ' ' : plain(s[i]);
+            const unsigned p = symbol(s[i]) ? ' ' : plain(s[i]), c = wide == px6wb ? font6wb(p) : p;
             if (c == ' ' && (t.empty() || t.back() == ' ')) continue;
             t.push_back(c);
         }

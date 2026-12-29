@@ -44,7 +44,10 @@ The amplifier's input on `f3` (`input_multich_0`) is 16-bit, 44.1 kHz, CD qualit
   and the level stage skip work they did before (the limiter's crossover, float to int of whole numbers), so at 0 dB
   the sound path costs less than before: on a PC, x87 build as for the NBT, wired CarPlay music about half, Android
   Auto music about 30 % less. A unit without SSE does the sums on the x87 unit (the filter then costs about 4 times
-  as much).
+  as much). Since 2026-12-28, while only music plays at 0 dB (nothing fades, ducks or speaks), it is copied from its
+  queue to the amplifier's buffer without the mix.
+- Wireless music starts with 500 ms in the queue, also after a pause or a skip: the iPhone sends 17 packets (395 ms)
+  at a time, and on 250 ms a lot that came a little late was a gap.
 - Calls keep their own path (the car's call audio).
 
 ## How it works

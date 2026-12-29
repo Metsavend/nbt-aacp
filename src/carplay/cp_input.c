@@ -63,7 +63,7 @@ static void media(unsigned code)
     airplay_hid(HID_MEDIA, &r, 1);
 }
 
-void input_media_key(unsigned code)   /* cp.h: the media HID now, 1 play, 2 pause */
+void input_media_key(unsigned code)   /* cp.h: the media HID now, 1 play, 2 pause, 7 repeat */
 {
     media(code);
 }

@@ -8,6 +8,7 @@
  * 1 Mbit/s for the beacon, set by the chip's descriptor), data at HT MCS 7 to an HT station (short GI when it offers
  * it), else OFDM 54; the chip falls back by itself after failed tries.
  */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -309,6 +310,11 @@ void ap_deauth(struct ap* ap, unsigned reason)
     sta_left(ap, reason, "deauthenticated by us");
 }
 
+void ap_keep(struct ap* ap, long long ms)
+{
+    ap->keep_until = ms < 0 ? LLONG_MAX : now(ap) + ms;
+}
+
 /* ---- data frames out ---- */
 
 /* an 802.11 data frame from the DS to da (header, then SNAP + type + payload), encrypted when the keys are there;
@@ -548,6 +554,8 @@ static void eapol_in(struct ap* ap, const unsigned char* e, unsigned n)
         s->state = 3;
         s->tx_pn = 0;
         s->rx_pn_valid = 0;
+        if (ap->keep_until < now(ap) + AP_KEEP_MS)   /* not when it connects again within its session */
+            ap_keep(ap, AP_KEEP_MS);
         say(ap, "%s connected (WPA2, AID %u)", mac_text(s->mac, m), s->aid);
         if (ap->io.event)
             ap->io.event(ap->io.ctx, AP_CONNECTED, s->mac, s->aid);
@@ -608,8 +616,8 @@ static void auth_req(struct ap* ap, const unsigned char* f, unsigned n)
         return;
     if (alg != 0)
         status = 13;   /* algorithm not supported (SAE, shared key) */
-    else if (s->state == 3 && memcmp(s->mac, f + 10, 6)) {
-        /* Keep the WPA2 peer until it leaves or ap_tick expires it. */
+    else if (s->state == 3 && now(ap) < ap->keep_until && memcmp(s->mac, f + 10, 6)) {
+        /* Keep the WPA2 peer while its session runs (ap_keep), until it leaves or ap_tick expires it. */
         say(ap, "busy: keeping connected station, refusing another");
         status = 1;
     } else if (s->state && memcmp(s->mac, f + 10, 6)) {

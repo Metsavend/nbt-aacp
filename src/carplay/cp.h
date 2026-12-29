@@ -240,7 +240,7 @@ extern volatile int audio_playing;   /* the iPhone's playback state (iAP2 NowPla
 extern volatile long long audio_key_ms;   /* the last media key from nbt_knob (cp_input.c): play after a call stops */
 void audio_set_playing(int playing); /* cp_iap2.c, from NowPlaying */
 void audio_call_state(int on);        /* cp_iap2.c: the iPhone has a call (1) / none (0) */
-void input_media_key(unsigned code);  /* cp_input.c: the media HID now (1 play, 2 pause) */
+void input_media_key(unsigned code);  /* cp_input.c: the media HID now (1 play, 2 pause, 7 repeat) */
 void audio_media_pause(void);        /* a pause key: queued media dropped, arriving media ignored until playing again */
 void audio_media_resume(void);       /* a play key: media taken again at once */
 void audio_main_audio_active(void);  /* cp_airplay.c: modesChanged gave MainAudio to the iPhone */
@@ -278,6 +278,7 @@ void wifi_link_ask(void);                                /* an ARP request for t
 void wifi_link_hang_up(void);                            /* the end: the iPhone's TCP connections reset, and kept for ... */
 void wifi_link_hang_up_old(void);                        /* ... the next run: reset again once the iPhone is heard */
 void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
+void wifi_link_session(int on);                          /* nbt_wifi: the iPhone keeps its place on the Wi-Fi (0: not) */
 /* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
 int bt_open(void);                                       /* 0 = open (a reader thread runs), -2 = EBUSY, -1 = other */
 int bt_write(void* ctx, const unsigned char* b, unsigned n);

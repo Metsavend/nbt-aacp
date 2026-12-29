@@ -4,6 +4,7 @@
  */
 #ifndef NBT_REMOTE_NV_READ_H
 #define NBT_REMOTE_NV_READ_H
+#include <string.h>
 
 #ifdef __SSE__
 #define NV_READ_XMM , "xmm0", "xmm1", "xmm2", "xmm3"
@@ -41,6 +42,16 @@ static inline void nv_read16(void* to, const void* from, unsigned long n)
         to = (char*)to + 64;
         from = (const char*)from + 64;
     }
+}
+/* the same from any address and of any length: what a USB transfer brought (usbd_alloc's memory is not cached either) */
+static inline void nv_copy(void* to, const void* from, unsigned long n)
+{
+    unsigned long head = -(unsigned long)from & 15, body;
+    if (head > n) head = n;
+    body = (n - head) & ~63UL;
+    memcpy(to, from, head);
+    nv_read16((char*)to + head, (const char*)from + head, body);
+    memcpy((char*)to + head + body, (const char*)from + head + body, n - head - body);
 }
 /* what the caches have of it goes: the next read is from the memory */
 static inline void nv_forget(const void* at, unsigned long n)

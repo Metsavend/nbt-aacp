@@ -171,7 +171,7 @@ const char* const kTuiKey="/fs/ram3/nbt-aa-tuikey";
 const char* const kRekey="/fs/ram3/nbt-aa-rekey";
 const char* const kBackHeld="/fs/ram3/nbt-aa-back-held";   // nbt_knob: the long BACK that opened our page is still down
 const unsigned kHoldState=13, kFocus=1, kVisible=11;
-// The page (rules_patch.hpp, kPageHint) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
+// The page (rules_patch.hpp, phonePage) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
 // line, and in grey what OPTION and a long BACK do (848, 987).
 const unsigned kHoldStatusModel=761;
 // The session's stage (user 2026-12-07): while native_service's state is a session being set up (connecting, starting,
@@ -699,6 +699,7 @@ bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
+long g_pdcOpenAt=0;           // the last opening of a camera display, wall clock as a file's time (menuLeftCamera)
 int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
 bool g_sideOnly=false;        // the camera display that is open is the side view or night vision (buttonEndsCamera)
 volatile int g_appOver=0;     // a camera display: 1 opened, 2 our page is in front after it (setActiveApp)
@@ -715,6 +716,7 @@ void pdcOn(const char* why){
         plog(why,g_pdcFromAa?1:0);
     }
     g_pdcActive=true;
+    g_pdcOpenAt=(long)time(0);
     g_sideOnly=false;
     touch(kHidden);
 }
@@ -739,6 +741,19 @@ void pdcTakenOff(const char* why="parking assistant: our page has the focus, tak
     g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
     pdcFile(2);
     plog(why,g_gear);
+}
+// MENU on a camera display (pdc_state.hpp, menuLeftCamera): over, and its close does not bring our page
+void cameraMenuPoll(bool focused){
+    if(!g_pdcActive||focused)return;
+    struct stat st;
+    char key[8]={0};
+    const int fd=open(kLeave,O_RDONLY);
+    if(fd<0)return;
+    const bool ok=fstat(fd,&st)==0&&read(fd,key,sizeof(key)-1)>0;
+    close(fd);
+    if(!ok||!menuLeftCamera(g_pdcActive,focused,key,(long)st.st_mtime,g_pdcOpenAt))return;
+    g_oeMacroSavedHold=0;
+    pdcTakenOff("camera display left with MENU: taken as over, gear");
 }
 bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("sensors.PDCStatus",kPdcFile,v);
@@ -1382,9 +1397,10 @@ public:
         if(off&&holdFocused())holdView("hold state: full screen, session");
         return true;
     }
-    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame
-    bool arrive() {
-        arriving=!g_seeThrough?0:access(kBackHeld,F_OK)==0?2:1;
+    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame. Without the focus
+    // after that many looks it is the page on the right of another one (the controller pushed to the left): its lines back
+    bool arrive(int looks=1) {
+        arriving=!g_seeThrough?0:access(kBackHeld,F_OK)==0?looks+1:looks;
         return holdLines(running);
     }
     // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
@@ -1894,8 +1910,9 @@ public:
             }
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
-            // not where the picture comes straight back over iDrive's page: a show request, a call's screens
-            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
+            // not where the picture comes straight back over iDrive's page: a show request, a call's screens, PHONE's jump (also
+            // when nbt_knob's word of the press, kPhoneBack, is there but not read yet: 2 of 8 presses in mecombat's log, 268)
+            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&access(kPhoneBack,F_OK)!=0&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
         return true;
@@ -1925,9 +1942,13 @@ public:
         // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         if(e->holdFocused())return true;
-        if(visible){readStatus(&e->running);e->arrive();}
+        if(visible){readStatus(&e->running);e->arrive(6);e->keyWatch.start();}
         const bool was=access(kBehind,F_OK)==0;
-        if(!callCover(e->running,false))e->behind(visible);
+        // Our own BACK brings the page back (iDrive's jump at PHONE or a redirected key taken off): the picture is still in front
+        // (nbt_decoder hides it after 400 ms only) and stays there. Behind iDrive's window until the focus came, 1-6 ms later, it
+        // was a black flash at each press (mecombat's F33, discussion 268)
+        const bool ownBack=visible&&!g_pdcActive&&now_ms()-g_ownBackMs<1500;
+        if(!ownBack&&!callCover(e->running,false))e->behind(visible);
         if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
         return true;
     }
@@ -1983,7 +2004,13 @@ void callScreenStep(Entry* e,long long now,bool running) {
     }
     if(focused&&!g_cs.driver)g_cs.cpShown=true;
     if(g_backKeyAtMs)return;   // a BACK of ours on its way: judge after it
-    const bool phoneRecent=g_cs.phoneMs&&now-g_cs.phoneMs<2500;
+    // PHONE's jump over CarPlay comes off at once, as without a call (g_phoneJumpFromMs), also when the press hung up: it waited
+    // until the call was over for 1 s, and iDrive's page was there for 0.9 s (mecombat's F33, discussion 268)
+    if(g_cs.phoneMs&&now-g_cs.phoneMs<2500&&!g_cs.driver&&(call?g_cs.cpShown:g_cs.originCp)&&running&&!focused&&!g_pdcActive){
+        g_cs.phoneMs=0;
+        csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");
+        return;
+    }
     if(call){
         g_cs.noCallMs=0;
         if(g_cs.driver||!g_cs.cpShown){   // CarPlay not the call's screen: only a PHONE jump taken off again
@@ -1995,10 +2022,7 @@ void callScreenStep(Entry* e,long long now,bool running) {
         }
         if(running&&!focused&&!g_pdcActive){
             if(!g_cs.lostMs)g_cs.lostMs=now;
-            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){
-                if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");}
-                else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
-            }
+            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
         } else g_cs.lostMs=0;
         return;
     }
@@ -2019,11 +2043,8 @@ void callScreenStep(Entry* e,long long now,bool running) {
         if(age>=3000)g_cs.on=false;
         return;
     }
-    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended (or a PHONE jump) undone
-        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){
-            if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump at the hang-up: BACK to CarPlay");}
-            else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
-        }
+    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended undone
+        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
         if(age>=4000){g_cs.on=false;plog(focused?"call screen: done, CarPlay in front":"call screen: done",0);}
         return;
     }
@@ -2095,6 +2116,11 @@ void TargetPoll::run() {
             plog(e->holdFocused()?"parking assistant off: iDrive brought our page back":
                  "parking assistant off: iDrive did not bring our page back within 6 s",0);
             g_pdcReturnUntil=0;
+        }
+        if(g_pdcReturnUntil&&parkReturnWithoutFocus(e->holdVisible(),e->holdFocused(),now-(g_pdcReturnUntil-6000))){
+            g_pdcReturnUntil=0;
+            touch(kShowRequest);
+            plog("parking assistant off: iDrive shows our page without the focus -> show request",0);
         }
     }
     {   // iDrive's call screens (see kCall)
@@ -2257,6 +2283,7 @@ void TargetPoll::run() {
             }
         }else sessionShowSinceMs=0;
     }
+    cameraMenuPoll(e->holdFocused());   // before a button's request, which takes kLeave away
     if(!holdForKey&&!waitPicture&&access(kShowRequest,F_OK)==0&&!showTooEarly()&&unlink(kShowRequest)==0){
         if(!strncmp(showWhy,"call",4))plog("call screen: the ring brings CarPlay to the front",0);
         // NAV (car 2026-11-18): iDrive opens its navigation ~1.3 s after the key, after the show request has already
@@ -2293,9 +2320,9 @@ void TargetPoll::run() {
 void KeyWatch::start() { if(!pending&&e&&e->app&&!e->stopping){pending=true;e->app->post(this,100);} }
 void KeyWatch::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||!e->holdFocused())return;
+    if(!e||e->stopping||!e->app||(!e->holdFocused()&&!e->arriving))return;
     oeProcessLeaveBack(e);
-    if(unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
+    if(e->holdFocused()&&unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
         static bmw::Parcel* off=new bmw::Parcel(false);
         e->app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         touch(kRekey);
@@ -3301,6 +3328,35 @@ static void oeApplyRowLabelLocked(int kind){
     sigaction(SIGSEGV,&old,NULL);
 }
 
+// The page on the left of ours (its parent) is the Multimedia list, where our row is. iDrive had put it under the main menu
+// that only car-sharing cars have (our applicationType): an empty page in every other car (owner's F10, 2026-12-28).
+static void oeSetParentLocked(){
+    // the state manager's page of a StateId: the same code in the HmiMain3D of 2013 and 2014, at another slot (54, 56)
+    static const unsigned char kPageOf[17]={0x55,0x89,0xe5,0x56,0x53,0x8b,0x5d,0x0c,0x8b,0x45,0x08,0x8b,0x88,0xb4,0x01,0,0};
+    if(g_oeSelStateId<=0)return;
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_oeJump,1)==0){
+        const unsigned long ctx=g_oeSvcObj+(unsigned long)g_oeSvcCtxOff;
+        const unsigned long sm=((unsigned long(*)(unsigned long,int))(*(unsigned int*)(*(unsigned int*)ctx+16)))(ctx,10);
+        const unsigned int* const smVt=(const unsigned int*)*(unsigned int*)sm;
+        int slot=54;
+        while(slot<=56&&memcmp((const void*)smVt[slot],kPageOf,sizeof kPageOf)!=0)++slot;
+        const unsigned long page=slot<=56?((unsigned long(*)(unsigned long,unsigned long))smVt[slot])(sm,g_oeHoldHmiId):0;
+        const unsigned int* const vt=page?(const unsigned int*)*(unsigned int*)page:NULL;
+        const bool ours=vt&&strcmp((const char*)*(unsigned int*)(vt[-1]+4),"13CRhmiActivity")==0;
+        if(ours){
+            // vt[45]: its list of {next, -, StateId, parent}; vt[46]: the parent when none of a longer list is open
+            for(unsigned int* p=*((unsigned int**(*)(unsigned long))vt[45])(page);p;p=(unsigned int*)p[0])
+                if(p[2]==g_oeHoldHmiId)p[3]=(unsigned int)g_oeSelStateId;
+            ((void(*)(unsigned long,unsigned long,int))vt[46])(page,g_oeHoldHmiId,g_oeSelStateId);
+        }
+        plog(ours?"oe register: on the left of our page the Multimedia list [StateId]":"oe register: our page not found",g_oeSelStateId);
+    } else {
+        plog("oe register: fault while setting the page on the left of ours",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+}
+
 // Deferred registration + row label update (runs once integration has assigned our hold state's global HmiId).
 static void oeEnsureDeferredLocked(){
     if(!g_oeHooked)return;
@@ -3313,6 +3369,7 @@ static void oeEnsureDeferredLocked(){
         char msg[160];
         snprintf(msg,sizeof msg,"oe register: addMainTableState(cmd=%d, HmiId=%lu) + row visible",g_oeCmdId,g_oeHoldHmiId);
         plog(msg,0);
+        oeSetParentLocked();
     }
     const int kind=(g_phoneKind==1||g_phoneKind==2)?g_phoneKind:0;
     const int useKind=g_oeTitleHandles[kind]?kind:0;
@@ -3472,6 +3529,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
         // reset"); PDCStatus 1 from the car follows and changes nothing more. The side view and night vision over our
         // page count the same (pdc_state.hpp); no PDCStatus ends those: the close below or our page's focus does
+        const bool rearUnder=rearUnderNext(isPark,g_pdcActive,g_sideOnly,g_oeMacroSavedHold!=0,inMacro,entry.holdFocused());
         if(cameraDisplayOpening(macroApp,open,g_oeMacroApps,g_oeMacroSavedHold!=0)){
             const bool sideOnly=!isPark&&(!g_pdcActive||g_sideOnly);
             if(!g_pdcActive)pdcFile(1);
@@ -3482,6 +3540,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
         if(!inMacro)g_appBefore=curApp;
         if(g_pageEvent&&g_lumObj){g_appThread=pthread_self();g_appMs=now_ms();g_appOver=1;}
+        if(rearUnder&&g_pageEvent&&g_lumObj)setActiveApp(g_oeMacroApps[0]);
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
         if(overOurs)setActiveApp(macroApp);
@@ -4285,6 +4344,28 @@ static bool lockHook(unsigned long self,unsigned long app){
     }
     return ((bool(*)(unsigned long,unsigned long))g_lockOrig)(self,app);
 }
+// iDrive reads its rules file once, when it builds the first page of any app. With another plug-in before ours that was the
+// car's own file, without our page's rule (rulesLink). BMW's CRuleMaster reads again when the byte at 20 is 0 and keeps what it
+// has. On 2012 software it reads as it is made and has no such byte: not found, left alone.
+static void rulesAgain(const OeMap* maps,int n){
+    static const unsigned char kGet[]={0x55,0x89,0xe5,0x53,0x83,0xec,0x04,0x83,0x3d};   // the function that makes it on first use
+    for(int m=0;m<n;++m){
+        const unsigned char* p=(const unsigned char*)(unsigned long)maps[m].start,*e=(const unsigned char*)(unsigned long)maps[m].end;
+        if(!maps[m].x||maps[m].start>=0x10000000ULL)continue;
+        for(;(p=oeFindBytes(p,e-24,kGet,sizeof kGet))!=0;++p){
+            if(p[13]||p[14]!=0x75||memcmp(p+16,"\x83\xec\x0c\x6a\x18\xe8",6))continue;
+            const unsigned long at=*(const unsigned int*)(p+9),obj=oeInMaps(maps,n,at,0)?*(unsigned int*)at:0;
+            const unsigned long vt=oeInMaps(maps,n,obj,0)?*(unsigned int*)obj:0,ti=oeInRodata(maps,n,vt-4)?*(unsigned int*)(vt-4):0;
+            const unsigned long name=oeInRodata(maps,n,ti)?*(unsigned int*)(ti+4):0;
+            if(!oeInRodata(maps,n,name)||strcmp((const char*)name,"11CRuleMaster"))continue;
+            volatile unsigned char* const read=(volatile unsigned char*)(obj+20);
+            for(int i=0;i<50&&!*read;++i)usleep(20000);   // reading right now: until it is through
+            *read=0;
+            plog("rules: another app came first, iDrive reads them again",0);
+            return;
+        }
+    }
+}
 static bool speedLockTry(){   // false: a memory fault
     const long long t0=now_ms();
     OeMap* maps=(OeMap*)malloc(1024*sizeof *maps);
@@ -4314,6 +4395,7 @@ static bool speedLockTry(){   // false: a memory fault
             g_lockVtNew[2+slot]=(unsigned long)&lockHook;
             *(volatile unsigned int*)g_lockObj=(unsigned int)(unsigned long)&g_lockVtNew[2];
         }
+        rulesAgain(maps,n);
         char msg[160];
         snprintf(msg,sizeof msg,"speed lock: vtable 0x%lx, slot %d, object 0x%lx -> %s (%lld ms)",vt,slot,g_lockObj,
                  g_lockObj?"our app is let through":"left alone",now_ms()-t0);
@@ -4384,6 +4466,204 @@ static void oeSyncRowLabel(int kind){
     pthread_mutex_lock(&g_oeMu);
     oeApplyRowLabelLocked(want);
     pthread_mutex_unlock(&g_oeMu);
+}
+
+// --- One list: keep HmiMain3D from opening its own cluster list while our audio source is playing --------------------
+// CHmiInstrumentClusterApp keeps a table of per-mode list controllers (app + tableOff, 4 bytes per audio mode). When the
+// driver switches audio mode, openCurrentState() reads that mode's table slot; if the slot is 0 it returns before
+// showMenu(), so no BMW menu or list is opened and no 4 s close timer starts. With CarPlay (or Android Auto) as the
+// audio source, BMW's Online Entertainment list and ours would both be on screen. This hook zeroes the slot for the OE
+// mode so only our list (driven by nbt_knob) shows. The old slot pointer is kept and written back in destroy().
+// Everything is resolved at run time by name strings, Itanium RTTI and code patterns -- no build address or offset is
+// hard-coded for one version:
+//   class   RTTI name "24CHmiInstrumentClusterApp" -> its primary vtable
+//   table   the code right after `push "isModeAccessable %d"` holds `8b 84 b3 <disp32> 85 c0 74`
+//           (MOV EAX,[EBX+ESI*4+disp32]; TEST EAX,EAX; JZ): disp32 is the table offset, and it must occur once
+//   mode    the index of "CDMM_OE" in the mode-name table (an array of string pointers in .rodata)
+//   field   the current-mode field: the first `8b b3 <disp32>` after that push (openCurrentState's MOV ESI,[EBX+d])
+// The app object is found in writable memory by its vtable word, a sane mode and an object in its OE slot. While the slot
+// is still 0 (HmiMain3D has not filled the table yet) the hook tries again later. Once filled it writes 0. Any value
+// missing, found twice or out of range: one log line and nothing written. On by itself, no switch file.
+static sigjmp_buf g_olJump;
+static void olSegvGuard(int) { siglongjmp(g_olJump,1); }
+static pthread_mutex_t g_olMu=PTHREAD_MUTEX_INITIALIZER;
+static OeMap g_olMaps[1024];
+static unsigned long g_olVt=0;        // CHmiInstrumentClusterApp primary vtable (RTTI)
+static unsigned long g_olTableOff=0;  // controller table offset: slot = app + g_olTableOff + 4*mode
+static int g_olMode=-1;               // OE mode number (index of CDMM_OE in the name table)
+static unsigned long g_olCurOff=0;    // current-mode field offset in the app object
+static unsigned long g_olApp=0;       // the live app object
+static unsigned int g_olOld=0;        // the slot value before the write, for destroy()
+static bool g_olDone=false;           // written
+static bool g_olGiveUp=false;         // stop trying (unresolvable or ambiguous)
+static int g_olFails=0;               // tries that resolved nothing or ended in a fault: three, then no more
+static int g_olResolveFailLogged=0;
+
+// A word that points at a short NUL-terminated printable string (a mode-name table entry)
+static int olIsStrEntry(const OeMap* m,int n,unsigned long w){
+    if(w<0x1000||w>=0xc0000000ULL||!oeInMaps(m,n,w,0))return 0;
+    const unsigned char* p=(const unsigned char*)w;
+    int len=0;
+    while(len<40&&oeInMaps(m,n,(unsigned long)(p+len),0)){ if(p[len]==0)break; ++len; }
+    if(len==0||len>=40)return 0;
+    const unsigned char c=p[0];
+    return (c>='A'&&c<='Z')||(c>='a'&&c<='z');
+}
+
+// Resolve the four run-time values; cached once found. Returns 1 when all are present and sane.
+static int olResolve(const OeMap* m,int n){
+    if(g_olVt&&g_olTableOff&&g_olMode>=0&&g_olCurOff)return 1;
+    const long long t0=now_ms();
+    char msg[240]; int ok=0;
+    unsigned long vt=0,tableOff=0,curOff=0,entry=0; int tableHits=0,modeHits=0,mode=-1;
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_olJump,1)==0){
+        const unsigned long sCls=oeFindStr(m,n,"24CHmiInstrumentClusterApp");
+        if(sCls)vt=oeVtableByRtti(m,n,sCls);
+        // table offset: the one `8b 84 b3 <disp32> 85 c0 74` after the push of "isModeAccessable %d"
+        const unsigned long sIsa=oeFindStr(m,n,"isModeAccessable %d");
+        const unsigned long push=sIsa?oeFindPushSite(m,n,sIsa):0;
+        if(push&&oeInMaps(m,n,push,1)&&oeInMaps(m,n,push+5+64,1)){
+            const unsigned char* p=(const unsigned char*)(push+5);
+            const unsigned char* e=(const unsigned char*)(push+5+64);
+            for(;p+10<=e;++p)
+                if(p[0]==0x8b&&p[1]==0x84&&p[2]==0xb3&&p[7]==0x85&&p[8]==0xc0&&p[9]==0x74){
+                    ++tableHits; tableOff=*(const unsigned int*)(p+3);
+                }
+        }
+        // mode number: the index of the single "CDMM_OE" entry in the mode-name table
+        const unsigned long sOe=oeFindStr(m,n,"CDMM_OE");
+        if(sOe){
+            for(int i=0;i<n;++i){
+                if(m[i].w)continue;                    // the name table is read-only image data; this image keeps .rodata in an exec segment, so exec is not skipped
+                const unsigned long long rs=(m[i].start+3ULL)&~3ULL,re=m[i].end&~3ULL;
+                if(rs+4>re)continue;
+                const unsigned int* p=(const unsigned int*)(unsigned long)rs;
+                const unsigned int* q=(const unsigned int*)(unsigned long)re;
+                for(;p<q;++p)if((unsigned long)*p==sOe){ ++modeHits; entry=(unsigned long)p; }
+            }
+            if(modeHits==1&&oeInMaps(m,n,entry-4,0)){
+                unsigned long base=entry;              // walk back to the table's first entry
+                for(int steps=0;steps<64&&base>=4;++steps){
+                    const unsigned long prev=base-4;
+                    if(!oeInMaps(m,n,prev,0))break;
+                    if(!olIsStrEntry(m,n,*(volatile unsigned int*)prev))break;
+                    base=prev;
+                }
+                if((entry-base)%4==0){ const int idx=(int)((entry-base)/4); if(idx>=0&&idx<64)mode=idx; }
+            }
+        }
+        // current-mode field: the first `8b b3 <disp32>` after the push (openCurrentState reads it there)
+        if(push&&oeInMaps(m,n,push,1)&&oeInMaps(m,n,push+5+256,1)){
+            const unsigned char* p=(const unsigned char*)(push+5);
+            const unsigned char* e=(const unsigned char*)(push+5+256);
+            for(;p+6<=e;++p)if(p[0]==0x8b&&p[1]==0xb3){ curOff=*(const unsigned int*)(p+2); break; }
+        }
+        ok=(vt&&oeVtableValid(m,n,vt)&&tableHits==1&&tableOff>0x100&&tableOff<0x10000&&(tableOff&3)==0
+            &&mode>=0&&curOff>0&&curOff<0x10000);
+        if(ok){ g_olVt=vt; g_olTableOff=tableOff; g_olMode=mode; g_olCurOff=curOff; }
+        if(ok||!g_olResolveFailLogged){
+            g_olResolveFailLogged=ok?0:1;
+            if(ok)snprintf(msg,sizeof msg,"one-list resolve: class vt=0x%lx table=0x%lx mode=%d curField=0x%lx -> OK (%lld ms)",
+                            vt,tableOff,mode,curOff,now_ms()-t0);
+            else snprintf(msg,sizeof msg,"one-list resolve: FAIL (vt=0x%lx table=0x%lx tableHits=%d mode=%d nameHits=%d curField=0x%lx) -- nothing written",
+                          vt,tableOff,tableHits,mode,modeHits,curOff);
+            plog(msg,0);
+        }
+    } else {
+        plog("one-list resolve: fault during resolution",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+    return ok;
+}
+
+// Find the app object, wait for the OE slot to be filled, then clear it. Called from OlStart until done or given up.
+static void olAttempt(){
+    pthread_mutex_lock(&g_olMu);
+    if(g_olDone||g_olGiveUp){ pthread_mutex_unlock(&g_olMu); return; }
+    const int n=oeMaps(g_olMaps,1024);
+    if(!n){ pthread_mutex_unlock(&g_olMu); return; }
+    if(!olResolve(g_olMaps,n)){ g_olGiveUp=++g_olFails>=3; pthread_mutex_unlock(&g_olMu); return; }
+    const unsigned long need=(g_olCurOff>g_olTableOff+4UL*(unsigned long)g_olMode?
+                              g_olCurOff:g_olTableOff+4UL*(unsigned long)g_olMode)+4;
+    const unsigned int wantVt=(unsigned int)g_olVt;
+    unsigned long app=0; unsigned int cur=0; int found=0; char msg[240];
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_olJump,1)==0){
+        for(int i=0;i<n;++i){
+            if(!g_olMaps[i].w)continue;
+            const unsigned long long rs=(g_olMaps[i].start+3ULL)&~3ULL,re=g_olMaps[i].end&~3ULL;
+            if(rs+4>re)continue;
+            const unsigned int* p=(const unsigned int*)(unsigned long)rs;
+            const unsigned int* q=(const unsigned int*)(unsigned long)re;
+            for(;p<q;++p){
+                if((unsigned long)*p!=(unsigned long)wantVt)continue;
+                const unsigned long cand=(unsigned long)p;
+                if(cand+need>g_olMaps[i].end)continue;
+                if(*(volatile unsigned int*)(cand+g_olCurOff)>=64)continue;   // current-mode field must be sane
+                const unsigned int c=*(volatile unsigned int*)(cand+g_olTableOff+4UL*(unsigned long)g_olMode);
+                if(!c||!oeClassTi(g_olMaps,n,c))continue;   // not filled yet, or only a copy of the address: a stack, our g_olVt
+                app=cand; cur=c; ++found;
+            }
+        }
+        if(found>1){
+            g_olGiveUp=true;
+            snprintf(msg,sizeof msg,"one-list: %d app objects found -- nothing written",found);
+            plog(msg,0);
+        } else if(app){
+            const unsigned long slot=app+g_olTableOff+4UL*(unsigned long)g_olMode;
+            *(volatile unsigned int*)slot=0;
+            g_olApp=app; g_olOld=cur; g_olDone=true;
+            const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
+            snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
+                     app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
+            plog(msg,0);
+        }
+        // app==0: no object, or its table is not filled yet: try again later (nothing logged per retry)
+    } else {
+        g_olGiveUp=++g_olFails>=3;   // iDrive can give memory back during the scan (speedLockHook)
+        plog("one-list: fault while scanning for the app object",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+    pthread_mutex_unlock(&g_olMu);
+}
+
+// Run the one-list hook off the plugin-load thread, retrying every 2 s until the slot is cleared or the tries run out.
+class OlStart : public bmw::Runnable {
+public:
+    bmw::PluginApp* app; int tries;
+    OlStart():app(0),tries(0) {}
+    void run() {
+        if(entry.stopping||!app)return;
+        olAttempt();
+        if(g_olDone||g_olGiveUp)return;
+        if(++tries>=60){ plog("one-list: giving up after 60 tries (slot never filled)",0); return; }
+        app->post(this,2000);
+    }
+};
+static OlStart g_olStart;
+
+// Put the old slot pointer back when the plugin is unloaded, so BMW's own list returns.
+static void olRestore(){
+    pthread_mutex_lock(&g_olMu);
+    int restored=0;
+    if(g_olDone){
+        const int n=oeMaps(g_olMaps,1024);
+        struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+        if(sigsetjmp(g_olJump,1)==0){
+            const unsigned long slot=g_olApp+g_olTableOff+4UL*(unsigned long)g_olMode;
+            if(n&&oeInMaps(g_olMaps,n,g_olApp,0)&&oeInMaps(g_olMaps,n,slot,0)&&*(volatile unsigned int*)slot==0){
+                *(volatile unsigned int*)slot=g_olOld; restored=1;
+            }
+        } else {
+            plog("one-list: fault while restoring on destroy()",0);
+        }
+        sigaction(SIGSEGV,&old,NULL);
+        plog(restored?"one-list: old slot pointer restored on destroy()"
+                     :"one-list: slot not restored on destroy() (changed or app object gone)",0);
+    }
+    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olFails=0; g_olResolveFailLogged=0;
+    pthread_mutex_unlock(&g_olMu);
 }
 
 static void oeDeferredTick(){
@@ -4522,7 +4802,7 @@ void rulesLink() {
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);
     free(in);free(views);
-    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through
+    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through, 8 our entry in Multimedia (2012 software)
     if(r==rulespatch::kAlready){g_seeThrough=(made&rulespatch::kMadeSeeThrough)!=0;plog("rules: ours are there (linked before in this start), which",(int)made);}
     else if(r==rulespatch::kNothing)plog("rules: this car has none of the widgets, the lists stay plain; bytes",(int)n);
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
@@ -4691,6 +4971,7 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         plog("start: CarPlay / Android Auto was on screen at switch-off, MENU in ms",(int)kStartMenuDelayMs);
     }
     app->post(&g_oeStart,200);   // run OE takeover off the plugin-load thread so HmiMain3D & boot.sh start without delay
+    g_olStart.app=app;g_olStart.tries=0;app->post(&g_olStart,200);   // one-list hook: clear the OE cluster-list slot off the load thread
     g_lumStart.app=app;g_lumStart.tries=0;app->post(&g_lumStart,1500);
     entry.target.active=true;app->post(&entry.target,5000);   // show requests (Start at boot) before the page is opened
     g_cds.registered=false;g_cds.app=app;app->post(&g_cds,3000);
@@ -4714,6 +4995,7 @@ void destroy(bmw::IPluginApp* p) {
     g_stopping=1;
     entry.stopping=true;
     oeRestoreVtables();
+    olRestore();
     touch(kHidden);
     touch(kHmiDown);
     g_cds.unsubscribe();

@@ -24,6 +24,7 @@
 #include "cp_tel.h"
 
 struct cp_options g_opt;
+void input_media_key(unsigned code) { (void)code; }
 volatile int g_stop;
 static int g_failed, g_checks;
 
@@ -110,6 +111,8 @@ long long wifi_link_lease_ms(void) { return 0; }
 static long long g_heard;   /* a station on our Wi-Fi heard then */
 long long wifi_link_heard_ms(void) { return g_heard; }
 void wifi_link_ask(void) {}
+static int g_place = 1;   /* the iPhone keeps its place on our Wi-Fi */
+void wifi_link_session(int on) { g_place = on; }
 void mdns_reannounce(void) {}
 void audio_track_changed(void) {}
 void audio_set_playing(int p) { (void)p; }
@@ -482,7 +485,7 @@ int main(void)
     p->script = ASK_ALL;
     p->script_n = sizeof(ASK_ALL);
     run(p, IAP2_BLUETOOTH, 0, 1300);
-    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[2].n && sum(p) == GOLD[2].sum);
+    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[3].n && sum(p) == GOLD[3].sum);
     car(1, 1);
     p = fresh();
     p->script = ASK_ALL;
@@ -657,7 +660,8 @@ int main(void)
         p->more_n[0] = sizeof(as_text);
         g_stop = 0;
         run(p, IAP2_TUNNEL, 0, 3000);
-        check("whose iPhone: not ticked, in the tunnel: no Wi-Fi and the session ends", !count(p, 0x5703) && g_stop);
+        check("whose iPhone: not ticked, in the tunnel: no Wi-Fi, the session ends, its place is free",
+              !count(p, 0x5703) && g_stop && !g_place);
         for (k = 0; k < 2; ++k) {   /* a ticked one in the tunnel: stays, and goes once unticked */
             pthread_t t;
             p = fresh();
@@ -666,13 +670,14 @@ int main(void)
             p->more[0] = ids[0];
             p->more_n[0] = sizeof(ids[0]);
             g_stop = 0;
+            g_place = 1;
             if (k)
                 pthread_create(&t, 0, untick, (void*)(BT_TICK_DIR "/021122334401.on"));
             run(p, IAP2_TUNNEL, 0, 4000);
             if (k)
                 pthread_join(t, 0);
-            check(k ? "whose iPhone: unticked while its CarPlay runs: the session ends"
-                    : "whose iPhone: ticked, in the tunnel: the session stays", g_stop == k);
+            check(k ? "whose iPhone: unticked while its CarPlay runs: the session ends, its place is free"
+                    : "whose iPhone: ticked, in the tunnel: the session stays", g_stop == k && g_place == !k);
         }
         g_stop = 0;
         g_opt.wireless = g_opt.wireless_local = 0;

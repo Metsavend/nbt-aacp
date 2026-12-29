@@ -10,15 +10,16 @@
  * Android Auto, after Material 3 Expressive's slider: a thick track, the filled part, a gap, a thin upright handle a
  * little taller than the track, a gap, the empty part with a small stop dot at its far end. The handle stops VAA_END px
  * before the track's end, so the empty part's end and its dot are always there (also at the maximum).
- * CarPlay, after iOS's volume bar: a thinner track, filled up to the level, no handle, and the speaker's waves by the
- * level (vaa_waves).
+ * CarPlay, after iOS's volume bar: the pill is the bar, white up to the level with the speaker in the dark on it, the rest
+ * two thirds opaque; the speaker's waves by the level (vaa_waves), the level in percent at the other end (vaa_percent).
  *
- * Flat colours in palette entries 10..15 (nbt_decoder.c VOL_DARK..VOL_PALE), one set per phone and per day or night
- * (vaa_rgb), in the palette only while the popup is in the picture. The pill's outer edge is soft in the screen's
+ * Flat colours in palette entries 10..15 (nbt_decoder.c VOL_DARK..VOL_PALE), one set per phone and Android Auto's per day
+ * or night (vaa_rgb), in the palette only while the popup is in the picture. The pill's outer edge is soft in the screen's
  * opacities (a third, two thirds, opaque); edges inside it take the nearest of the two colours that meet and, over the
  * panel, the grey between them (vaa_edge), no dither.
  *
- * The includer defines before it: VAA_PANEL, VAA_GREY, VAA_ACTIVE, VAA_TRACK, VAA_WHITE (palette indexes).
+ * The includer defines before it: VAA_PANEL, VAA_GREY, VAA_ACTIVE, VAA_TRACK, VAA_WHITE (palette indexes) and the
+ * decoder's font (nbt_panel_font.h, panel_glyph, panel_width).
  */
 #pragma once
 
@@ -33,9 +34,9 @@ enum { VAA_W = 344, VAA_H = 56, VAA_MIN_W = 300, VAA_TOP = 14 };
  * about the same gap (15-16 px at 1280 wide) on both sides. The same on every layout (the decoder does not know which
  * one the phone shows). */
 enum { VAA_SHIFT = 11 };
-/* in the pill: the icon's 24 x 24 box at VAA_ICON_X, centred in the height; the track 16 high (CarPlay 12) from VAA_TRACK_X to
- * VAA_TRACK_RIGHT px before the pill's end, centred in the height */
-enum { VAA_ICON_X = 18, VAA_ICON = 24, VAA_TRACK_X = 56, VAA_TRACK_RIGHT = 24, VAA_TRACK_H = 16, VAA_CP_TRACK_H = 12 };
+/* in the pill: the icon's 24 x 24 box at VAA_ICON_X, centred in the height; the track 16 high from VAA_TRACK_X to
+ * VAA_TRACK_RIGHT px before the pill's end, centred in the height (CarPlay: the whole pill) */
+enum { VAA_ICON_X = 18, VAA_ICON = 24, VAA_TRACK_X = 56, VAA_TRACK_RIGHT = 24, VAA_TRACK_H = 16 };
 /* the handle 4 x 28 (corners 2 px), the gaps beside it, the parts' inner corners, the stop dot's radius, the empty
  * part's end that the handle never reaches (the dot at its middle) */
 enum { VAA_HANDLE_W = 4, VAA_HANDLE_H = 28, VAA_GAP = 4, VAA_INNER_R = 2, VAA_DOT_R = 2, VAA_END = VAA_TRACK_H };
@@ -67,11 +68,11 @@ static inline int vaa_layout(int fw, int fh, int lo, int hi, int carplay, struct
     g->y = VAA_TOP;
     g->w = w;
     g->h = VAA_H;
-    g->track_x = VAA_TRACK_X;
+    g->track_x = carplay ? 0 : VAA_TRACK_X;
     g->carplay = carplay;
-    g->track_h = carplay ? VAA_CP_TRACK_H : VAA_TRACK_H;
+    g->track_h = VAA_TRACK_H;
     g->track_y = (VAA_H - g->track_h) / 2;
-    g->track_w = w - VAA_TRACK_X - VAA_TRACK_RIGHT;
+    g->track_w = carplay ? w : w - VAA_TRACK_X - VAA_TRACK_RIGHT;
     g->icon_x = VAA_ICON_X;
     g->icon_y = (VAA_H - VAA_ICON) / 2;
     return 1;
@@ -110,13 +111,13 @@ static inline int vaa_fill(const struct vaa_geom* g, int level, int max)
 }
 
 /* the colours as they should reach the screen, [CarPlay][light], in the order of the palette's entries (nbt_decoder.c
- * VOL_DARK..VOL_PALE): the panel, its grey, (not used here), the track, the filled part, the icon and the handle.
+ * VOL_DARK..VOL_PALE): the panel, its grey, (not used here), the track, the filled part, the icon and the handle. CarPlay's
+ * are the same by day (the decoder never sets light there): the white and the dark part show on any map.
  * nbt_decoder.c feeds them B, G, R (sub_palette_make, sub_ycrcb: the screen swaps red and blue) */
 static const unsigned char vaa_rgb[2][2][6][3] = {
     {{{16, 18, 22}, {96, 102, 112}, {180, 190, 192}, {62, 71, 89}, {168, 199, 250}, {255, 255, 255}},
      {{255, 255, 255}, {96, 102, 112}, {180, 190, 192}, {211, 227, 253}, {11, 87, 208}, {31, 31, 31}}},
-    {{{16, 18, 22}, {96, 102, 112}, {180, 190, 192}, {72, 72, 74}, {255, 255, 255}, {255, 255, 255}},
-     {{255, 255, 255}, {96, 102, 112}, {180, 190, 192}, {209, 209, 214}, {28, 28, 30}, {28, 28, 30}}}};
+    {{{28, 28, 30}, {142, 142, 147}, {180, 190, 192}, {72, 72, 74}, {255, 255, 255}, {255, 255, 255}}}};
 
 /* an entry's brightness on the screen (0..255, BT.601 luma) */
 static inline int vaa_bright(const struct vaa_geom* g, int index)
@@ -273,19 +274,20 @@ static inline void vaa_base(const struct vaa_geom* g, int muted, int type, uint8
 
 /* the track with the handle at column hx (clamped to 0..vaa_travel) into out (a copy of vaa_base's): the filled part, a
  * gap, the handle, a gap, the empty part with the stop dot (as the filled part) at its end; only the handle's rows of the
- * track's columns are touched. Apple's look: filled up to hx, then the empty part */
+ * track's columns are touched. Apple's look: up to hx white and dark change places, after it the panel is see-through */
 static inline void vaa_bar_at(const struct vaa_geom* g, int hx, uint8_t* out)
 {
     hx = hx < 0 ? 0 : hx > vaa_travel(g) ? vaa_travel(g) : hx;
     const int fill = vaa_fill_at(hx), rest = hx + VAA_HANDLE_W + VAA_GAP;
     const double tx = g->track_x, ty = g->track_y, tw = g->track_w, th = g->track_h;
     if (g->carplay) {
-        for (int row = g->track_y; row < g->track_y + g->track_h; ++row)
-            for (int col = g->track_x; col < g->track_x + g->track_w; ++col) {
-                const int c = vaa_cover(col, row, tx, ty, tw, th, th / 2);
-                if (c)
-                    out[row * g->w + col] = vaa_edge(g, col < g->track_x + hx ? VAA_ACTIVE : VAA_TRACK, VAA_PANEL, c);
-            }
+        for (int i = 0; i < g->w * g->h; ++i) {
+            const int a = out[i] & 0xf0, c = out[i] & 15;
+            if (i % g->w >= hx)
+                out[i] = (uint8_t)(a == VAA_SOLID && c == VAA_PANEL ? VAA_TWO_THIRDS | VAA_PANEL : out[i]);
+            else if (a)
+                out[i] = (uint8_t)(a | (c == VAA_PANEL ? VAA_WHITE : c == VAA_WHITE ? VAA_PANEL : VAA_GREY));
+        }
         return;
     }
     const int hy = (g->h - VAA_HANDLE_H) / 2;
@@ -325,4 +327,21 @@ static inline void vaa_bar_at(const struct vaa_geom* g, int hx, uint8_t* out)
 static inline void vaa_bar(const struct vaa_geom* g, int level, int max, uint8_t* out)
 {
     vaa_bar_at(g, vaa_handle(g, level, max), out);
+}
+
+/* CarPlay: the level in percent at the pill's right end, into vaa_base's picture (before vaa_bar_at, which turns the
+ * digits dark where the white reaches them) */
+static inline void vaa_percent(const struct vaa_geom* g, int percent, uint8_t* out)
+{
+    char text[16];
+    snprintf(text, sizeof(text), "%d%%", percent);
+    int x = g->w - 20 - panel_width(text);
+    for (const char* t = text; *t; ++t) {
+        const int k = panel_glyph((unsigned char)*t), w = panel_glyphs[k].width;
+        const unsigned char* const bits = panel_bits + panel_glyphs[k].offset;
+        for (int i = 0; i < w * PANEL_FONT_HEIGHT; ++i)
+            if (bits[i] >= 40)
+                out[((g->h - PANEL_FONT_HEIGHT) / 2 + i / w) * g->w + x + i % w] = vaa_edge(g, VAA_WHITE, VAA_PANEL, bits[i] / 16);
+        x += panel_glyphs[k].advance;
+    }
 }

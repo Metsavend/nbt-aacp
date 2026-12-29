@@ -6,6 +6,7 @@
  *   ./test_loss        (exit 0 = every check passed)
  *
  * The iPhone here sends a 441 Hz tone, 1024 frames a packet every 23 ms, loses some and answers the requests (or not).
+ * The last part: the queue after a pause and after a skip, with packets that come 17 at a time as over Wi-Fi, one lot late.
  */
 #include "cp_audio.c"
 
@@ -61,7 +62,9 @@ static long long g_due;
 static int g_wired;
 static long long g_teardown_ms, g_teardown_at;   /* the TEARDOWN this long after the last packet (0: 1 s, unmeasured) */
 
-static int lost(unsigned seq) { return g_packets > 120 ? seq == 20 || seq == 650 : seq == 20 || seq == 50 || seq == 51 || seq == 90; }
+static int g_lot;   /* 17 packets in a row are lost; 2: and the queue has run dry when the next one comes */
+
+static int lost(unsigned seq) { return g_lot ? seq >= 30 && seq < 47 : g_packets > 120 ? seq == 20 || seq == 650 : seq == 20 || seq == 50 || seq == 51 || seq == 90; }
 
 static short tone_at(unsigned t) { return (short)(12000 * sin(2.0 * M_PI * 441.0 * t / 44100.0)); }
 
@@ -128,6 +131,8 @@ int net_recvfrom(int s, void* b, int n, int t, struct net_addr* from)
         return n;
     }
     while (g_sent < g_packets && lost(g_sent)) {
+        if (g_lot == 2)
+            g_q[Q_MEDIA].count = 0;
         ++g_sent;
         g_due += 23;
     }
@@ -171,6 +176,22 @@ static void play(int answers)
     stream_thread(s);
 }
 
+/* the queue empty and waiting: 40 lots of 17 packets (395 ms), the 5th 150 ms late: how often it runs dry */
+static unsigned dry_after_start(void)
+{
+    struct queue* q = &g_q[Q_MEDIA];
+    const unsigned lot = 17 * 1024, was = q->dry;
+    unsigned t, i, sent = 0;
+    int l, r;
+    for (t = 0; t < 40 * lot; ++t) {
+        if (sent < 40 && t >= sent * lot + (sent == 4 ? 44100 * 15 / 100 : 0))
+            for (++sent, i = 0; i < lot; ++i)
+                q_push(q, 1, 1);
+        q_take(q, &l, &r);
+    }
+    return q->dry - was;
+}
+
 int main(void)
 {
     const struct queue* q = &g_q[Q_MEDIA];
@@ -191,6 +212,13 @@ int main(void)
     printf("      largest step %d (the tone's own: 754)\n", step);
     check(step < 1000, "... and has no click");
     check(g_s[2].missing == 4 && g_requests > 3 && g_requests <= 9, "... asked for again, at most three times each");
+    for (g_lot = 1; g_lot <= 2; ++g_lot) {
+        play(0);
+        check(q->count == (g_lot == 1 ? g_packets : g_packets - 47) * 1024 && g_s[2].missing == 17,
+              g_lot == 1 ? "17 packets in a row that never come: the sound keeps its length"
+                         : "... but no silence for them on top of a queue that ran dry");
+    }
+    g_lot = 0;
     g_packets = 700;
     play(2);
     for (i = wrong = 0; i < q->count; ++i)
@@ -207,6 +235,18 @@ int main(void)
         check(g_clock - g_teardown_at <= 50, g_wired ? "a TEARDOWN 5 ms after the last packet: closed within 50 ms (wired)"
                                                      : "... and over Wi-Fi");
     }
+    free(g_q[Q_MEDIA].buf);
+    q_init(&g_q[Q_MEDIA], "media", RATE * 4, RATE / 4);   /* as audio_start */
+    audio_set_playing(1);
+    audio_set_playing(0);
+    audio_set_playing(1);
+    check(!dry_after_start(), "paused on the iPhone and played again: no drop-out when packets come 150 ms late");
+    audio_media_pause();
+    audio_media_resume();
+    check(!dry_after_start(), "... after the pause key");
+    audio_media_skip();
+    check(!dry_after_start(), "... after next / previous");
+    free(g_q[Q_MEDIA].buf);
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }

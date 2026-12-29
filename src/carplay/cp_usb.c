@@ -35,6 +35,7 @@
 #include "cp.h"
 #include "cp_clock.h"
 #include "cp_usb.h"
+#include "../remote/nv_read.h"
 
 #define APPLE 0x05ac
 #define BRIDGE_VENDOR 0x1d6b   /* the board's gadget (Linux Foundation, multifunction composite gadget) */
@@ -797,7 +798,7 @@ int usb_xfer(struct usb_pipe* p, void* data, unsigned n, unsigned ms, unsigned* 
             p->odd == 5 ? " (not logged any more)" : "");
     *actual = p->actual;
     if (p->in && p->actual)
-        memcpy(data, p->buf, p->actual);
+        nv_copy(data, p->buf, p->actual);
     if (rc == EOK && p->status && !p->actual && p->in) {
         rc = ETIMEDOUT;   /* a read that ends with a status and nothing in it: as "nothing came" */
         if (p->status & 0x0a000000u)   /* ended with an error or aborted: the callers try again at once */

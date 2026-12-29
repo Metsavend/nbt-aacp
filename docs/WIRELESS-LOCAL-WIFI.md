@@ -261,7 +261,11 @@ type (1 byte), length (2 bytes, big endian), payload (`src/wifi/wifi_link.h`). B
 ("nbt-wifi-link 1"). nbt_wifi -> nbt_carplay: `WL_LINK_UP` (channel, BSSID, security, SSID, passphrase, address,
 netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from the iPhone, decrypted),
 `WL_STA_JOINED` (MAC, after WPA2), `WL_STA_LEFT` (MAC, reason), `WL_LEASE` (MAC, IPv4). nbt_carplay -> nbt_wifi:
-`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on).
+`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on), `WL_SESSION`
+(also from Android Auto; 1 = the phone's session runs, until the socket closes; 0 = the phone is not ticked).
+
+The access point has one station. While its session runs no other one gets on, and for 15 s after it connected or its
+session ended (`ap_keep`); then one that asks takes its place. Without a tick its place is free at once.
 
 ## The radio
 
@@ -336,7 +340,7 @@ Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut); the head unit ha
 
 On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 
-- `src/wifi/test_wifi_host.c` (103 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+- `src/wifi/test_wifi_host.c` (107 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
   key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
   DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
   beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written

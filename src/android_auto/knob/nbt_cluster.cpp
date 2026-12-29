@@ -707,8 +707,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
             lastErr = te;
             if (is15) said15 = true;
             if (is17) said17 = true;
-            printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X %02X %02X\n", m.fkt, (unsigned)m.len, m.len > 0 ? m.data[0] : 0,
-                   m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0);
+            printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X %02X %02X (82/%02X to %04X)\n", m.fkt, (unsigned)m.len, m.len > 0 ? m.data[0] : 0,
+                   m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, m.inst, m.dst);
         }
     }
     if (m.fblock != kFb || m.src != g_kombi || m.op != 0xD) return;
@@ -735,8 +735,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         static long long lastLog = 0;
         if (t - lastLog > 1000) {
             lastLog = t;
-            printf("[cluster] foreign result fkt %03X len %u: %02X %02X %02X %02X (count %u)\n", m.fkt, (unsigned)m.len,
-                   m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, count);
+            printf("[cluster] foreign result fkt %03X len %u: %02X %02X %02X %02X (count %u, 82/%02X to %04X)\n", m.fkt, (unsigned)m.len,
+                   m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, count, m.inst, m.dst);
         }
         if (count >= 4) { g_bmwUntil = t + 20000; ++g_bmwResults; }
     }

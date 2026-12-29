@@ -419,6 +419,8 @@ static int aa_frame_diff(const struct vaa_geom* g, int hx, int muted, int type)
 {
     static uint8_t ref[VAA_W * VAA_H];
     vaa_base(g, muted, type, ref);
+    if (g->carplay && !muted)
+        vaa_percent(g, (g_vol.level * 100 + g_vol.max / 2) / g_vol.max, ref);
     vaa_bar_at(g, hx, ref);
     int bad = 0;
     for (int row = 0; row < g->h; ++row)
@@ -599,7 +601,7 @@ static void test_palettes(void)
     uint8_t hidden[48], pal[48];
     reset_scene(1280, 480);
     for (int colour = 0; colour < 3; ++colour)
-        for (int look = 0; look < 4; ++look) {
+        for (int look = 0; look < 3; ++look) {   /* CarPlay's has one set of colours */
             char name[80];
             struct vaa_geom g = {0};
             g_notice_colour = colour;
@@ -734,7 +736,7 @@ static void test_aa_light(void)
     now = run_synced(now, now + 40);
     check("a step while it leaves: back, still light", g_vol.fade != 3 && g_sub.vol_in && g_vol_palette == 2);
 
-    /* the phone becomes CarPlay while it is up in day: out, then CarPlay's own light colours */
+    /* the phone becomes CarPlay while it is up in day: out, then CarPlay's own colours, the same by day */
     put_file(STATE_FILE, "state=running\nkind=carplay\n");
     g_sends = 0;
     layout_poll();
@@ -744,8 +746,8 @@ static void test_aa_light(void)
     put_file(NBT_DAY_NIGHT_SCHEME, "day\n");
     put_file(VOL_FILE, "12 16 40 0 1\n");
     now = run_synced(now, now + VOL_IN_MS);
-    check("CarPlay in day: its light colours", g_sub.vol_in && g_vol_palette == 4 && g_sends == 2 &&
-                                                   palette_ok(g_sent, hidden, 1, 1));
+    check("CarPlay in day: its one set of colours", g_sub.vol_in && g_vol_palette == 3 && g_sends == 2 &&
+                                                        palette_ok(g_sent, hidden, 1, 0));
     now = run_synced(now, now + VOL_SHOW_MS + VOL_OUT_MS + 40);
 
     /* gone another way while light (vol_clear): the next round gives the entries back */
@@ -908,13 +910,17 @@ static void test_carplay(void)
         const int fill = c[i].muted ? 0 : (g.track_w * c[i].level + c[i].max / 2) / c[i].max;
         snprintf(name, sizeof(name), "CarPlay's look: %d of %d%s, type %d, %s", c[i].level, c[i].max,
                  c[i].muted ? " muted" : "", c[i].type, c[i].day ? "day" : "night");
-        check(name, g.carplay && g.light == c[i].day && g_vol.fade == 2 && g_vol.drawn_x == 538 && g_vol.drawn_y == VAA_TOP &&
+        check(name, g.carplay && !g.light && g_vol.fade == 2 && g_vol.drawn_x == 538 && g_vol.drawn_y == VAA_TOP &&
                         g_vol.disp_fill == fill * 16 && aa_frame_diff(&g, fill, c[i].muted, c[i].type) == 0);
-        /* the middle row of the track: filled up to the level, then empty, nothing else (no handle, gap or dot) */
-        int row_ok = 1;
-        for (int col = 8; col < g.track_w - 8; ++col)
-            row_ok &= g_vol_px[(VAA_H / 2) * g.w + g.track_x + col] == (VAA_SOLID | (col < fill ? VAA_ACTIVE : VAA_TRACK));
-        check("CarPlay's track: one bar, no handle", row_ok);
+        /* the pill is the bar: between the icon and the number white up to the level, then the see-through panel */
+        int row_ok = 1, number = 0;
+        for (int col = g.icon_x + VAA_ICON; col < 260; ++col)
+            row_ok &= g_vol_px[(VAA_H / 2) * g.w + col] == (col < fill ? VAA_SOLID | VAA_WHITE : VAA_TWO_THIRDS | VAA_PANEL);
+        check("CarPlay's bar: white up to the level", row_ok);
+        for (int row = 12; row < VAA_H - 12; ++row)   /* the number, in the other colour than what is behind it */
+            for (int col = 260; col < g.w - 16; ++col)
+                number += g_vol_px[row * g.w + col] == (VAA_SOLID | (col < fill ? VAA_PANEL : VAA_WHITE));
+        check("CarPlay's number: there, dark on the white, none when muted", c[i].muted ? !number : number > 60);
         now = run_to(now, now + VOL_SHOW_MS + VOL_OUT_MS + 40);
         check("CarPlay's look gone, the frame rate box whole", !g_sub.vol_in && frame_matches_layers(0, 1, 0));
     }

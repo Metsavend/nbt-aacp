@@ -36,15 +36,61 @@
 #include "../android_auto/nbt_devices.h"
 #include "cp.h"
 #include "cp_mdns.h"
+#include "cp_queue.h"
 #include "cp_tel.h"
 
-enum { CONTROL = 10, QUEUE = 64 };
+enum { CONTROL = 10, FILES = 12, QUEUE = 64 };
 
 /* the route guidance display's component identifier: 1 as car-tested wired (F07, iOS 27.0.1); wireless 2, as 1 is the
  * wireless CarPlay transport there */
 /* the components' identifiers: wired 0 = USB, 1 = route guidance; wireless 0 = Bluetooth, 1 = wireless CarPlay,
  * 2 = route guidance; wired with wireless offered 0 = USB, 1 = wireless CarPlay, 2 = route guidance, 3 = Bluetooth */
 #define ROUTE_GUIDANCE_ID(cp) ((cp)->wireless || (cp)->wireless_offer ? 2u : 1u)
+
+/* The iPhone's play queue (cp_queue.h; discussion 134), asked for on the link that stays: QUEUE_FILE is the list for
+ * nbt_knob, QUEUE_SONG its choice for the iPhone. QUEUE_WAIT beside the file: the list stays on screen but may not be
+ * the queue's (it changes, or what plays does not fit it), so nothing is chosen from it */
+#ifndef QUEUE_RAM
+#define QUEUE_RAM "/fs/ram3/"
+#endif
+#define QUEUE_FILE QUEUE_RAM "nbt-cp-queue"
+#define QUEUE_SONG QUEUE_RAM "nbt-cp-song"
+#define QUEUE_WAIT QUEUE_RAM "nbt-cp-queue-wait"
+#ifndef QUEUE_ANSWER_MS
+#define QUEUE_ANSWER_MS 10000
+#endif
+#ifndef QUEUE_AGAIN_MS
+#define QUEUE_AGAIN_MS 2000     /* the list held and no new one on its way: the request once more */
+#endif
+#ifndef QUEUE_HOLD_MS
+#define QUEUE_HOLD_MS 10000     /* ... and gone after this */
+#endif
+#ifndef QUEUE_RETRY_MS
+#define QUEUE_RETRY_MS 3000     /* no list in the cluster though the iPhone has one: the request again after this, then */
+#endif                          /* after 4 and 8 times as long; QUEUE_TRIES for a song, so an iPhone that stays without */
+#ifndef QUEUE_BUILD_MS
+#define QUEUE_BUILD_MS 5500     /* after "no list" the iPhone may be building one (accessoryd gives up after 5 s) */
+#endif
+#ifndef NUDGE_MS
+#define NUDGE_MS 100            /* a song without a queue: repeat pressed after this ... */
+#endif
+#ifndef NUDGE_ANSWER_MS
+#define NUDGE_ANSWER_MS 2000    /* ... and the new setting waited for this long */
+#endif
+#ifndef QUEUE_FILL_MS
+#define QUEUE_FILL_MS 500       /* the first songs of the list are in the cluster: more after this */
+#endif
+#ifndef QUEUE_SONG_MS
+#define QUEUE_SONG_MS 300       /* a list can be on its way for so long: this for each song (0.2 s in a car, queue_fill) */
+#define QUEUE_SLACK_MS 1500     /* ... and this */
+#endif
+#ifndef QUEUE_START_MS
+#define QUEUE_START_MS 300      /* the queue's length is told and nothing of a list for so long: none is being made */
+#endif
+#define QUEUE_TRIES 3           /* one is left alone */
+enum { Q_FIRST = 5 };        /* songs asked for first (queue_fill) */
+enum { REPEATS = 3 };        /* the settings of repeat: so many presses and it is where it was */
+enum { QUEUE_TITLE = 72 };   /* bytes: more than the cluster's 25 characters, and Q_ROWS of them fit nbt_knob's 64 KB (kSongMax) */
 
 struct link {
     const struct iap2_io* io;
@@ -75,10 +121,56 @@ struct link {
     long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
     int rg_seen, rg_tries;   /* route guidance messages from the iPhone on this link, the requests sent again */
     int lists_seen;       /* a ListUpdate came */
+    int np_seen;          /* a playback state came */
     int loc_offer;        /* the car's position in the identification (LOC_*; 0: not offered, also with the setting off) */
     int loc_held;         /* the car's position is held back: the iPhone is behind (location_send) */
     int loc_less;         /* identifications rejected with it: 1 = without the speed and yaw, 2 = not at all */
     struct loc_link loc;  /* this link's request for it (0xFFFA) */
+    long long np_asked_at;     /* StartNowPlayingUpdates went out last then */
+    long long np_empty_at;     /* ... and its empty first answer came, nothing after it yet (0: none) */
+    struct {
+        int on;               /* this link asks for the queue */
+        int asked;            /* 0 not yet, 1 asked, 2 an update came since, 3 with the queue's fields or time is up */
+        long long asked_at, centre_at;
+        unsigned centre;      /* the song the iPhone was asked to send the part around for */
+        struct q_file f;      /* the list coming in ... */
+        int stale;            /* ... and the queue changed since it began */
+        unsigned char* d;     /* the latest whole list ... */
+        unsigned n;
+        struct q_list list;
+        unsigned rev;         /* ... its number, */
+        unsigned count;       /* ... the queue's length when it came (0: not known yet) */
+        char head[48];        /* QUEUE_FILE's first line, "" while it is not there, */
+        int held;             /* QUEUE_WAIT is beside it, */
+        int old;              /* ... the list in d is not the queue any more: only a new one ends that */
+        int again;            /* ... and the request was made once more */
+        unsigned rows;        /* so many songs are asked for: Q_FIRST, then more up to Q_ROWS (queue_fill), */
+        int fill;             /* ... which are on their way, for the same queue; */
+        long long shown_at;   /* ... the list in the cluster is from then */
+        long long due;        /* a list can be on its way until then: a request before that would end it */
+        unsigned early;       /* the part around this song (+ 1) was asked for before any list came */
+        long long quiet;      /* the queue's length came alone: asked again then, unless a list is spoken of (0: not) */
+        int gaps;             /* lists with songs without a title, one after another */
+        long long held_at;
+        int has;              /* the iPhone said last that there is a list, */
+        int none;             /* ... or that there is none, */
+        int tries;            /* ... none is in the cluster: requests made for one since the song began, */
+        long long retry_at;   /* ... and when the next is due (0: not set) */
+        long long none_at;    /* "no list" came last then, */
+        unsigned none_count;  /* ... with the queue this long */
+        struct {
+            int on;           /* repeat is being pressed round to where it was, */
+            int was, last;    /* ... there, and the setting told last */
+            unsigned told;    /* ... g_np.repeats before the first press */
+            int presses;
+            int rounds;       /* for this song */
+            long long at;     /* the last press or answer was then; before the first: when it is due */
+            char song[128];   /* the song it was done for */
+        } nudge;
+        char song[128];       /* ... that song, */
+        unsigned tried_count; /* ... with the queue this long */
+        char text[64 + Q_ROWS * (QUEUE_TITLE + 1)];   /* ... and all of it, built here */
+    } q;
 };
 
 /* The cluster's messages (2026-12-03): StartListUpdates / ListUpdate (the iPhone's recent calls and favourites),
@@ -298,6 +390,8 @@ static int send_identification(struct link* l)
                 s[sn++] = PHONE_SENT[i];
             t[tn++] = PHONE_TAKEN;
         }
+        if (l->q.on)
+            s[sn++] = 0x5003;   /* SetNowPlayingInformation: play a song of the queue */
         if (l->loc_offer) {
             s[sn++] = 0xfffb;   /* LocationInformation */
             t[tn++] = 0xfffa;   /* Start / StopLocationInformation */
@@ -431,11 +525,14 @@ static void route_guidance_ask(struct link* l)
     l->rg_at = ms_now() + (l->rg_tries ? 30000 : 15000);
 }
 
+static void now_playing_ask(struct link* l, int queue);
+static void queue_due(struct link* l);
+
 /* after authentication: power (wired), subscriptions, the HID media remote (as xcertplay's control clients) */
 static void start_control(struct link* l)
 {
-    unsigned char b[512], g[64];
-    unsigned at, gn;
+    unsigned char b[512];
+    unsigned at;
     if (!l->cp->wireless) {
         /* 1000 mA for the iPhone; 500 with carplay.500ma (Advanced: "Charge iPhone with 500 mA"): on some cars the
          * iPhone left USB 25 to 142 ms after the 1000 mA offer and came back at full speed, every connection (JayJay
@@ -447,19 +544,7 @@ static void start_control(struct link* l)
         at = prm_u8(b, at, 1, 1);      /* charging */
         csm_send(l, 0xae03, b, at);
     }
-    gn = prm(g, 0, 1, 0, 0);       /* NowPlaying: title, duration, album, artist, artwork id */
-    gn = prm(g, gn, 4, 0, 0);
-    gn = prm(g, gn, 6, 0, 0);
-    gn = prm(g, gn, 12, 0, 0);
-    gn = prm(g, gn, 26, 0, 0);
-    at = prm(b, 0, 0, g, gn);
-    gn = prm(g, 0, 0, 0, 0);       /* playback: status, elapsed, queue index, queue count, app name */
-    gn = prm(g, gn, 1, 0, 0);
-    gn = prm(g, gn, 2, 0, 0);
-    gn = prm(g, gn, 3, 0, 0);
-    gn = prm(g, gn, 7, 0, 0);
-    at = prm(b, at, 1, g, gn);
-    csm_send(l, 0x5000, b, at);
+    now_playing_ask(l, 0);
     route_guidance_ask(l);
     at = prm(b, 0, 4, 0, 0);
     at = prm(b, at, 5, 0, 0);
@@ -486,6 +571,50 @@ static void start_control(struct link* l)
     at = prm(b, at, 4, MEDIA_REMOTE, sizeof(MEDIA_REMOTE));
     csm_send(l, 0x6800, b, at);
     l->started = 1;
+}
+
+/* StartNowPlayingUpdates; with queue the same once more and the play queue with it (cp_queue.h): a new request takes
+ * the place of the one before. Without the artwork then: nobody here takes that file, and it would come beside the
+ * queue's. 17 without 15: with 15 (the transfer's number) the iPhone sends the songs' ids alone, without it the songs
+ * with their titles (car, iOS 27.2.1). */
+static void now_playing_ask(struct link* l, int queue)
+{
+    unsigned char b[512], g[128];
+    unsigned at, gn;
+    gn = prm(g, 0, 1, 0, 0);       /* NowPlaying: title, duration, album, artist, artwork id */
+    gn = prm(g, gn, 4, 0, 0);
+    gn = prm(g, gn, 6, 0, 0);
+    gn = prm(g, gn, 12, 0, 0);
+    if (!queue)
+        gn = prm(g, gn, 26, 0, 0);
+    at = prm(b, 0, 0, g, gn);
+    gn = prm(g, 0, 0, 0, 0);       /* playback: status, elapsed, queue index, queue count, app name */
+    gn = prm(g, gn, 1, 0, 0);
+    gn = prm(g, gn, 2, 0, 0);
+    gn = prm(g, gn, 3, 0, 0);
+    gn = prm(g, gn, 7, 0, 0);
+    if (queue) {
+        gn = prm(g, gn, 6, 0, 0);    /* repeat, and the app's bundle id (queue_nudge) */
+        gn = prm(g, gn, 16, 0, 0);
+        gn = prm(g, gn, 14, 0, 0);
+        gn = prm_u32(g, gn, 17, l->q.rows);
+    }
+    at = prm(b, at, 1, g, gn);
+    if (queue) {
+        gn = prm(g, 0, 0, 0, 0);   /* each song: persistent id, title, artist */
+        gn = prm(g, gn, 1, 0, 0);
+        gn = prm(g, gn, 12, 0, 0);
+        at = prm(b, at, 2, g, gn);
+    }
+    if (queue) {   /* the iPhone starts at the queue's first song again (car 2026-12-28) */
+        l->q.centre = ~0u;
+        l->q.centre_at = 0;
+        l->q.early = 0;
+        l->q.quiet = 0;
+        queue_due(l);
+    }
+    l->np_asked_at = ms_now();
+    csm_send(l, 0x5000, b, at);
 }
 
 /* AccessoryWiFiConfigurationInformation (5703): SSID, passphrase, security, channel (no BSSID) */
@@ -561,9 +690,9 @@ int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent
 /* Whose iPhone (owner 2026-12-21: Settings > Connections > Wireless, a tick per phone of the car's; the same day,
  * before it: a friend's phone on the car's Bluetooth first, ours on our Wi-Fi, CarPlay on neither). /dev/IAP1 is the
  * iAP channel of whichever iPhone has the car's Bluetooth audio, and that one got our Wi-Fi (an iPhone joins on 5703
- * at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point keeps one station (wifi_ap.c:
- * one that joins puts the other off). Its 4e0e names its Bluetooth address (parameter 0, 6 bytes or text; car
- * 2026-12-21: 57 bytes on the Bluetooth link, 0.3 s after its 5702, and in the tunnel; what is in them the log says
+ * at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point has one station (wifi_ap.c:
+ * another one gets on only while that one has no session). Its 4e0e names its Bluetooth address (parameter 0, 6 bytes or
+ * text; car 2026-12-21: 57 bytes on the Bluetooth link, 0.3 s after its 5702, and in the tunnel; what is in them the log says
  * from now on). A phone that is not ticked (bt/<addr>.on, nbt_devices.h) gets nothing of our own Wi-Fi:
  *   - on the car's Bluetooth: no Wi-Fi (5703) and no CarPlayStartSession for as long as the link lasts, while
  *     BT_WAIT_FLAG has nbt_knob ask the car for the last CarPlay phone (if that one is ticked: its audio takes the iAP
@@ -632,8 +761,10 @@ static int bt_phone(struct link* l, const unsigned char* p, unsigned n)
     l->refused_at = ms_now();
     if (l->mode == IAP2_BLUETOOTH)
         flag_set(BT_WAIT_FLAG, 0);
-    else if (l->mode == IAP2_TUNNEL)
+    else if (l->mode == IAP2_TUNNEL) {
+        wifi_link_session(0);
         g_stop = 1;
+    }
     return 1;
 }
 
@@ -664,14 +795,20 @@ static void cluster_write(const char* path, const char* text)
 static struct {
     char title[128], artist[128];
     unsigned index, count;
+    int listed;           /* the queue's list came: only then nbt_knob gets the place, to show it beside the title */
+    long long place_at;   /* index or count came last then */
+    int state, repeat;    /* playback state and repeat setting (0 off, 1 the song, 2 all; -1 not known) */
+    unsigned repeats;     /* ... which changed so often */
+    char app[64];         /* the app's bundle id */
+    int elsewhere;        /* another title since, with neither: the place may be another app's queue */
     char written[300];
-} g_np = {"", "", ~0u, 0, ""};
+} g_np = {"", "", ~0u, 0, 0, 0, -1, -1, 0, "", 0, ""};
 
 static void now_playing_file(void)
 {
     char b[300];
-    snprintf(b, sizeof(b), "%s\n%s\n%d %u\n", g_np.title, g_np.artist, g_np.index == ~0u ? -1 : (int)g_np.index,
-             g_np.count);
+    snprintf(b, sizeof(b), "%s\n%s\n%d %u\n", g_np.title, g_np.artist,
+             g_np.index == ~0u || g_np.elsewhere || !g_np.listed ? -1 : (int)g_np.index, g_np.count);
     if (!strcmp(b, g_np.written))
         return;
     strcpy(g_np.written, b);
@@ -686,7 +823,17 @@ static void now_playing(struct link* l, const unsigned char* p, unsigned n)
     const unsigned char* g = prm_find(p, n, 1, &len);
     const unsigned char* item = prm_find(p, n, 0, &ln);
     const unsigned char *st, *v;
+    char was[sizeof(g_np.title)];
     int track = 0;
+    /* the iPhone answers a request with everything empty and "stopped" first, then with what is so (2 ms later, car
+     * 2026-12-28): taken at its word, the music buffered here was thrown away and the cluster's title blinked */
+    if (ms_now() - l->np_asked_at < 1000 && g && (st = prm_find(g, len, 0, &l2)) != 0 && l2 && !st[0] && item &&
+        (v = prm_find(item, ln, 1, &l2)) != 0 && (!l2 || !v[0])) {
+        l->np_empty_at = ms_now();
+        return;
+    }
+    l->np_empty_at = 0;
+    strcpy(was, g_np.title);
     if (item && (v = prm_find(item, ln, 1, &l2)) != 0 && l2 && strncmp(title, (const char*)v, sizeof(title) - 1)) {
         snprintf(title, sizeof(title), "%.*s", (int)l2, (const char*)v);
         track = 1;
@@ -699,6 +846,21 @@ static void now_playing(struct link* l, const unsigned char* p, unsigned n)
         g_np.count = get32(v);
     if (g && (v = prm_find(g, len, 2, &l2)) != 0 && l2 == 4)
         g_np.index = get32(v);
+    if (g && (v = prm_find(g, len, 0, &l2)) != 0 && l2)
+        g_np.state = v[0];
+    if (g && (v = prm_find(g, len, 6, &l2)) != 0 && l2 == 1) {
+        g_np.repeats += g_np.repeat != v[0];
+        g_np.repeat = v[0];
+    }
+    if (g && (v = prm_find(g, len, 16, &l2)) != 0)
+        text_of(g_np.app, sizeof(g_np.app), v, l2);
+    /* the iPhone names only what changed. The next song of a queue comes with its index (in the same update, or in one
+     * just before or after); another title without one is not known to be at the old place */
+    if (g && ((prm_find(g, len, 2, &l2) && l2 == 4) || (prm_find(g, len, 3, &l2) && l2 == 4))) {
+        g_np.place_at = ms_now();
+        g_np.elsewhere = 0;
+    } else if (strcmp(was, g_np.title) && ms_now() - g_np.place_at > 3000)
+        g_np.elsewhere = 1;
     now_playing_file();
     if (g && (v = prm_find(g, len, 2, &l2)) != 0 && l2 == 4 && get32(v) != index) {
         index = get32(v);
@@ -711,8 +873,472 @@ static void now_playing(struct link* l, const unsigned char* p, unsigned n)
     if (!g || !(st = prm_find(g, len, 0, &l2)) || l2 < 1)
         return;
     say("%s: playback state %u", l->name, st[0]);
+    /* each link's first is 0, some ms before the real one, also while music plays (every log): taken as a pause it cut
+     * 0.3-0.7 s out of the music just after the start */
+    if (!l->np_seen++ && !st[0])
+        return;
     audio_set_playing(st[0] == 1);
     flag_set("/fs/ram3/nbt-aa-media", st[0] == 1 ? "2\n" : "3\n");
+}
+
+/* ---- the play queue (cp_queue.h) ---- */
+/* the iPhone is making a list from now on: nothing is asked again before it can be there */
+static void queue_due(struct link* l)
+{
+    const unsigned songs = g_np.count && g_np.count < l->q.rows ? g_np.count : l->q.rows;
+    l->q.due = ms_now() + QUEUE_SLACK_MS + (long long)songs * QUEUE_SONG_MS;
+}
+
+static void queue_hide(struct link* l, const char* why)
+{
+    if (!l->q.head[0])
+        return;
+    say("%s: queue: no song list for the cluster now (%s)", l->name, why);
+    l->q.head[0] = 0;
+    l->q.held = 0;
+    flag_clear(QUEUE_FILE);
+    flag_clear(QUEUE_WAIT);
+}
+
+/* the list in the cluster may not be the queue's: it stays, but nothing is chosen from it until that is certain */
+static void queue_hold(struct link* l, const char* why)
+{
+    if (!l->q.head[0] || l->q.held)
+        return;
+    say("%s: queue: the list stays, no choice from it for now (%s)", l->name, why);
+    l->q.held = 1;
+    l->q.again = 0;
+    l->q.held_at = ms_now();
+    flag_set(QUEUE_WAIT, 0);
+}
+
+/* ... the list is not the queue's any more: held until the new one */
+static void queue_outdated(struct link* l, const char* why)
+{
+    l->q.old = 1;
+    queue_hold(l, why);
+}
+
+/* no list, until the iPhone sends the next */
+static void queue_drop(struct link* l, const char* why)
+{
+    free(l->q.d);
+    l->q.d = 0;
+    l->q.old = 0;
+    queue_hide(l, why);
+}
+
+struct queue_text {
+    char* b;
+    unsigned n, size, first, rows, song;   /* song: the one whose title is wanted */
+    char title[128];                       /* ... as now_playing keeps one */
+};
+
+static void queue_row(void* ctx, unsigned k, const unsigned char* title, unsigned n)
+{
+    struct queue_text* t = (struct queue_text*)ctx;
+    char s[128];
+    if (k == t->song)
+        text_of(t->title, sizeof(t->title), title, n);
+    if (k - t->first >= t->rows)   /* unsigned: before the first too */
+        return;
+    text_of(s, sizeof(s), title, n);
+    q_cut(s, QUEUE_TITLE);
+    t->n += (unsigned)snprintf(t->b + t->n, t->size - t->n, "%s\n", s);
+}
+
+/* QUEUE_FILE for nbt_knob: "list number, index of the first song here (0-based), songs in the queue, songs here", then
+ * one title per line. A song is chosen from it only while the list has the song that plays at the place where it plays,
+ * the queue is as long as it was when the list came, and no newer list is announced: otherwise it could name another
+ * song than a choice in it plays. While that is not so it stays, with QUEUE_WAIT. */
+static void queue_show(struct link* l)
+{
+    const unsigned end = l->q.list.start + l->q.list.songs, total = g_np.count > end ? g_np.count : end;
+    struct queue_text t;
+    struct q_list again;
+    char head[48];
+    if (!l->q.d || l->q.old)
+        return;
+    /* a song put in or taken out: the title playing and its index can stay, the songs after it are others. Also one
+     * added at the end: the iPhone names the length alone, not where */
+    if (l->q.count && g_np.count != l->q.count) {
+        queue_outdated(l, "the queue's length changed");
+        return;
+    }
+    l->q.count = g_np.count;
+    memset(&t, 0, sizeof(t));
+    t.song = g_np.index - l->q.list.start;   /* not in the list (before it too: unsigned): no title is found for it */
+    t.first = q_first(l->q.list.songs, t.song);
+    t.rows = l->q.list.songs < Q_ROWS ? l->q.list.songs : Q_ROWS;
+    snprintf(head, sizeof(head), "%u %u %u %u", l->q.rev, l->q.list.start + t.first, total, t.rows);
+    t.b = l->q.text;
+    t.size = sizeof(l->q.text);
+    t.n = (unsigned)snprintf(t.b, t.size, "%s\n", head);
+    q_list_read(l->q.d, l->q.n, &again, queue_row, &t);
+    if (!t.title[0] || strcmp(t.title, g_np.title)) {
+        queue_hold(l, "the song playing is not the one the list has there");
+        return;
+    }
+    g_np.listed = 1;   /* the list has this title at this place, so the place beside the title is right */
+    g_np.elsewhere = 0;
+    now_playing_file();
+    if (!strcmp(head, l->q.head) && !l->q.held)
+        return;
+    strcpy(l->q.head, head);
+    cluster_write(QUEUE_FILE, t.b);
+    l->q.shown_at = ms_now();
+    l->q.tries = 0;
+    l->q.retry_at = 0;
+    if (l->q.held) {
+        l->q.held = 0;
+        flag_clear(QUEUE_WAIT);
+    }
+    say("%s: queue: list %u for the cluster: songs %u to %u of %u", l->name, l->q.rev,
+        l->q.list.start + t.first + 1, l->q.list.start + t.first + t.rows, total);
+}
+
+/* the song playing is not in what the iPhone sent, or near its end: the part around it asked for, once a song */
+static void queue_centre(struct link* l, const struct q_list* q)
+{
+    unsigned char b[16];
+    unsigned from = g_np.index < q->songs / 2 ? 0 : g_np.index - q->songs / 2;
+    if (g_np.count >= q->songs && from > g_np.count - q->songs)
+        from = g_np.count - q->songs;
+    if (from == q->start)   /* it is that part already: the iPhone would not answer (car 2026-12-29) */
+        return;
+    if (g_np.index == ~0u || g_np.index == l->q.centre || ms_now() - l->q.centre_at < 5000 ||
+        !q_centre(q->start, q->songs, g_np.index, g_np.count))
+        return;
+    l->q.centre = g_np.index;
+    l->q.centre_at = ms_now();
+    queue_due(l);
+    say("%s: queue: the part around song %u asked for", l->name, g_np.index + 1);
+    csm_send(l, 0x5003, b, prm_u32(b, 0, 2, 0xffffffff));
+}
+
+/* a NowPlayingUpdate, after now_playing: the queue is asked for at the first one (so the request as before was taken) */
+static void queue_playing(struct link* l, const unsigned char* p, unsigned n)
+{
+    unsigned len = 0, hn = 0;
+    const unsigned char *g = prm_find(p, n, 1, &len), *has;
+    if (!l->q.on)
+        return;
+    if (!l->q.asked) {
+        l->q.asked = 1;
+        l->q.asked_at = ms_now();
+        l->q.rows = Q_FIRST;
+        now_playing_ask(l, 1);
+        return;
+    }
+    if (l->q.asked == 1)
+        l->q.asked = 2;
+    if (l->q.fill && l->np_empty_at)   /* the empty first answer to queue_fill: the queue is the same */
+        return;
+    has = g ? prm_find(g, len, 14, &hn) : 0;     /* there is a list */
+    if (has) {
+        l->q.asked = 3;
+        l->q.quiet = 0;
+        l->q.has = hn == 1 && has[0];
+        l->q.none = hn == 1 && !has[0];
+        if (l->q.none) {
+            l->q.none_at = ms_now();
+            l->q.none_count = g_np.count;
+        }
+    }
+    /* another song or another length of the queue, and so maybe another app or playlist: tried anew */
+    if (g_np.title[0] && (strcmp(l->q.song, g_np.title) || l->q.tried_count != g_np.count)) {
+        l->q.tried_count = g_np.count;
+        strcpy(l->q.song, g_np.title);
+        l->q.tries = 0;
+        l->q.retry_at = 0;
+    }
+    if (has && hn == 1 && !has[0]) {
+        /* what plays has no list, or (accessoryd of iOS 27, first on every change of the queue) a new one is to come; a
+         * list on its way by now is from before */
+        const unsigned char* app = prm_find(g, len, 7, &hn);
+        say("%s: queue: the iPhone names no list for what plays (app %.*s, %u songs)", l->name, app ? (int)hn : 1,
+            app ? (const char*)app : "?", g_np.count);
+        l->q.stale = l->q.f.on;
+        l->q.fill = 0;
+        if (!g_np.count) {
+            g_np.listed = 0;
+            now_playing_file();
+            queue_drop(l, "the iPhone has none");
+        } else {
+            queue_outdated(l, "the iPhone's list changes, or it has none");
+            queue_due(l);
+        }
+    }
+    queue_show(l);
+    if (l->q.fill || (!l->q.d && l->q.none && g_np.count)) {
+        /* the iPhone starts a new list at the queue's first song: the part around the one playing at once. Should that be
+         * too early for it, the list that comes brings the request again */
+        const struct q_list from_first = {.songs = l->q.rows < g_np.count ? l->q.rows : g_np.count};
+        if (l->q.early != g_np.index + 1) {
+            l->q.early = g_np.index + 1;
+            queue_centre(l, &from_first);
+            l->q.centre = ~0u;
+            l->q.centre_at = 0;
+        }
+    } else if (l->q.d)
+        queue_centre(l, &l->q.list);
+}
+
+/* a datagram of the file transfer session. Only the queue's list is taken, and only once it was asked for */
+static void queue_file_in(struct link* l, const unsigned char* p, unsigned n)
+{
+    struct q_file* f = &l->q.f;
+    struct q_list q;
+    unsigned char out[2];
+    unsigned reply;
+    const char* no;
+    int what;
+    if (!l->q.asked)
+        return;
+    what = q_file_in(f, p, n, ms_now(), &reply);
+    if (reply) {
+        out[0] = p[0];
+        out[1] = (unsigned char)reply;
+        l->sent_seq = (l->sent_seq + 1) & 0xff;
+        link_packet(l, 0x40, l->sent_seq, FILES, out, 2);
+    }
+    if (what == Q_NEW) {   /* a new list: the old one is not the queue any more */
+        l->q.stale = 0;
+        if (!l->q.fill)
+            queue_outdated(l, "a new one is coming");
+    }
+    if (what == Q_FAILED || reply == QF_CANCEL)
+        say("%s: queue: the list's file is too big, broken off or not whole", l->name);
+    if (what != Q_DONE)
+        return;
+    if (l->q.stale) {
+        say("%s: queue: a list from before the change: left", l->name);
+        return;
+    }
+    no = q_list_read(f->d, f->n, &q, 0, 0) ? "not understood" : !q.titles ? "no titles in it"
+         : !q.start_known ? "no first song named" : 0;
+    say("%s: queue: a list came: %u songs, %u with a title, the queue has %u%s%s", l->name, q.songs, q.titles, q.count,
+        no ? "; no song list from it: " : "", no ? no : "");
+    if (no) {   /* and the one before is not the queue's any more; asked again, the same would come */
+        l->q.has = 0;
+        queue_drop(l, no);
+        return;
+    }
+    l->q.due = 0;
+    l->q.early = 0;
+    if (l->q.fill && l->q.d && !l->q.old && g_np.index - q.start >= q.songs) {   /* unsigned: before it too */
+        free(f->d);
+        f->d = 0;
+        queue_centre(l, &q);   /* the short list stays in use */
+        return;
+    }
+    /* accessoryd looks at its time (5 s) at every 128th song and leaves the rest without a title: the songs it has read are
+     * there at once the next time, so the same is asked for again */
+    if (l->q.fill && l->q.d && !l->q.old && q.titles < q.songs && l->q.gaps < QUEUE_TRIES) {
+        ++l->q.gaps;
+        free(f->d);
+        f->d = 0;
+        l->q.shown_at = ms_now();
+        l->q.rows = l->q.list.songs;
+        return;
+    }
+    l->q.gaps = 0;
+    l->q.fill = 0;
+    free(l->q.d);
+    l->q.d = f->d;
+    l->q.n = f->n;
+    f->d = 0;
+    l->q.list = q;
+    l->q.count = g_np.count;
+    l->q.old = 0;
+    l->q.held_at = ms_now();
+    /* from the clock: a choice from a list of before a restart, or of another link, never fits */
+    l->q.rev = l->q.rev ? l->q.rev + 1 : (unsigned)ms_now() & 0xffffff;
+    queue_show(l);
+    queue_centre(l, &l->q.list);
+}
+
+/* The Music app writes the queue's length into what it tells the system when a song begins, and only if the queue is
+ * loaded by then (MPCQueueController, iOS 27.2.1). For the first song of a new playlist or album it is not: "0 songs", so
+ * accessoryd builds no list, and it stays like that till the next song. A change of the repeat setting makes the app
+ * write it again, and the list comes by itself (car 2026-12-28, first songs of an album and a playlist). So repeat is
+ * pressed over the media HID once round (off, all, the song, off): three times at once, whatever it was, so it is where
+ * it was before anyone sees it move, and also when the link ends right after. The iPhone tells the new settings; should
+ * a press be lost, it is pressed on till the setting is the one from before. In the Music app alone, twice a song at
+ * most; what does not answer (a station) is left alone. */
+static void queue_nudge(struct link* l, long long now)
+{
+    unsigned k;
+    if (!l->q.nudge.on) {
+        if (g_np.count || strcmp(l->q.nudge.song, g_np.title)) {   /* the same song from another list too */
+            strcpy(l->q.nudge.song, g_np.title);
+            l->q.nudge.rounds = 0;
+            l->q.nudge.at = 0;
+        }
+        if (l->q.asked != 3 || !l->q.none || g_np.count || g_np.state != 1 || g_np.repeat < 0 || !g_np.title[0] ||
+            strcmp(g_np.app, "com.apple.Music") || l->q.nudge.rounds >= 2)
+            return;
+        if (!l->q.nudge.at)
+            l->q.nudge.at = now + NUDGE_MS;
+        if (now < l->q.nudge.at)
+            return;
+        if (l->q.rows != Q_FIRST) {   /* a short list again for the new queue: it is there sooner */
+            l->q.rows = Q_FIRST;
+            now_playing_ask(l, 1);
+        }
+        ++l->q.nudge.rounds;
+        l->q.nudge.on = 1;
+        l->q.nudge.was = l->q.nudge.last = g_np.repeat;
+        l->q.nudge.told = g_np.repeats;
+        l->q.nudge.at = now;
+        say("%s: queue: the Music app names no queue for this song: repeat pressed round, from %d", l->name, g_np.repeat);
+        for (k = 0; k < REPEATS; ++k)
+            input_media_key(7);
+        l->q.nudge.presses = REPEATS;
+        return;
+    }
+    /* the iPhone tells the three presses one by one or as one change: then only the queue's length is new (car
+     * 2026-12-28) */
+    if ((g_np.repeats != l->q.nudge.told || g_np.count) && g_np.repeat == l->q.nudge.was) {
+        say("%s: queue: repeat is at %d again after %d presses, %u songs", l->name, g_np.repeat, l->q.nudge.presses,
+            g_np.count);
+        l->q.nudge.on = 0;
+        l->q.nudge.at = now + QUEUE_BUILD_MS;   /* still none (a queue that loads slowly): once more then */
+        /* "no list" comes with the length when the iPhone makes one now. When it does not, none comes until the next
+         * request (car 2026-12-29: 5 starts and 2) */
+        if (g_np.count && !l->q.none_count && !l->q.head[0] && !l->q.f.on)
+            l->q.quiet = now + QUEUE_START_MS;
+        return;
+    }
+    if (g_np.repeat != l->q.nudge.last) {   /* on its way */
+        l->q.nudge.last = g_np.repeat;
+        l->q.nudge.at = now;
+    }
+    if (now - l->q.nudge.at < NUDGE_ANSWER_MS)
+        return;
+    if (g_np.repeat == l->q.nudge.was || l->q.nudge.presses >= 2 * REPEATS) {
+        say("%s: queue: repeat does not answer: left at %d (was %d)", l->name, g_np.repeat, l->q.nudge.was);
+        l->q.nudge.on = 0;
+        l->q.nudge.rounds = 2;
+        return;
+    }
+    l->q.nudge.at = now;
+    ++l->q.nudge.presses;
+    input_media_key(7);
+}
+
+/* The iPhone reads a new queue song by song, about 0.2 s each (car 2026-12-29: 5 songs 0.9 s, 10 songs 2.2 s, 35 songs
+ * 6.5 s; once read, 60 in 0.2 to 0.7 s), and a request ends the list it is at. So Q_FIRST songs are asked for first and, with
+ * each list in the cluster, the next step: it has the songs before that at once. The list shown stays in use until then. */
+static void queue_fill(struct link* l, long long now)
+{
+    static const unsigned STEPS[] = {20, 60, 128, 256, 384, Q_ROWS};
+    unsigned k = 0;
+    if (!l->q.head[0] || l->q.held || l->q.f.on || l->q.nudge.on || now < l->q.due || l->q.rows >= Q_ROWS ||
+        l->q.list.songs >= g_np.count || now - l->q.shown_at < QUEUE_FILL_MS)
+        return;
+    while (STEPS[k] <= l->q.rows)
+        ++k;
+    l->q.rows = STEPS[k];
+    l->q.fill = 1;
+    say("%s: queue: %u songs of the list asked for", l->name, l->q.rows);
+    now_playing_ask(l, 1);
+}
+
+/* every loop round (at most 300 ms): the iPhone that does not answer, a file that stops, and nbt_knob's choice */
+static void queue_step(struct link* l, long long now)
+{
+    unsigned char b[16];
+    unsigned index, rev;
+    char s[64];
+    int n;
+    if (l->np_empty_at && now - l->np_empty_at >= 1000) {   /* nothing else came: nothing plays */
+        l->np_empty_at = 0;
+        g_np.title[0] = g_np.artist[0] = 0;
+        g_np.index = ~0u;
+        g_np.count = 0;
+        g_np.listed = 0;
+        now_playing_file();
+        l->q.fill = 0;
+        if (l->q.on)
+            queue_drop(l, "nothing plays");
+        audio_set_playing(0);
+        flag_set("/fs/ram3/nbt-aa-media", "3\n");
+    }
+    if (!l->q.on)
+        return;
+    queue_nudge(l, now);
+    if (l->q.quiet && now >= l->q.quiet) {
+        l->q.quiet = 0;
+        if (g_np.count && !l->q.head[0] && !l->q.f.on) {
+            say("%s: queue: the iPhone makes no list by itself: asked for", l->name);
+            now_playing_ask(l, 1);
+        }
+    }
+    queue_fill(l, now);
+    if ((l->q.asked == 1 || l->q.asked == 2) && now - l->q.asked_at >= QUEUE_ANSWER_MS) {
+        say("%s: queue: no song list: the iPhone %s", l->name, l->q.asked == 2 ? "goes on without the queue's fields"
+            : "does not answer; asked for the song playing alone again");
+        if (l->q.asked == 1)
+            now_playing_ask(l, 0);
+        l->q.asked = 3;
+    }
+    if (q_file_stalled(&l->q.f, now))
+        say("%s: queue: the file stopped halfway", l->name);
+    if (l->q.held && !l->q.f.on) {
+        /* also when the list only does not fit the song playing: a new one puts that right */
+        if (!l->q.again && now >= l->q.due && now - l->q.held_at >= QUEUE_AGAIN_MS) {
+            l->q.again = 1;
+            say("%s: queue: no new list came: asked once more", l->name);
+            now_playing_ask(l, 1);
+        }
+        if (now >= l->q.due && now - l->q.held_at >= QUEUE_HOLD_MS) {
+            if (l->q.old)
+                queue_drop(l, "no new list came");
+            else
+                queue_hide(l, "the list still does not fit the song playing");
+        }
+    }
+    /* the iPhone has a list and the cluster has none: its file never came, broke off, or came for another song (another
+     * playlist, from an audiobook back to music). Without this the track list stayed till the iPhone sent one by itself.
+     * Also when it names a queue though it said last that there is no list. At the start of a playlist it says "no list,
+     * 0 songs", whatever is asked; with the next song it says "song 3 of 73" and nothing of a list, and a request then
+     * brings that list (car, iOS 27, 2026-12-28). With 0 songs nothing is asked: there is none to come */
+    if (l->q.asked == 3 && !l->q.head[0] && !l->q.f.on && now >= l->q.due && l->q.tries < QUEUE_TRIES &&
+        (l->q.has || (l->q.none && g_np.count && !l->q.nudge.on && now - l->q.none_at >= QUEUE_BUILD_MS))) {
+        if (!l->q.retry_at)
+            l->q.retry_at = now + (l->q.has ? (long long)QUEUE_RETRY_MS << (l->q.tries ? l->q.tries + 1 : 0)
+                                            : 0);   /* no list on its way to wait for */
+        else if (now >= l->q.retry_at) {
+            l->q.retry_at = 0;
+            ++l->q.tries;
+            say("%s: queue: no list in the cluster: asked again (%d of %d)", l->name, l->q.tries, QUEUE_TRIES);
+            now_playing_ask(l, 1);
+        }
+    }
+    if (access(QUEUE_SONG, F_OK) != 0)
+        return;
+    n = file_read(QUEUE_SONG, s, sizeof(s) - 1);
+    unlink(QUEUE_SONG);
+    s[n > 0 ? n : 0] = 0;
+    if (sscanf(s, "%u %u", &index, &rev) != 2 || !l->q.head[0] || l->q.held || rev != l->q.rev ||
+        index - l->q.list.start >= l->q.list.songs) {   /* unsigned: before the list too */
+        say("%s: queue: a choice left: %s", l->name, l->q.held ? "the list is changing" : "from a list that is gone");
+        return;
+    }
+    say("%s: queue: song %u asked for (nbt_knob, the cluster's list)", l->name, index + 1);
+    csm_send(l, 0x5003, b, prm_u32(b, 0, 1, index));
+}
+
+static void queue_end(struct link* l)
+{
+    if (l->q.on) {
+        flag_clear(QUEUE_FILE);
+        flag_clear(QUEUE_WAIT);
+        unlink(QUEUE_SONG);
+    }
+    free(l->q.d);
+    q_file_free(&l->q.f);
 }
 
 /* CallStateUpdate (4155): Status 2 = 0 disconnected, 1 sending, 2 ringing, 3 connecting, 4 active, 5 held,
@@ -1451,6 +2077,16 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
                 break;
             a += k;
         }
+        if (l->q.on && !(l->loc_offer && location_refused(p, n) == 1)) {
+            l->q.on = 0;   /* 5003 goes with whatever goes next, and alone when the iPhone names it */
+            say("%s: queue: identification again without the choice of a song: no song list", l->name);
+            for (v = prm_find(p, n, 6, &len); v && len >= 2 && get16(v) != 0x5003; v += 2)
+                len -= 2;
+            if (v && len >= 2) {
+                send_identification(l);
+                break;
+            }
+        }
         /* the car's position first: without the speed and yaw, then without all of it; not when the iPhone says that
          * something else is refused: the cluster's messages then, the position only if that did not help */
         if (l->loc_offer && (l->basic || location_refused(p, n))) {
@@ -1554,6 +2190,7 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         break;
     case 0x5001:
         now_playing(l, p, n);
+        queue_playing(l, p, n);
         break;
     case 0x4155:
         call_state(l, p, n);
@@ -1692,6 +2329,8 @@ static void link_in(struct link* l)
                     l->last_rx = seq;
                     if (session == CONTROL)
                         csm_in(l, pl, pn);
+                    else if (session == FILES)
+                        queue_file_in(l, pl, pn);
                 }
                 if (l->peer_acks)
                     link_packet(l, 0x40, l->sent_seq, 0, 0, 0);
@@ -1722,6 +2361,13 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     l->sent_seq = l->wire_seq = l->acked = 99;
     l->peer_window = 1;
     l->marker_at = t0;
+    l->q.on = location_link(l);   /* the link that stays: the list comes for the whole session */
+    if (l->q.on) {
+        flag_clear(QUEUE_FILE);   /* of a session that ended without queue_end */
+        flag_clear(QUEUE_WAIT);
+        unlink(QUEUE_SONG);
+        g_np.listed = 0;
+    }
     if (wire(l, marker, sizeof(marker)) || (mode != IAP2_BLUETOOTH && send_syn(l))) {
         free(l);
         return -1;
@@ -1744,6 +2390,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             link_in(l);
         }
         commands(l);
+        queue_step(l, now);
         location_send(l);
         /* nbt_cluster shows the guidance only while nav.state is younger than 15 s; the iPhone sends nothing while
          * nothing changes (standing at a light), so the file is written again every 5 s (car 2026-11-24: the arrow
@@ -1799,6 +2446,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             l->refused_at = now;
             if (!bt_ticked(l->bt)) {
                 say("%s: the iPhone was unticked for wireless: its session ends", l->name);
+                wifi_link_session(0);
                 g_stop = 1;
             }
         }
@@ -1866,6 +2514,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     r = (l->authenticated && !l->start_timed_out && !(l->refused && mode == IAP2_BLUETOOTH)) ? 0 : -1;
     while (l->queued)
         free(l->queue[--l->queued]);
+    queue_end(l);
     free(l);
     return r;
 }

@@ -434,3 +434,9 @@ void wifi_link_beacons(unsigned seconds)
     unsigned char b[2] = {(unsigned char)(seconds >> 8), (unsigned char)seconds};
     send_record(WL_BEACONS, b, 2);
 }
+
+void wifi_link_session(int on)
+{
+    const unsigned char b = (unsigned char)on;
+    send_record(WL_SESSION, &b, 1);
+}

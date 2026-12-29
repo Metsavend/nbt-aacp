@@ -1132,7 +1132,8 @@ static void sli_write_state(int limit, int alert)
 }
 
 /* what nbt_cluster is given, from each read: a new limit counts once read twice in a row with no other limit between
- * (even when none is shown yet, so a single bad frame never latches for 9-12 s), and stays 9 s after it was last read;
+ * (even when none is shown yet, so a single bad frame never latches for 9-12 s), and stays 9 s after it was last read
+ * (a single read with none shown is forgotten after 9 s too: the reader looks every 150 ms while it waits for the second);
  * the alert as read, and for 4 s after a read of Waze's pulse (owner 2026-12-19: so the driver notices the new limit; the
  * hold bridges the reads, 500 ms apart, that catch the pulse between its beats). Written at every read (nbt_cluster
  * takes the file for 12 s), logged only on a change. sli_track's state is the reader thread's; zeroed when the sign is
@@ -1159,8 +1160,10 @@ static void sli_track(int speed, int alert, long long now)
         } else {
             g_sli.cand = speed;
             g_sli.hits = 1;
+            if (!g_sli.limit)
+                g_sli.seen = now;
         }
-    } else if (g_sli.limit && now - g_sli.seen > 9000)
+    } else if (now - g_sli.seen > 9000)
         g_sli.limit = g_sli.cand = g_sli.hits = 0;
     if (speed > 0 && sli_pulse_read && sli_overspeed_alert)
         g_sli.pulse_until = now + 4000;

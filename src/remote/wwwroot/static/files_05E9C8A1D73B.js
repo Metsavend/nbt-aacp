@@ -92,19 +92,15 @@ document.getElementById("filesInput").addEventListener("change", (e) => { const 
 document.getElementById("filesArea").addEventListener("dragover", (e) => e.preventDefault());
 document.getElementById("filesArea").addEventListener("drop", (e) => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.length) Files_Send(files); });
 
-// ---- updates: what the car needs, cut out of the installer. PyInstaller's file ends with a list of its contents: a cookie ("MEI...",
-// the length of the whole archive, where the list is, its length), each entry of the list: its length, place, packed and
-// plain size, whether it is packed, a kind, the name; numbers from the high byte on. Ours are payload/..., packed with zlib.
-async function Updates_Unpack(blob) {
-    return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-}
+// ---- updates: what the car needs, cut out of any installer or OTA zip (manifest.json at root, payload/, or .../payload/).
 async function Updates_UnpackRaw(blob) {
     return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 }
 async function Updates_PackZlib(blob) {
     return new Blob([await new Response(blob.stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer()]);
 }
-async function Updates_PackageZip(file, not) {
+async function Updates_Package(file) {       // resolves to { version, files, blob }; throws what is wrong
+    const not = "[[This is not an installer of NBT Android Auto / CarPlay, or one this page cannot read.]]";
     const tailFrom = Math.max(0, file.size - 65560);
     const tail = new Uint8Array(await file.slice(tailFrom).arrayBuffer()), tv = new DataView(tail.buffer);
     let eocd = tail.length - 22;
@@ -147,41 +143,6 @@ async function Updates_PackageZip(file, not) {
         const packed = await Updates_PackZlib(new Blob([plain]));
         head += f.mode + " " + f.size + " " + f.sha256 + " " + packed.size + " " + f.target + "\n";
         blobs.push(packed);
-    }
-    return { version: manifest.version, files: blobs.length, blob: new Blob([head + "\n", ...blobs]) };
-}
-async function Updates_Package(file) {       // resolves to { version, files, blob }; throws what is wrong
-    const not = "[[This is not an installer of NBT Android Auto / CarPlay, or one this page cannot read.]]";
-    const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-    if (sig.length === 4 && sig[0] === 0x50 && sig[1] === 0x4B && sig[2] === 0x03 && sig[3] === 0x04) {
-        return await Updates_PackageZip(file, not);
-    }
-    const magic = [0x4D, 0x45, 0x49, 0x0C, 0x0B, 0x0A, 0x0B, 0x0E], cookie = 88, from = Math.max(0, file.size - 65536);
-    const end = new Uint8Array(await file.slice(from).arrayBuffer());
-    let at = end.length - cookie;
-    while (at >= 0 && !magic.every((b, i) => end[at + i] == b)) --at;
-    if (at < 0) throw not;
-    const c = new DataView(end.buffer, at), start = from + at + cookie - c.getUint32(8), length = c.getUint32(16);
-    if (start < 0 || length > 4194304) throw not;
-    const toc = await file.slice(start + c.getUint32(12), start + c.getUint32(12) + length).arrayBuffer(), v = new DataView(toc), parts = new Map();
-    for (let i = 0; i + 18 <= toc.byteLength;) {
-        const n = v.getUint32(i);
-        if (n < 18 || i + n > toc.byteLength) throw not;
-        const name = new TextDecoder().decode(new Uint8Array(toc, i + 18, n - 18)).split("\0")[0].replaceAll("\\", "/");
-        parts.set(name, { at: start + v.getUint32(i + 4), packed: v.getUint32(i + 8), size: v.getUint32(i + 12), zlib: v.getUint8(i + 16) });
-        i += n;
-    }
-    const cut = (p) => file.slice(p.at, p.at + p.packed), list = parts.get("payload/manifest.json");
-    if (!list || !list.zlib) throw not;
-    const manifest = JSON.parse(new TextDecoder().decode(await Updates_Unpack(cut(list))));
-    if (manifest.layout != "slots") throw not;
-    let head = "NBTUPDATE2\nversion " + manifest.version + "\n";
-    const blobs = [];
-    for (const f of manifest.files) {
-        const p = parts.get("payload/" + f.source);
-        if (!p || !p.zlib || p.size != f.size) throw not;
-        head += f.mode + " " + f.size + " " + f.sha256 + " " + p.packed + " " + f.target + "\n";
-        blobs.push(cut(p));
     }
     return { version: manifest.version, files: blobs.length, blob: new Blob([head + "\n", ...blobs]) };
 }

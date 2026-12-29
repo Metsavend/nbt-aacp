@@ -232,13 +232,13 @@ Emulated on a PC only so far (2026-12-16).
 
 ## Updates
 
-Installs another version of NBT Android Auto / CarPlay out of the Windows installer (the `.exe`; any with slots, from 2026-12-07 on). The
-page reads the list at the end of the installer (PyInstaller's) and sends the car only the package's own files, 3.5 of 19 MB; they are in
-there one by one, packed with zlib, with the manifest. The car does what the installer does over SSH (`src/remote/update.hpp`), and shows
+Installs another version of NBT Android Auto / CarPlay out of the installer's zip (`-windows.zip` or `-python.zip`; any with slots, from
+2026-12-07 on). The page reads the zip's list and sends the car only the package's own files, each packed with zlib, and what the
+manifest says of them. The page of a version up to 2026.12.29.199 reads only the `.exe` there was until then: from there, update once
+with the USB stick or the cable. The car does what the installer does over SSH (`src/remote/update.hpp`), and shows
 the same lines: everything is checked first (SHA-256 of each file, only names in our own two folders), then it goes into the slot that
 is not running, or the one chosen, marked as not complete until it is, and the next start of the head unit takes it; should that one not
-come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install. A PyInstaller with another
-kind of list: the page says that it cannot read the file.
+come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > System > Reboot does, and says what the head unit answered.
 

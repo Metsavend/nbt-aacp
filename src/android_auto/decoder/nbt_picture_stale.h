@@ -35,6 +35,17 @@ static inline int alive_due(unsigned now, unsigned last_written, unsigned last_f
  * picture for 18 s (owner's F10, 2026-12-26: 0.14 s) */
 #define DECODER_KEY "/fs/ram3/nbt-aa-native/decoder.key"
 
+/* What aa_video_capture tells Android Auto next: 1 on screen, 0 away, -1 nothing. visible: our page is on screen, shown:
+ * told so last, phone_on: the phone takes itself to be on screen (it may ask for that on its own), key: DECODER_KEY was
+ * there. "Away and back" is what brings a key frame. The phone can be on while our page is not: NAV with the side cameras
+ * open, its key frame was dropped and none came with the page (harryberlin, discussion 230: 100 s without a picture) */
+static inline int focus_next(int visible, int shown, int phone_on, int key)
+{
+    if (key && (shown || phone_on))
+        return 0;
+    return visible != shown ? visible : -1;
+}
+
 static inline int picture_stale(long long now, long long last_picture, long long away_at, long stale_ms)
 {
     return stale_ms && now - (last_picture > away_at ? last_picture : away_at) >= stale_ms;

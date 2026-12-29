@@ -10,7 +10,10 @@
  *     the cluster went back to the far view of the roundabout just taken): the card shown with more metres counts after
  *     ALT_DOUBT_MS, and so does an icon the reader does not know, mostly one half slid in
  *   - the iPhone's own route guidance (Apple Maps, Google Maps: cp_iap2.c, iap2_nav_active) wins (owner 2026-12-19):
- *     nothing is written while it guides, and the card again as soon as it stops
+ *     nothing is written while it guides, and the card again as soon as it stops, but only one with an icon the reader
+ *     knows: the iPhone draws a card for those apps too, not in Waze's icons, and their guidance stops for up to 2 s at
+ *     each new route (logs of 2026-12-22 and 2026-12-27: 21 such cards taken, none with an icon known). Taken for
+ *     Waze's it cost the arrow and let the speed sign in (discussion 445, Yandex)
  *   - no card (an empty AltScreen: the navigation ended) is written as status=0, but only over our own card: another
  *     source's nav.state is left alone
  *   - Waze computing its route ("Rerouting", then "Proceed to route": AC_WAITING, between the old route's card and the
@@ -40,7 +43,7 @@ struct alt_pub {
     long long pend_at, written_at;
     int have_pend, have_shown;
     int ours;                       /* nav.state holds our card (status=1) */
-    int other;                      /* the iPhone's own guidance was in nav.state at the last tick */
+    int other;                      /* the iPhone's own guidance was the last in nav.state: no Waze card known since */
     int clockwise;                  /* the last roundabout shown that tells was driven clockwise: left-hand traffic */
 };
 
@@ -79,11 +82,16 @@ static void alt_pub_reading(struct alt_pub* p, const struct ac_result* reading, 
 /* now: 1 if p->shown is to be written into nav.state (then p->written_at is set and p->ours follows its status) */
 static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
 {
-    const int was_other = p->other;
-    p->other = other_active;
     if (other_active) {
+        p->other = 1;
         p->ours = 0;   /* its nav.state replaced ours */
         return 0;
+    }
+    if (p->other) {
+        if (!p->have_pend || p->pend.status != 1 || p->pend.type == AC_UNKNOWN || now - p->pend_at < ALT_SETTLE_MS)
+            return 0;
+        p->other = 0;
+        p->have_shown = 0;   /* written also when it is the card from before */
     }
     int write = 0;
     if (p->have_pend && p->pend.status == AC_OTHER && now - p->pend_at >= ALT_OTHER_MS)
@@ -96,8 +104,8 @@ static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
         if (p->shown.status == 1 && p->shown.has_angle && (p->shown.type == 32 || p->shown.type == 34))
             p->clockwise = p->shown.type == 32;
         write = p->shown.status || p->ours;   /* no card: only over ours */
-    } else if (p->have_shown && p->shown.status == 1 && (was_other || (p->ours && now - p->written_at >= ALT_KEEP_MS)))
-        write = 1;   /* back after the iPhone's guidance, or kept fresh */
+    } else if (p->have_shown && p->shown.status == 1 && p->ours && now - p->written_at >= ALT_KEEP_MS)
+        write = 1;   /* kept fresh */
     if (write) {
         p->written_at = now;
         p->ours = p->shown.status != 0;

@@ -261,9 +261,9 @@ static void config(struct reader* rd, const unsigned char* b, unsigned n)
  * these samples by far more than ALT_SAME_LEVEL. */
 #define ALT_SAME_LEVEL 24
 #define ALT_SAME_COUNT 6
-/* a card whose icon (Waze's destination flag, ...: owner 2026-12-19) or a letter of whose street the reader does not
- * know: its picture's luma as snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the first free NN (the
- * letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 24 are there: to be brought home and
+/* a card whose icon (Waze's destination flag, ...: owner 2026-12-19), distance's unit or a letter of whose street the
+ * reader does not know: its picture's luma as snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the
+ * first free NN (the letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 24 are there: to be brought home and
  * made known (scripts/alt_card_templates.py). Kept when two readings in a row had it (one alone is a card's animation),
  * once in each run of them */
 #ifndef ALT_KEEP_DIR
@@ -349,10 +349,13 @@ static void read_card(struct reader* rd)
     ac_read(f->data[0], f->linesize[0], &r);
     rd->read_us += (unsigned long long)(us_now() - t0);
     const int icon = r.type == AC_UNKNOWN || (r.type == 34 && !r.has_angle && !r.exit_no);   /* or a ring's number */
-    if (r.status == 1 && (icon || r.left_out)) {
+    /* "2oo ?": a distance whose unit is not known, so no card at all (discussion 443) */
+    const size_t w = strlen(ac.words);
+    const int unit = r.status == AC_OTHER && w > 2 && w < 9 && ac.words[0] > '0' && ac.words[0] <= '9' && !strcmp(ac.words + w - 2, " ?");
+    if (unit || (r.status == 1 && (icon || r.left_out))) {
         if (++rd->unknown_run >= 2 && !rd->unknown_saved) {
             rd->unknown_saved = 1;
-            alt_keep(f, icon ? "an icon" : "a letter", icon ? 0 : 8);
+            alt_keep(f, unit ? "a distance's unit" : icon ? "an icon" : "a letter", unit || icon ? 0 : 8);
         }
     } else if (r.status == 1) {
         rd->unknown_run = rd->unknown_saved = 0;

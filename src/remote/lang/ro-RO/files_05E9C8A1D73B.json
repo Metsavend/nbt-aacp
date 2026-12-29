@@ -10,7 +10,7 @@
 	"Free here:": "Liber aici:",
 	"Replace what is there already?": "Înlocuiți ce există deja?",
 	"Click a folder to open it, a file to download it. Files can be dropped here. Nothing in /dev and /proc can be downloaded. /fs/ram3 is memory: empty again after a restart.": "Click pe un director pentru a-l deschide, pe un fișier pentru a-l descărca. Fișierele pot fi trase aici. Din /dev și /proc nu se poate descărca nimic. /fs/ram3 este memorie: se golește la repornire.",
-	"The Windows installer of NBT Android Auto / CarPlay (.exe):": "Programul de instalare Windows al NBT Android Auto / CarPlay (.exe):",
+	"The installer of NBT Android Auto / CarPlay (.zip):": "Programul de instalare al NBT Android Auto / CarPlay (.zip):",
 	"Slot:": "Slot:",
 	"Install with SRM (without REMOTE_HMI coding)": "Instalați cu SRM (fără codare REMOTE_HMI)",
 	"Uninstall Android Auto": "Dezinstalați Android Auto",

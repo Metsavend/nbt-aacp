@@ -12,7 +12,7 @@
  * A manoeuvre named before it came shows no arrow, then at once its own; a route's end forgets its manoeuvres; a message
  * without a type takes nothing away; a whole route sent ahead fits (issue 249, BugTan's five cases). The tunnel an iPhone
  * leaves unused ends after 60 s without taking the Bluetooth link's arrow along (PR 304, tofandao-stack); that link's
- * own end takes it then.
+ * own end takes it then. The playback state 0 that begins each link is no pause.
  */
 #define NAV_STATE "/tmp/nbt-tests/iap2_nav.state"
 #include "cp_iap2.c"
@@ -40,8 +40,10 @@ int airplay_sessions(void) { return 0; }
 void airplay_tunnel_ready(void) {}
 int airplay_event_backlog(void) { return 0; }   /* the iPhone answers at once here */
 void audio_call_state(int on) { (void)on; }
-void audio_set_playing(int playing) { (void)playing; }
+static char g_played[16];
+void audio_set_playing(int playing) { strcat(g_played, playing ? "1" : "0"); }
 void audio_track_changed(void) {}
+void input_media_key(unsigned code) { (void)code; }
 unsigned location_due(const char* link, struct loc_link* k, char out[LOC_MAX][LOC_SENTENCE]) { (void)link; (void)k; (void)out; return 0; }
 int location_enabled(void) { return 0; }
 int location_offers(void) { return 0; }
@@ -50,6 +52,7 @@ int location_wait(const struct loc_link* k, int max_ms) { (void)k; return max_ms
 void mdns_reannounce(void) {}
 void tel_call_state(int status, int direction, const unsigned char* uuid, unsigned uuid_n) { (void)status; (void)direction; (void)uuid; (void)uuid_n; }
 void wifi_link_ask(void) {}
+void wifi_link_session(int on) { (void)on; }
 long long wifi_link_heard_ms(void) { return 0; }
 long long wifi_link_lease_ms(void) { return 0; }
 
@@ -325,6 +328,21 @@ int main(void)
         expect("the next session", "road", "Again");
         iap2_run(&io, &cp, IAP2_TUNNEL);
         expect("the session over", "road", "");
+    }
+    {
+        static struct link l;
+        static const unsigned char states[] = {0, 1, 2, 1, 0};
+        l.name = "test";
+        for (i = 0; i < sizeof(states); ++i) {
+            unsigned char s[8];
+            const unsigned n = prm(s, 0, 0, &states[i], 1);
+            now_playing(&l, g_msg, prm(g_msg, 0, 1, s, n));
+        }
+        ++g_checks;
+        if (strcmp(g_played, "1010")) {
+            ++g_failed;
+            printf("FAIL  playback states 0 (the link's first), 1, 2, 1, 0: taken as %s, not 1010\n", g_played);
+        }
     }
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;

@@ -29,13 +29,16 @@ checkbox is "Favourites before Recent calls" now (`favourites-first`).
 
 - a push shows the playing title between next (top) and previous (bottom), with the focus on the title;
 - in the list, turns move the focus and a push acts on it: next, play / pause, previous;
-- it closes with the HMI's media list, 3-4 s after the last action, and at the latest 10 s after it (2026-12-15:
+- it closes by itself 5 s after the last action, and with the HMI's media list (3-4 s after it) where the HMI still
+  opens one (2026-12-15:
   sent again after the HMI's close, it blinked back on F15 6WA clusters; SFGtoha and jacksonattwood, discussion 58);
 - with no list open a turn shows the list with the focus on that direction's arrow (up: next, down: previous) and
   does not skip: a glance at the title; a push on the arrow skips (2026-12-04; until then the turn skipped at once).
 
 The title follows the phone's now playing, with "|| " before it while paused (nothing while playing): CarPlay's (nbt_carplay), or Android Auto's media metadata (the session
 writes it to `/fs/ram3/nbt-aa-nowplaying`, patches/nbt-aad-aa_session-media-title.patch; 2026-12-04, not car-tested).
+With CarPlay and a queue (below) the song's place in it stands beside the title, "Title 5/25"; a title too long for the
+row is shortened with "…" so that the place is whole.
 An Android Auto phone that has sent no title yet keeps the old keys: a turn skips, a push plays / pauses. The overlay
 menu (a long push) works with both.
 
@@ -49,7 +52,13 @@ menu (a long push) works with both.
 
 A long push again closes it. The overlay's second page is called "Vehicle" now (was "Car").
 
-**Every list** closes 5 s after the last action (the track list and the call screens: see above).
+**Every list but the song list** closes 5 s after the last action (the track list and the call screens: see above);
+the song list stays 10 s (the play queue below).
+
+**One list.** While the audio source is ours, iDrive opens no list of its own over it: the plugin clears the cluster's
+Online Entertainment entry in HmiMain3D's table of lists in memory, and writes it back at its end. The place is found
+at run time by names and code patterns; where it isn't found (other software versions) nothing is written, iDrive still
+opens its list and ours is sent again over it, as under "Known limits". Host test: `src/idrive/test_one_list_host.cpp`.
 
 **From the web page** (Live view's steering wheel: PHONE, the roller up / down, its push): the same keys, which the HMI
 does not see. So while the last key was the page's, the HMI's close (the timer of the car's last key) does not close
@@ -72,13 +81,60 @@ notifications have not come (nbt_knob asks for them every 10 s until the HMI ans
 
 Favourites are shown as "★ name", so the list in front is clear at a glance.
 
+## The iPhone's play queue (CarPlay)
+
+A turn of the roller opens the songs around the one playing, that one marked and in focus; turns move, a push plays
+the song in focus (on the one playing: play / pause). A push with no list open opens it too, the song playing in
+focus, so the next push there plays / pauses. Two pushes within 0.7 s on the song playing start it over (the first
+pauses it for that moment). Without a queue the roller and the push show the track list (next / title / previous); when
+the queue comes while that is open, the songs take its place at once. On a car with the M view in the head-up display off the list shows in the HUD, with it on in the
+cluster (seen on an F32 with a 6WA).
+
+- The iPhone reads a new queue song by song, about 0.2 s each (car 2026-12-29: 5 songs 0.9 s, 35 songs 6.5 s; once it has
+  read them, 60 in 0.2 to 0.7 s), and a new request ends the list it is at. So 5 songs around the one playing are asked for
+  first, then 20, 60, 128, 256, 384 and 500, each once the one before is in the cluster, and nothing is asked again while a
+  list can still be on its way. 30 songs at a time are on screen; songs further away than those 500 cannot be reached. Near
+  an end of the part the iPhone is asked for the part around the song playing (5003 with the window's start alone, at most
+  every 5 s; it leaves the playing alone).
+- **The first song of a new playlist or album.** The Music app then names a queue of 0 songs, for the whole song, and there is
+  no list (iOS 27.2.1, car 2026-12-28). Its queue is named right once repeat or shuffle changes. So nbt_carplay presses
+  repeat three times at once over the media HID: off, all, the song and back to where it was, whatever that was. The
+  phone's repeat sign may flicker. Only in Apple's Music app, only while it names 0 songs, at most twice a song; a press
+  that gets lost is made up for, and an app that does not answer is left alone. When the iPhone then names the length and
+  says nothing of a list for 0.3 s it makes none, and is asked at once.
+- A song is chosen from it only while the list has the song that plays at the place where it plays, the queue is as
+  long as it was when the list came, and the iPhone has neither announced a newer list nor said that it has none.
+  While that is not so (shuffle changed, a song put in or added, another queue) the open list stays, chooses nothing
+  and opens no other (`/fs/ram3/nbt-cp-queue-wait`) until a new list takes its place. None on its way after 2 s: the
+  request is made once more; after 10 s the list goes. No list in the cluster though the iPhone says there is one
+  (another playlist, back from an audiobook): asked for again after 3, 12 and 24 s, three times for a song. Songs added at
+  the end count as any change: the iPhone names the new length, not where the songs went in. An app without a queue, a list without titles, an iPhone that refuses
+  5003 or does not answer: the track list. A song put into the queue in the moment before the iPhone says so can still
+  be off by one.
+- It stays for 10 s after the last key. iDrive's own list for that key is its empty one ("No entries exist") and
+  closes 3 to 4 s after it, which takes ours off the cluster too: ours comes back once then, with one short flash. A
+  second close without a key ends it.
+
+Over iAP2 the request for the now playing (5000) asks for the queue too, which comes as a file on the file transfer
+session our link has always declared; SetNowPlayingInformation (5003) plays a song of it. The queue is asked for with
+attribute 17 and without 15, the number of its transfer: with 15 the songs' ids alone came, without it the songs with
+their titles. The numbers and the sources (open code and notes, none of Apple's papers): `src/carplay/cp_queue.h`.
+
+Seen in a car, parked (F32, 6WA, wireless CarPlay, iOS 27.2.1, 2026-12-28 and 29): new music started eight times, queues of
+1 to 709 songs, the first songs of the list 1.1 to 3.0 s after the presses of repeat each time, repeat where it was;
+playlists, albums and shuffle; the songs in the track list's place; the list growing while it is open; songs chosen there
+playing as named (an earlier build). Music started with Siri four times: the list came three times; once the iPhone did not
+answer the presses of repeat, and next and previous stayed. Not seen in a car: other apps than Music and Audible, repeat on
+"all" or "the song", an iDrive that does not answer, and a 6WB.
+
 ## Known limits
 
 - The HMI still sends its own list for the same keys, about 100 ms after them: "Connect telephone / before using" on
   PHONE, its media list ("CD/DVD not available" with CarPlay's source) on the roller, and closes it 3–4 s later.
   The cluster shows the last list it got, so nbt_knob sends its own again 40 ms after each of the HMI's (it
-  subscribes to the HMI's FBlock CA for that). The HMI's list may flash for a moment. The track list is not sent again
-  after the HMI's close: it closes with it.
+  subscribes to the HMI's FBlock CA for that). The HMI's list may flash for a moment. The track and phone lists are not
+  sent again after the HMI's close: they close with it. The songs come back once (above). While the HMI has never
+  answered the subscription, ours is sent again 250 ms after every key of the roller instead.
 - The roller still reaches the HMI too. With the radio as the source the roller and the overlay menu are iDrive's
   (as the media keys always were); the phone lists and call screens work with any source.
 - The text is cut at 25 characters, as the HMI does.
@@ -124,10 +180,13 @@ roller (`80` up, `7e` down, `7f` no step), C31 push (`01` / `00`), 400 PHONE.
 | `/fs/ram3/nbt-cp-signal` | signal strength 0..5 (CommunicationsUpdate) |
 | `/fs/ram3/nbt-cp-recents` | per call, newest first: `i`/`o`/`m`/`?` (received / dialled / missed) TAB number TAB name |
 | `/fs/ram3/nbt-cp-favourites` | per favourite: `f` TAB number TAB name |
-| `/fs/ram3/nbt-cp-nowplaying` | title, artist, `queue index queue count` |
+| `/fs/ram3/nbt-cp-nowplaying` | title, artist, `queue index queue count` (index -1: not known, or no queue) |
+| `/fs/ram3/nbt-cp-queue` | `list number, index of the first song here, songs in the queue, songs here`, then a title per line |
+| `/fs/ram3/nbt-cp-queue-wait` | the list above may not be the queue's: nbt_knob keeps it and chooses nothing |
+| `/fs/ram3/nbt-cp-song` | from nbt_knob: `index list number`, the song chosen (SetNowPlayingInformation); a number that is no longer the list's is left |
 | `/fs/ram3/nbt-cp-cmd` | from nbt_knob: `dial <number>` (InitiateCall), `end` (EndCall) |
 | `/fs/ram3/nbt-aa-avgspeed-now` | from nbt_decoder: the running short-term average speed |
 
 What to look for in the logs: in knob.log, `[Cluster]` lines (each list shown, closed, re-sent over the HMI's, every
 push); in the CarPlay log, `identification REJECTED` / `identification again without`, `recent calls:` /
-`favourites:` with the first entry's parameters, `signal strength`, `InitiateCall`, `EndCall`.
+`favourites:` with the first entry's parameters, `signal strength`, `InitiateCall`, `EndCall`, the lines with `queue:`.

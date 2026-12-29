@@ -62,7 +62,7 @@ State in `C03`: `00` = playing, `04` = muted by an interrupting connection. Exam
 
 **Connection IDs**: HmiMain3D has a table of 136 rows {EAudioSource, three connection IDs, category} at `0x9877344`
 (read by `CHmiAudioSink::getConnIDForAudioSource`). Category `01` holds the main sources (`01` radio, `bb` AUX, `c7`
-Bluetooth audio, ...), `b8` is category `0b`.
+Bluetooth audio, ...), `b8` is category `0b`. Category `02` is the traffic announcements: `038` (FM) and `03b`-`03d` (DAB).
 
 **`b8` (browser, NBT-AAD: `eSRC_BROWSER`, "interrupting entertainment")** is not a main source: while it is built the
 amplifier mutes the main source, but iDrive and the source status still report the main source, so the steering wheel

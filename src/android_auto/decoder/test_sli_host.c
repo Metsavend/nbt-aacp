@@ -293,6 +293,12 @@ static void test_sli_track(void)
     check("track: holds within 9 s", g_sli.limit == 130);
     sli_track(0, 0, 12251);
     check("track: clears after 9 s", g_sli.limit == 0);
+    /* One read with none shown and then nothing: no longer waited for (the reader looks every 150 ms until then) */
+    sli_track(50, 0, 13000);
+    sli_track(0, 0, 21900);
+    check("track: waits 9 s for the second read", g_sli.limit == 0 && g_sli.hits == 1);
+    sli_track(0, 0, 22001);
+    check("track: a single read is forgotten after 9 s", g_sli.limit == 0 && g_sli.hits == 0);
 }
 
 /* the alert with Waze's pulse (owner 2026-12-19): on with a read of the pulse, held 4 s after the last one */

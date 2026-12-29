@@ -111,10 +111,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version || format('{0}-{1}', github.run_number, steps.short.outputs.sha) }}
         run: |
-          # as "Without the app" in installer/README.md: script, requirements, README, payload/ (made by build_all.py)
+          # as "Without the app" in installer/README.md: scripts, requirements, README, notice, payload/ (made by build_all.py)
           name="NBT-AndroidAuto-Installer-$VERSION-python"
           mkdir -p "release/$name"
-          cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md "release/$name/"
+          cp installer/nbt_aa_installer.py installer/nbt_ssh_unlock.py installer/requirements.txt installer/README.md installer/NOTICE.md "release/$name/"
           cp -r installer/payload "release/$name/payload"
           (cd release && python -m zipfile -c "$name.zip" "$name" && rm -rf "$name")
 
@@ -125,23 +125,23 @@ jobs:
           path: release/*.zip
           if-no-files-found: error
 
-      # the one-file Windows installer (installer/build_windows.ps1: PyInstaller, the payload inside the .exe), of every
-      # build; the release's has the release's version in its name
+      # the Windows installer (installer/build_windows.ps1: PyInstaller, a folder with the .exe, the payload beside it), of
+      # every build; the release's has the release's version in its name
       - name: Windows installer
         shell: pwsh
         env:
-          NAME: NBT-AndroidAuto-Installer-${{ steps.version.outputs.version || format('{0}-{1}', github.run_number, steps.short.outputs.sha) }}.exe
+          NAME: NBT-AndroidAuto-Installer-${{ steps.version.outputs.version || format('{0}-{1}', github.run_number, steps.short.outputs.sha) }}-windows
         run: |
           python -m pip install --quiet pyinstaller "paramiko>=3.4,<4"
           ./installer/build_windows.ps1 -Python (Get-Command python).Source
           New-Item -ItemType Directory -Force windows-installer | Out-Null
-          Move-Item installer/dist/NBT-AndroidAuto-Installer.exe "windows-installer/$env:NAME"
+          Move-Item installer/dist/NBT-AndroidAuto-Installer "windows-installer/$env:NAME"
 
       - name: Upload the Windows installer
         uses: actions/upload-artifact@v6
         with:
           name: NBT-AndroidAuto-Installer-${{ github.run_number }}-${{ steps.short.outputs.sha }}
-          path: windows-installer/*.exe
+          path: windows-installer/
           if-no-files-found: error
 
       - name: Release
@@ -151,7 +151,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           tag="v$VERSION"
-          cp windows-installer/*.exe release/
+          (cd windows-installer && python -m zipfile -c "../release/NBT-AndroidAuto-Installer-$VERSION-windows.zip" *)
           (cd release && sha256sum * > SHA256SUMS.txt)
           # description: every commit since the previous release of this workflow (its tag), else since the push before
           previous=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+(-[0-9a-f]{8})?$' | head -n 1 || true)
@@ -165,7 +165,7 @@ jobs:
           {
             echo "Built from ${GITHUB_SHA::8} by run [#${GITHUB_RUN_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
             echo
-            echo "Install on Windows: run \`NBT-AndroidAuto-Installer-$VERSION.exe\`. Elsewhere: unpack \`NBT-AndroidAuto-Installer-$VERSION-python.zip\`, then \`pip3 install \"paramiko>=3.4,<4\"\` and \`python3 nbt_aa_installer.py\` (see its README)."
+            echo "Install on Windows: unpack \`NBT-AndroidAuto-Installer-$VERSION-windows.zip\` and start \`NBT-AndroidAuto-Installer.exe\` in it. Elsewhere: unpack \`NBT-AndroidAuto-Installer-$VERSION-python.zip\`, then \`pip3 install \"paramiko>=3.4,<4\"\` and \`python3 nbt_aa_installer.py\` (see its README)."
             echo
             echo "Changes${previous:+ since $previous}:"
             echo

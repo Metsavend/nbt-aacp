@@ -1,7 +1,9 @@
 # SRM update: installing the plugin without REMOTE_HMI coding (experimental)
 
-The plugin normally needs `REMOTE_HMI` and `TERMINAL_UI` in the head unit's coding (README). This fork supports
-both the normal coded loader path and an SRM path that runs the plugin without those coding bits, with one shared
+SRM replaces the coding, not SSH: a USB stick installs the plugin with or without it.
+
+The plugin normally needs `REMOTE_HMI` in the head unit's coding (README; not `TERMINAL_UI`). This fork supports
+both the normal coded loader path and an SRM path that runs the plugin without that coding bit, with one shared
 install/update/uninstall service:
 
 - `src/srm/aa_service.h` – the boot service shared by `aa_guard.c` (SRM) and `aa_loader.c` (normal). Installers only
@@ -184,17 +186,17 @@ three real `HmiMain3D` builds (`003_005_001`, `003_012_003`, and the emulator's 
 
 ## The installer
 
-`installer/nbt_aa_installer.py` (Windows .exe: `installer\dist\NBT-AndroidAuto-Installer.exe`, built with
-`installer\build_windows.ps1`) has a **Method** choice:
+`installer/nbt_aa_installer.py` (Windows: `installer\dist\NBT-AndroidAuto-Installer\`, built with
+`installer\build_windows.ps1`) installs one of two ways:
 
-- **SSH (head unit):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
+- **Network cable (SSH):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
   for normal mode, guard/srm.cfg for SRM). The slot can be automatic (the other than the running one) or A/B.
   Uninstall queues an uninstall request.
-- **USB stick:** the user selects the slot not in use (default), A or B, and optionally **Install with SRM**.
+- **USB stick:** into the slot not in use (default), or A or B under **Advanced**, optionally with **Install with SRM**.
   The installer builds the SWIP update from the bundled payload (staged files, bootstrap files, request last) and writes `UPD12345.BIN`
   to the selected folder or removable drive (the car's **Settings > Software update** looks for `UPD*.BIN`). **Uninstall** in USB mode writes a tiny
-  `UPD12345.BIN` containing only the uninstall request. **Format the drive as FAT32 first** works for a
-  Windows drive root and refuses fixed disks and `C:`.
+  `UPD12345.BIN` containing only the uninstall request. A stick that isn't FAT32 is formatted after a question (`--format`
+  on the command line): Windows drive roots only, never fixed disks or `C:`.
 
 Both methods are only transports for the same staged package and boot service. Uninstall finishes on the next start
 of the head unit; no service processes are running yet when the guard/loader service runs.

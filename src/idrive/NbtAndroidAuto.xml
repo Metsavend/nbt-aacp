@@ -352,8 +352,8 @@
            entry's page). Hold state 13: iDrive's TerminalUI page type (the plugin sets its TERMINALUI_FULLSCREEN
            property 13 while the phone's picture is up): nothing selectable, so controller turns / pushes / tilts do nothing in
            iDrive. Only the attributes the stock state has (an unknown one might make iDrive reject the file);
-           textModel 759: the title. modelType: our rule for this page, one of iDrive's own (rules_patch.hpp). -->
-      <terminalUI action="726" id="13" textModel="759" modelType="PhonePage">
+           textModel 759: the title. Our rule for this page: rules_patch.hpp. -->
+      <terminalUI action="726" id="13" textModel="759">
         <components>
           <label id="41" model="761" text="Connect phone via USB"/>
           <!-- the session's stage (user 2026-12-07, English only, free text): in place of label 41 on two lines while a

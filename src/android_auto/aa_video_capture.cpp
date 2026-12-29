@@ -742,8 +742,11 @@ void media_consumed(uint8_t channel, size_t bytes, void* session)
 // to (MENU leaves Android Auto), so the projection is given back to the phone half a second later and AA simply goes on.
 volatile long long g_refocus_at = 0; // monotonic ms at which to send video focus PROJECTED again (0 = nothing pending)
 
+volatile int g_phone_on = 1; // the phone takes itself to be on screen: told so by us, or it asked (the session says yes)
+
 void focus_request(bool projected, uint32_t reason, void*)
 {
+    g_phone_on = projected;
     if (projected)
         return;
     printf("AA_FOCUS phone asked for the native screen (reason %u): giving the projection back in 0.5 s\n",
@@ -1071,6 +1074,7 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
         session.setNavStatusCallback(nav_status, 0);
         unlink("/fs/ram3/nbt-aa-native/nav.state");
         g_refocus_at = 0;
+        g_phone_on = 1;
         session.setVideoFocusCallback(focus_request, 0);
         const char* media_out = getenv("NBT_AA_MEDIA_OUT");
         if (media_out && *media_out) {
@@ -1176,6 +1180,7 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
             g_refocus_at = 0;
             live_away(&c);
             session.postVideoFocus(true);
+            g_phone_on = 1;
             printf("AA_FOCUS projection given back to the phone\n");
         }
         if (c.live)
@@ -1197,15 +1202,14 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
         }
         if (!bye_until && bg_focus && now_ms() >= next_focus_check && now_ms() - start >= 2000) {
             next_focus_check = now_ms() + 250;
-            int visible = access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 ||
-                          access("/fs/ram3/nbt-aa-behind", F_OK) == 0;   // behind: seen under iDrive's popup
-            if (unlink(DECODER_KEY) == 0 && shown_state)
-                visible = 0;   // away and back, for the key frame
-            if (visible != shown_state) {
-                shown_state = visible;
+            const int visible = access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 ||
+                                access("/fs/ram3/nbt-aa-behind", F_OK) == 0;   // behind: seen under iDrive's popup
+            const int tell = focus_next(visible, shown_state, g_phone_on, unlink(DECODER_KEY) == 0);
+            if (tell >= 0) {
+                shown_state = g_phone_on = tell;
                 live_away(&c);
-                session.postVideoFocus(visible != 0);
-                printf("AA_VIDEO_FOCUS %s\n", visible ? "PROJECTED (page on screen)" : "NATIVE (iDrive on screen)");
+                session.postVideoFocus(tell != 0);
+                printf("AA_VIDEO_FOCUS %s\n", tell ? "PROJECTED (page on screen)" : "NATIVE (iDrive on screen)");
             }
         }
         fd_set fds;

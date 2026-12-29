@@ -1,6 +1,6 @@
 /* nbt_wifi host test: wifi_usb.c against a pretend usbdi (src/carplay/test_usb_stub/sys/usbdi.h). The stick is read all the
  * time: when wusb_in() has something, the next read is already with the stack; nothing is lost, doubled or mixed up; a read
- * that brings nothing stays; errors and refusals do not end it; wusb_close() ends what is under way and frees everything.
+ * that brings nothing stays, but one the stack has lost is given again; errors and refusals do not end it; wusb_close() ends what is under way and frees everything.
  * Build and run on a PC (Linux):
  *   gcc -std=gnu99 -D_GNU_SOURCE -Wall -Wextra -g -fsanitize=address -pthread -Isrc/carplay/test_usb_stub -Isrc/wifi \
  *       src/wifi/test_wifi_usb_host.c -o test_wifi_usb && ./test_wifi_usb
@@ -44,7 +44,7 @@ struct usbd_pipe {
 };
 static pthread_mutex_t w_m = PTHREAD_MUTEX_INITIALIZER;
 static struct usbd_pipe* w_in;
-static int w_refuse, w_hold_out, w_open, w_allocs, w_double, w_reads;
+static int w_refuse, w_hold_out, w_aborts, w_open, w_allocs, w_double, w_reads;
 static usbd_descriptors_t w_ep[3];
 static usbd_interface_descriptor_t w_ifc;
 
@@ -157,6 +157,7 @@ int usbd_io(struct usbd_urb* u, struct usbd_pipe* p, usbd_cbf_t f, void* h, _Uin
 }
 int usbd_abort_pipe(struct usbd_pipe* p)
 {
+    ++w_aborts;
     end(p, USBD_STATUS_CMP_ERR | USBD_STATUS_ABORTED, 0, 0);
     return EOK;
 }
@@ -198,11 +199,13 @@ int main(void)
     long long t0;
     int k, n, ok = 1, pending = 1;
     check("the stick is found and opened", !wusb_start() && wusb_present() && (u = wusb_open()) != 0 && wusb_nout(u) == 2);
+    for (n = 0; n < 5; ++n)
+        wusb_out(u, 1, b, 100, 100);   /* the firmware */
     t0 = us();
     n = wusb_in(u, b, sizeof(b), 30);
     check("nothing comes: 0 after the time given, the read stays with the stack", !n && us() - t0 > 25000 && w_in->urb);
     n = wusb_in(u, b, sizeof(b), 10);
-    check("asked again: no second read is given", !n && !w_double);
+    check("asked again: no second read is given, what went out before does not count", !n && !w_double && !w_aborts);
     wire_run = 1;
     pthread_create(&t, 0, wire, 0);
     for (k = 0; k < WIRE_N && ok; ) {
@@ -239,6 +242,24 @@ int main(void)
     check("a frame that is not taken: given up after its time", wusb_out(u, 1, b, 100, 20) == ETIMEDOUT && !wusb_wedged(u));
     w_hold_out = 0;
     check("and the next one goes", !wusb_out(u, 1, b, 100, 100));
+    /* the stack has lost the read (mecombat's log, 2026-12-27): sending goes on, nothing comes in any more */
+    w_aborts = 0;
+    for (t0 = us(); us() - t0 < 3200000; )
+        wusb_in(u, b, sizeof(b), 100);
+    check("quiet for 3 s and nothing sent: the read stays", !w_aborts && w_in->urb);
+    end(w_in, USBD_STATUS_CMP, "abc", 3);
+    ok = wusb_in(u, b, sizeof(b), 10) == 3;
+    k = w_reads;
+    for (n = 0; n < 5; ++n)
+        ok &= !wusb_out(u, 1, b, 100, 100);
+    for (t0 = us(); us() - t0 < 2500000; )
+        wusb_in(u, b, sizeof(b), 100);
+    check("sent, no answer for 2.5 s: the read stays", ok && !w_aborts && w_reads == k);
+    for (; us() - t0 < 3500000; )
+        wusb_in(u, b, sizeof(b), 100);
+    check("after 3 s it is taken back and given again, once", w_aborts == 1 && w_reads == k + 1 && w_in->urb && !w_double);
+    end(w_in, USBD_STATUS_CMP, "defg", 4);
+    check("and what comes then is there", wusb_in(u, b, sizeof(b), 10) == 4 && !memcmp(b, "defg", 4) && !wusb_wedged(u));
     /* the end, with a read under way, and with one that is over but was not fetched */
     check("closed with a read under way", w_in->urb && !wusb_close(u) && !w_open && !w_allocs);
     u = wusb_open();

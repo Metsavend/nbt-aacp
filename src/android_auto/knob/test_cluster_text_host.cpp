@@ -172,7 +172,11 @@ int main() {
         { "Abiej\xc5\xb3 Taut\xc5\xb3 Respublikos pl.", ctext::k6wbStreetPx, "Abiej\xc5\xb3 Taut\xc5\xb3 Respubli." },   // 375 px whole
         { "Abiej\xc5\xb3 Taut\xc5\xb3 Respublikos pl.", ctext::k6wbStreetPxPicture, "Abiej\xc5\xb3 Taut\xc5\xb3" },
         { "Wittelsbacherallee MMMMMMMMMM", ctext::k6wbStreetPx, "Wittelsbacherallee" },   // wide letters: fewer of them
-        { "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", ctext::k6wbStreetPx, "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii" } };   // 30 narrow ones: 240 px
+        { "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", ctext::k6wbStreetPx, "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii" },   // 30 narrow ones: 240 px
+        { "Đường số 1", ctext::k6wbStreetPx, "Đuong sô 1" },   // "Đ??ng s? 1" in an F10 (discussion 422)
+        { "Tạ Quang Bửu", ctext::k6wbStreetPx, "Ta Quang Buu" },   // "T? Quang B?u" on its HUD
+        { "ƠơƯư ẠạẤấẶặẸẹỆệỊịỌọỘộỢợỤụỰựỴỵỸỹ", 999, "OoUu AaÂâĂăEeÊêIiOoÔôOoUuUuYyYy" },
+        { "ÀàÁáÃãÂâĂăĐđÈèÉéÊêÌìÍíĨĩ", 999, "ÀàÁáÃãÂâĂăĐđÈèÉéÊêÌìÍíĨĩ" }, { "ÒòÓóÕõÔôÙùÚúŨũÝýỲỳ", 999, "ÒòÓóÕõÔôÙùÚúŨũÝýỲỳ" } };
     for (size_t i = 0; i < sizeof(fits) / sizeof(*fits); ++i) {
         const std::vector<unsigned> got = ctext::fitStreet(ctext::codePoints(fits[i].road), fits[i].px, ctext::px6wb);
         char what[96]; snprintf(what, sizeof(what), "6WB, %d px: %s", fits[i].px, fits[i].road);

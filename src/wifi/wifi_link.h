@@ -29,7 +29,9 @@ enum {
     WL_STA_JOINED = 6,     /* the station's MAC address (6 bytes): associated and through WPA2 */
     WL_STA_LEFT = 7,       /* the station's MAC address (6), the reason (2, big endian) */
     WL_LEASE = 8,          /* DHCP: the station's MAC address (6), its IPv4 address (4) */
-    WL_BEACONS = 9         /* nbt_carplay -> nbt_wifi: beacons off for N seconds (2, big endian; 0 = on again) */
+    WL_BEACONS = 9,        /* nbt_carplay -> nbt_wifi: beacons off for N seconds (2, big endian; 0 = on again) */
+    WL_SESSION = 10        /* nbt_carplay, Android Auto -> nbt_wifi (1): 1 = the station's session runs, until the socket
+                              closes: no other station takes its place; 0 = it is not ticked for wireless: any may */
 };
 enum { WL_DOWN_STOP = 0, WL_DOWN_UNPLUGGED = 1, WL_DOWN_ERROR = 2 };
 

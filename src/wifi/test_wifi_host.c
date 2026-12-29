@@ -819,12 +819,38 @@ static void test_ap(void)
               g_nout == 1 && g_out[0].f[0] == 0xd0 && g_out[0].f[25] == 1 && g_out[0].f[26] == 7 &&
               g_out[0].f[27] == 37);
     }
+    /* whose place it is: the phone's with a session. An iPhone unticked for wireless stayed on, and the next one was refused
+     * for as long as it did (etozhewhsk's log, discussion 468: 973 times in 93 s) */
+    {
+        static const char* const what[4] = {"while its session runs", "just after its session", "15 s after it",
+                                            "by the phone before it, at once"};
+        for (i = 0; i < 4; ++i) {
+            const int in = i == 2;
+            char t[100];
+            if (i < 2)
+                ap_keep(&ap, i ? AP_KEEP_MS : -1);
+            g_now += i == 1 ? AP_KEEP_MS - 1 : i == 2 ? 1 : i ? 0 : AP_SILENCE_MS / 2;
+            if (i == 3) {   /* the second one is through WPA2 */
+                ap.sta.state = 3;
+                ap_keep(&ap, AP_KEEP_MS);
+            }
+            n = mgmt(f, 0xb0, BSSID);
+            f[15] ^= i < 3;
+            memcpy(f + n, "\0\0\1\0\0\0", 6);
+            g_nout = 0;
+            ap_rx(&ap, f, n + 6);
+            snprintf(t, sizeof(t), "the phone's place taken %s: %s", what[i], in ? "yes, the one there is put off" : "no");
+            check(t, in ? g_nout == 2 && g_out[0].f[0] == 0xc0 && !memcmp(g_out[0].f + 4, IPHONE, 6) && !g_out[1].f[28] &&
+                              !memcmp(ap.sta.mac, f + 10, 6) && g_events[AP_LEFT] == 1
+                        : g_nout == 1 && g_out[0].f[28] == 1 && ap.sta.state == 3 && memcmp(ap.sta.mac, f + 10, 6));
+        }
+    }
     /* silence: after AP_SILENCE_MS the station is deauthenticated */
     g_nout = 0;
     g_now += AP_SILENCE_MS + 1000;
     ap_tick(&ap);
     check("silent station: deauthenticated (reason 4), left", g_nout == 1 && g_out[0].f[0] == 0xc0 &&
-          g_out[0].f[24] == 4 && g_events[AP_LEFT] == 1 && !ap.sta.state);
+          g_out[0].f[24] == 4 && g_events[AP_LEFT] == 2 && !ap.sta.state);
     /* a handshake that is never answered: message 1 four times, then deauthentication (15) */
     {
         n = mgmt(f, 0xb0, BSSID);

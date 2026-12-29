@@ -113,7 +113,9 @@ static void q_push(struct queue* q, int l, int r)
         ++q->dropped;
     }
     {
-        const unsigned w = (q->rd + q->count) % q->cap;
+        unsigned w = q->rd + q->count;
+        if (w >= q->cap)   /* (no division: slow on the NBT's Atom, and once per sample) */
+            w -= q->cap;
         q->buf[2 * w] = (short)l;
         q->buf[2 * w + 1] = (short)r;
     }
@@ -148,7 +150,8 @@ static int q_take(struct queue* q, int* l, int* r)
     }
     *l = q->buf[2 * q->rd];
     *r = q->buf[2 * q->rd + 1];
-    q->rd = (q->rd + 1) % q->cap;
+    if (++q->rd == q->cap)
+        q->rd = 0;
     --q->count;
     ++q->out;
     return 1;
@@ -236,18 +239,27 @@ static void quiet_end(const char* why)   /* with g_m held */
     g_quiet.on = 0;
 }
 
+/* with g_m held: the queue emptied, and the music after it starts with 500 ms. The iPhone sends 17 packets (395 ms) at a
+ * time: started on the usual 250 ms the queue came down to 0-90 ms before each lot, and ran dry when one was a little
+ * late (logs 2026-12-28: 38 of 47 drop-outs over Wi-Fi came after such a start, none with 300 ms or more left) */
+static void media_flush(void)
+{
+    g_q[Q_MEDIA].rd = g_q[Q_MEDIA].count = 0;
+    g_q[Q_MEDIA].waiting = 1;
+    g_q[Q_MEDIA].start_reserve = RATE / 2;
+    ++g_quiet.gen;
+}
+
 static void quiet_start(int kind, const char* why)
 {
     unsigned n;
     pthread_mutex_lock(&g_m);
     n = g_q[Q_MEDIA].count;
-    g_q[Q_MEDIA].rd = g_q[Q_MEDIA].count = 0;
-    g_q[Q_MEDIA].waiting = 1;
+    media_flush();
     g_quiet.on = kind;
     g_quiet.saw_paused = !audio_playing;
     g_quiet.since = ms_now();
     g_quiet.ignored = 0;
-    ++g_quiet.gen;
     pthread_mutex_unlock(&g_m);
     say("audio: %s key: %u queued media frames dropped", why, n);
 }
@@ -271,13 +283,9 @@ void audio_media_skip(void)
         b[n] = 0;
         ms = atoi(b);
     }
-    /* Match iOS's audioLatencyMs (1000 ms) so no tail of the previous track leaks through, and arm the same 500 ms
-     * one-shot startup preroll as fresh SETUP so the post-skip streaming gap never causes underrun stutters. */
+    /* Match iOS's audioLatencyMs (1000 ms) so no tail of the previous track leaks through */
     g_quiet.skip_ms = ms >= 100 && ms <= 3000 ? (unsigned)ms : 1000;
     quiet_start(QUIET_SKIP, "next / previous");
-    pthread_mutex_lock(&g_m);
-    g_q[Q_MEDIA].start_reserve = RATE / 2;
-    pthread_mutex_unlock(&g_m);
 }
 
 void audio_media_resume(void)
@@ -316,13 +324,11 @@ void audio_set_playing(int playing)
             /* Paused via CarPlay screen / iPhone: flush buffered audio at once and ignore the ~7 s of trailing
              * packets the iPhone sends before TEARDOWN so pause is responsive and the queue does not balloon. */
             const unsigned n = g_q[Q_MEDIA].count;
-            g_q[Q_MEDIA].rd = g_q[Q_MEDIA].count = 0;
-            g_q[Q_MEDIA].waiting = 1;
+            media_flush();
             g_quiet.on = QUIET_PAUSE;
             g_quiet.saw_paused = 1;
             g_quiet.since = ms_now();
             g_quiet.ignored = 0;
-            ++g_quiet.gen;
             say("audio: paused on iPhone / screen: %u queued media frames dropped", n);
         }
     }
@@ -415,8 +421,15 @@ static void resample(struct stream* s, struct queue* q, int l, int r)
         s->prev_r = r;
         return;
     }
-    if (s->rate == RATE)
+    if (s->rate == RATE) {
         s->pos = 0;   /* the frame before, unchanged, also after a stretch at another rate (it left pos between two) */
+        if (!ring) {   /* without the sums below: two 64 bit divisions per frame */
+            q_push(q, s->prev_l, s->prev_r);
+            s->prev_l = l;
+            s->prev_r = r;
+            return;
+        }
+    }
     while (s->pos < (unsigned)RATE) {
         const int ol = s->prev_l + (int)((long long)(l - s->prev_l) * s->pos / RATE);
         const int orr = s->prev_r + (int)((long long)(r - s->prev_r) * s->pos / RATE);
@@ -441,11 +454,11 @@ static void resample(struct stream* s, struct queue* q, int l, int r)
 
 /* Lost packets (wireless media, under g_m): their time is filled, so the sound after them does not come early (a skip) and
  * the queue does not run down packet by packet to a pause. With the sound just heard, backwards (no step at its start) and
- * fading, for one packet; silence for more */
+ * fading, for one packet; silence for more. Not for more than 8 (0.2 s) once the queue is dry: their time is over then */
 static void conceal(struct stream* s, unsigned lost)
 {
     unsigned k, i;
-    if (!s->hist_have || lost > 8)
+    if (!s->hist_have || (lost > 8 && !g_q[s->queue].count))
         return;
     for (k = 0; k < lost; ++k)
         for (i = 0; i < CONCEAL_N; ++i) {
@@ -870,10 +883,7 @@ int audio_stream_open(int type, const char* audio_type, unsigned long long forma
         pthread_mutex_lock(&g_m);
         if (g_quiet.on == QUIET_PAUSE)
             quiet_end("new media stream");
-        g_q[Q_MEDIA].rd = g_q[Q_MEDIA].count = 0;
-        g_q[Q_MEDIA].waiting = 1;
-        g_q[Q_MEDIA].start_reserve = RATE / 2;
-        ++g_quiet.gen;
+        media_flush();
         pthread_mutex_unlock(&g_m);
     }
     if (pthread_create(&s->thread, 0, stream_thread, s)) {
@@ -1392,13 +1402,40 @@ void audio_gain_poll(void)
     }
 }
 
+static int q_idle(const struct queue* q)
+{
+    return q->waiting && !q->count;
+}
+
+/* Most of the time only music plays, with nothing to fade, duck or scale: then mix_main's loop gives every sample as it
+ * came, so they are copied (with g_m held). Returns how many frames: 0 when anything else is going on. */
+static unsigned mix_copy(short* o, unsigned frames, int gain)
+{
+    struct queue* const q = &g_q[Q_MEDIA];
+    const struct gain_lim* const lim = &g_main_lim;
+    unsigned n = q->cap - q->rd;
+    if (q->waiting || !q->count || g_calls || g_media_cut || g_m_fade != 1.0 || g_duck != 1.0 || gain != 4096 ||
+        lim->gain_smooth != 1.0 || lim->warm || lim->env_l != 0.0 || lim->env_h != 0.0 ||
+        !(g_elsewhere || (q_idle(&g_q[Q_PROMPT]) && q_idle(&g_q[Q_VOICE]))))
+        return 0;
+    n = n < q->count ? n : q->count;
+    n = n < frames ? n : frames;
+    memcpy(o, q->buf + 2 * q->rd, n * 2 * sizeof(short));
+    q->rd = (q->rd + n) % q->cap;
+    q->count -= n;
+    q->out += n;
+    g_m_last_l = o[2 * n - 2];
+    g_m_last_r = o[2 * n - 1];
+    return n;
+}
+
 static void mix_main(short* o, unsigned frames)
 {
     unsigned i;
     const int gain = g_gain_q12;
     const int nav_gain = g_nav_gain_q12;
     pthread_mutex_lock(&g_m);
-    for (i = 0; i < frames; ++i) {
+    for (i = mix_copy(o, frames, gain); i < frames; ++i) {
         int ml = 0, mr = 0, pl = 0, pr = 0, l, r;
         const int m = q_take(&g_q[Q_MEDIA], &ml, &mr);
         const int p = !g_elsewhere && q_take_prompts(&pl, &pr);
@@ -1552,9 +1589,13 @@ static void rs_pull_next(void* src, int* l, int* r)
 
 static void put_frame(short* f, unsigned channels, int l, int r)
 {
-    unsigned ch;
-    for (ch = 0; ch < channels; ++ch)
-        f[ch] = (short)(ch > 3 ? 0 : ch & 1 ? r : l);
+    f[0] = (short)l;
+    f[1] = (short)r;
+    if (channels == MULTI_CHANNELS) {
+        f[2] = (short)l;
+        f[3] = (short)r;
+        f[4] = f[5] = f[6] = f[7] = 0;
+    }
 }
 
 static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigned out_rate, unsigned channels, short* o,
@@ -1562,7 +1603,15 @@ static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigne
 {
     const double step = (double)RATE / out_rate;
     unsigned k;
-    if (out_rate != (unsigned)RATE && !hqrs_init(&rs->hq, (unsigned)RATE, out_rate)) {
+    if (out_rate == (unsigned)RATE) {
+        for (k = 0; k < frames; ++k) {
+            int l, r;
+            rs_next(rs, mix, &l, &r);
+            put_frame(o + channels * k, channels, l, r);
+        }
+        return;
+    }
+    if (!hqrs_init(&rs->hq, (unsigned)RATE, out_rate)) {
         struct rs_source src;
         src.rs = rs;
         src.mix = mix;
@@ -1611,10 +1660,8 @@ static int main_wanted(void)
     int src;
     if (!g_main.multich)
         return 1;
-    if (access(OUT_WANT_FLAG, F_OK) == 0)
-        return 1;
     src = car_source();
-    if (src == (int)g_opt.aux_source)
+    if (src == (int)g_opt.aux_source || access(OUT_WANT_FLAG, F_OK) == 0)
         return 1;
     if (src == -1 && access(AUX_SOURCE_FILE, F_OK) != 0)
         return 1;   /* standalone run without nbt_knob */

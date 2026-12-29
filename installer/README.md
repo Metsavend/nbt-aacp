@@ -6,15 +6,23 @@ both ways: [the main README](../README.md#install). This page has the details be
 Afterwards hold <kbd>BACK</kbd> on any iDrive screen, or open <kbd>MENU</kbd> → **Multimedia** → **CarPlay / Android Auto**. The
 installer's window is in German or English, following the computer's language. The SSH password is not stored anywhere.
 
-| | Needs SSH on the NBT | Needs REMOTE_HMI and TERMINAL_UI coded |
+| | Needs SSH on the NBT | Needs REMOTE_HMI coded |
 |---|---|---|
-| **SSH (head unit)** | yes | yes, or tick **Install with SRM** |
 | **USB stick** | no | yes, or tick **Install with SRM** |
+| **Network cable (SSH)** | yes | yes, or tick **Install with SRM** |
+
+The USB stick doesn't unlock SSH, it only installs this plug-in.
 
 ## SSH access
 
 Only for the SSH way. The stock NBT does not accept SSH logins, so SSH has to be unlocked once:
 
+- with the installer's own **Open SSH** button (network way), over the ENET cable, no other tool needed. It accepts
+  only the original, locked NBT, saves the unit's original state on the PC first, and reports success only once a real
+  SSH banner answers on port 22. **Close SSH** restores that saved state; on a unit this installer did not open it
+  forces the stock locked state instead. On the command line: `--cli ssh-open` / `--cli ssh-close` / `--cli ssh-state`
+  (see [NOTICE.md](NOTICE.md) for the licence and credit). It does not change the firewall or run any command on the
+  unit;
 - with **FeatureInstaller**. It can take several attempts, and the last step sometimes reports errors although SSH
   works: test the connection afterwards, e.g. `ssh root@169.254.199.99`;
 - with a USB file made by HU Tool: SSH then answers on port `31`. What it leaves in `/var/opt/sys/srm.cfg` switches the head unit's
@@ -29,24 +37,28 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
 
 ## Use
 
-1. SSH only: connect the laptop to the car with the ENET cable, ignition on. The NBT usually answers at `169.254.199.99`.
-2. Start the installer:
-   - Windows: the `.exe` from [Releases](https://github.com/valinet/nbt-aacp/releases/latest)
+1. Start the installer:
+   - Windows: the `-windows.zip` from [Releases](https://github.com/valinet/nbt-aacp/releases/latest) (up to 2026.12.29.199 the
+     `.exe`): unpack all of it, then start `NBT-AndroidAuto-Installer.exe` in it
    - macOS, Linux: the `-python.zip` from there, [run with Python](#without-the-app-windows-macos-linux)
-3. Choose **Method** **SSH (head unit)** or **USB stick**.
-   - SSH: enter the IP address and password, optionally choose a slot, click **Install / Update**.
-   - USB: choose the slot (the one not in use by default, or A/B), select the USB drive or folder (or browse to it), optionally tick **Install with SRM**
-     and/or **Format the drive as FAT32 first**, click **Write USB update** (writes `UPD12345.BIN`), then plug the stick into the car and
+2. Choose **USB stick** or **Network cable (SSH)**. **Advanced** shows the slot (the one not in use by default, or A/B) and, for
+   SSH, the address, the port and the user. The line under the buttons says what was done and what comes next; **Show log** has every step.
+   - USB: plug the stick in, it's found by itself (or browse to a folder), and click **Write USB update** (writes `UPD12345.BIN`).
+     A stick that isn't FAT32 is formatted, after a question that names it. Then plug the stick into the car and
      start **Settings > Software update** in iDrive. The error it reports is expected: the file isn't signed by BMW, and iDrive only
      checks that after unpacking it. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
+   - SSH: connect the laptop to the car with the ENET cable, ignition on. **Car** and **SSH** show by themselves whether the car is
+     there and whether SSH is open (**Check SSH** reads it again). Click **Open SSH** if it's closed, enter the password and click
+     **Install / Update**. The head unit's address and the port (22, 31 or 8000) are found by themselves.
    - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
      rebooting the head unit (removed on the next start).
-   Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` / `TERMINAL_UI` coded; the installer then
+   Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` coded; the installer then
    also writes `/var/opt/sys/srm.cfg` and `libnbt_aa_guard.so` so SRM preloads the guard into `HmiMain3D` before
    iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`). A `srm.cfg` that is already there is
    replaced: with HU Tool's, SSH on port 31 is gone from the next start on.
-4. Restart iDrive — click **Reboot head unit** or hold the power button for about 30 s.
-5. Plug in the phone and tick it once: hold <kbd>BACK</kbd>, <kbd>OPTION</kbd>, **Settings > Connections**. From then on it comes up by itself at
+3. Restart the head unit: **Reboot head unit** (ENET cable and ignition on, no SSH needed; after an SSH install the installer asks
+   by itself), or [let the car go to sleep](../docs/TROUBLESHOOTING.md#restarting-the-head-unit).
+4. Plug in the phone and tick it once: hold <kbd>BACK</kbd>, <kbd>OPTION</kbd>, **Settings > Connections**. From then on it comes up by itself at
    the first connection after the car starts.
 
 **Update:** run the installer of the new release the same way; settings are kept. The installer stages the update
@@ -106,11 +118,12 @@ python3 nbt_aa_installer.py
 python3 nbt_aa_installer.py --cli install [--srm] [--slot a|b]
 python3 nbt_aa_installer.py --cli install --method usb --drive E:\ --slot a [--srm] [--format]
 python3 nbt_aa_installer.py --cli uninstall --method usb --drive E: [--format]
+python3 nbt_aa_installer.py --cli reboot --method usb
 ```
 
 The first line installs paramiko (version 4 no longer supports the NBT's old `ssh-rsa`), the second opens the window,
 the third installs from the terminal (`--slot a` / `--slot b` the slot);
-`--cli reboot` reboots the head unit (over SSH via `nbt_reset`, clearing the running slot's `unproven` mark; if no password is given or `nbt_reset` is not installed yet, it falls back to a direct HSFZ UDS 11 01 reset over ENET). The `payload/` folder must be next to the script.
+`--cli reboot` reboots the head unit (over SSH via `nbt_reset`, clearing the running slot's `unproven` mark; with `--method usb`, without a password or when `nbt_reset` is not installed yet, by a direct HSFZ UDS 11 01 reset over ENET). The `payload/` folder must be next to the script.
 
 ## For developers
 
@@ -122,6 +135,6 @@ the third installs from the terminal (`--slot a` / `--slot b` the slot);
   `2026.12.07-b345a1ff` from a build here; then `+CLEAN` when the working tree had no change and the commit is on
   GitHub, else `+DIRTY` (modified or new files, or commits not pushed yet). `make_payload.py` without a version
   makes it so; `build_all.py` makes it before it builds.
-- `installer/build_windows.ps1` builds the Windows .exe, `installer/build_mac.sh` the app on a Mac.
+- `installer/build_windows.ps1` builds the Windows installer (a folder with the .exe), `installer/build_mac.sh` the app on a Mac.
 - For tests in a QNX VM there are hidden options `--key <ssh-key>` and `--root <test folder>`, which install below a
   test folder instead of the system.

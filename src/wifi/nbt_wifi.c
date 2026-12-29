@@ -565,7 +565,7 @@ static void* link_thread(void* arg)
     while (!g_stop) {
         static struct wl_reader r;
         unsigned char buf[4096];
-        int c = accept(ls, 0, 0), hello = 0;
+        int c = accept(ls, 0, 0), hello = 0, session = 0;
         if (c < 0) {
             if (errno != EINTR)
                 usleep(200000);
@@ -634,6 +634,11 @@ static void* link_thread(void* arg)
                         say("link: beacons %s", s ? "off for a while" : "on");
                         if (g_up_valid)
                             beacon_enable(!s);
+                    } else if (type == WL_SESSION && len == 1 && g_up_valid) {
+                        session = p[0];
+                        pthread_mutex_lock(&g_ap_m);
+                        ap_keep(&g_ap, session ? -1 : 0);
+                        pthread_mutex_unlock(&g_ap_m);
                     }
                 }
                 if (got < 0)
@@ -641,6 +646,11 @@ static void* link_thread(void* arg)
             }
             if (got < 0)
                 break;
+        }
+        if (session) {
+            pthread_mutex_lock(&g_ap_m);
+            ap_keep(&g_ap, AP_KEEP_MS);
+            pthread_mutex_unlock(&g_ap_m);
         }
         pthread_mutex_lock(&g_link_m);
         g_client = -1;

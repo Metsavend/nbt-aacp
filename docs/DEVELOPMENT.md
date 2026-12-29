@@ -168,7 +168,7 @@ Actions > Secrets):
 | `RES_7Z_PASSWORD` | its password |
 
 On the default branch the workflow also publishes a pre-release `v<date>.<run number>-<first 8 characters of the commit>`:
-the Windows installer `NBT-AndroidAuto-Installer-<version>.exe` (one file, the payload inside; built with
+the Windows installer `NBT-AndroidAuto-Installer-<version>-windows.zip` (a folder with the .exe, the payload beside it; built with
 `installer/build_windows.ps1`), the Python installer (`nbt_aa_installer.py`, `requirements.txt`, its README and
 the `payload/` made by `installer/make_payload.py --built`) as one ZIP, and `SHA256SUMS.txt`. The description links every commit since the previous release of the workflow.
 GitHub adds the source archives to every release itself. Once a pre-release has proven itself in a few cars, one of us
@@ -376,12 +376,12 @@ read-only diagnostic option (`--registry-all`, 2026-11-08) than the shipped prog
    itself (with the three PEM files): it collects everything into `installer/payload/` and writes `manifest.json` with SHA-256 per file. The PEM files are
    the public NBT-AAD head-unit identity; take them from `rt/` of a release payload. (Without `--built` the script
    uses the original developer's private build folders.)
-2. `installer/build_windows.ps1` builds the Windows .exe, `installer/build_mac.sh` the macOS app (on a Mac).
+2. `installer/build_windows.ps1` builds the Windows installer, `installer/build_mac.sh` the macOS app (on a Mac).
    paramiko must stay below 4 (the NBT only offers `ssh-rsa`).
 3. Test against the VM first: the installer has hidden options `--key <ssh key>` and `--root <test dir>` to install
    below a test folder instead of the system. Then test on a car.
 
-Release assets: the Windows .exe, the Python package ZIP (installer + payload), and SHA-256 sums.
+Release assets: the Windows installer ZIP, the Python package ZIP (installer + payload), and SHA-256 sums.
 
 The older test scripts `scripts/Test-QnxTls.py`, `Test-AndroidAutoCore.py` and `Test-AndroidAutoSession.py` still run
 the offline TLS and protocol tests (simulated phone) in the VM.

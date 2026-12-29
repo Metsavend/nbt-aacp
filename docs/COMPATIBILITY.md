@@ -6,6 +6,7 @@ next one.
 
 - [Which NBT do I have?](#which-nbt-do-i-have)
 - [By NBT software version](#by-nbt-software-version)
+- [NBT software of 2012](#nbt-software-of-2012)
 - [Special cases](#special-cases)
 - [All reports, by car](#all-reports-by-car)
 
@@ -42,23 +43,56 @@ The car's build year says little: many older cars have newer software from a dea
 | 2014 | NBT\_H14174A | ✅ | default | F10, F30, F32 |
 | 2014 | NBT\_H14163B | ✅ | default | F10 |
 | 2014 | NBT\_G14024I | ✅ | default | F10, F32, F34, F35 |
-| 2013 | NBT\_B13322A | ✅ | **Legacy (F6)** | F10, F11, F30 |
+| 2013 | NBT\_B13322A | ✅ | default, **Legacy (F6)** on older builds | F10, F11, F30 |
 | 2013 | NBT\_B13222A | ✅ | default | F10 |
-| 2013 | NBT\_B13185A | ✅ | **Legacy (F6)** | F10, F11, F30, F31, F32 |
-| 2012 | NBT\_D12505I | 🟡 | no music on either | F11, F20, F30 |
-| 2012 | NBT\_C12341I | 🟡 | no music on either | F10, F31 |
-| 2012 | NBT\_A12201I | 🟡 | no music on either | |
+| 2013 | NBT\_B13185A | ✅ | default, **Legacy (F6)** on older builds | F10, F11, F30, F31, F32 |
+| 2012 | NBT\_D12505I | 🟡 | no music, [update it](#nbt-software-of-2012) | F11, F20, F30 |
+| 2012 | NBT\_D12473I | 🟡 | no music, [update it](#nbt-software-of-2012) | F02 |
+| 2012 | NBT\_C12341I | 🟡 | no music, [update it](#nbt-software-of-2012) | F10, F31 |
+| 2012 | NBT\_A12201I | 🟡 | no music, [update it](#nbt-software-of-2012) | F10 |
 
-Playback method is in Settings > Sound. "default": nobody had to change it. "Legacy (F6)": owners had no music until they did. NBT\_J14275A was asked about, but
-nobody has reported on it yet.
+Playback method is in Settings > Sound. "default": nobody had to change it. "Legacy (F6)": owners had no music until they did. Builds from
+v2026.12.27.174 on play on the default there too. NBT\_J14275A was asked about, but nobody has reported on it yet.
+
+## NBT software of 2012
+
+Versions `NBT_A12201I`, `NBT_C12341I`, `NBT_D12473I` and `NBT_D12505I`. Picture, calls, Siri and the navigation voice work, wireless CarPlay
+too. Music from the phone doesn't ([discussion 238](https://github.com/valinet/nbt-aacp/discussions/238)): the plug-in plays it through a source called Online Entertainment, and in the
+2012 software we took apart (A12201I, C12341I) that source isn't in the program at all. It's there from 2013 on.
+On one F10 the plug-in didn't start at all ([discussion 279](https://github.com/valinet/nbt-aacp/discussions/279)).
+
+**So update the NBT's own software.** BMW's programming data lists the newer software for the same hardware numbers the first units of July 2012
+have. The newest for each car:
+
+| Your car | Newest from BMW |
+|---|---|
+| F01, F02, F03, F04, F07 | NBT\_O16255A |
+| F06, F10, F11, F12, F13, F18 | NBT\_O16255A |
+| F20, F21, F30, F31, F35 | NBT\_L15184A |
+
+The oldest one with music in these reports is NBT\_B13185A.
+
+Cars built in 2012 that run newer software:
+
+| Car | Built | NBT version | What the owner says |
+|---|---|---|---|
+| F31 320d | July 2012 | L15184A | CarPlay and Android Auto with music, cluster and controller. It is the NBT the car was built with ([Ainertas, discussion 255](https://github.com/valinet/nbt-aacp/discussions/255)) |
+| F31 320d | 2012 | L15184A | CarPlay with music, cable and wireless ([smartfridgee, discussion 400](https://github.com/valinet/nbt-aacp/discussions/400)) |
+| F10 | September 2012 | G14024I | CarPlay and Android Auto with music ([bartekbilin, discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) |
+| F10 520d | 2012 | O16255A | Android Auto, cable and wireless ([zikson, discussion 141](https://github.com/valinet/nbt-aacp/discussions/141)) |
+| F10 528i xDrive | late 2012 | O16255A | Android Auto, controller, cluster and head-up display ([peterpoleshchuk-tech, JayJay #264](https://github.com/JayJay3071/nbt-android-auto/issues/264)) |
+| F01 730d | 2012 | O16255A | Android Auto with music ([Alex-9777, discussion 82](https://github.com/valinet/nbt-aacp/discussions/82)) |
+
+Before you do it:
+
+- A dealer can, or a coder who flashes head units with E-Sys and the full BMW data over the network cable. One owner who has done it counts about two
+  hours and a power supply of at least 40 A ([Metsavend, discussion 238](https://github.com/valinet/nbt-aacp/discussions/238)).
+- If the flash breaks off, the NBT can be dead. That has happened to people.
+- Nobody has reported what a flash leaves in place. Plan on SSH access, coding (REMOTE_HMI) and the plug-in again, and ask
+  about the map code first.
 
 ## Special cases
 
-- **NBT software of 2012.** Picture, calls, Siri and navigation voice work, wireless CarPlay too. The car refuses music from the
-  phone on both playback methods ([discussion 238](https://github.com/valinet/nbt-aacp/discussions/238)). The iDrive controller
-  does nothing until a line is added by hand, again after every update
-  ([how](https://github.com/JayJay3071/nbt-android-auto/issues/203)). On one F10 the plug-in didn't start at all
-  ([discussion 279](https://github.com/valinet/nbt-aacp/discussions/279)).
 - **Music refused on newer software.** One X5 F15 of 2014, version not known, refuses music in the same way
   ([JayJay #203](https://github.com/JayJay3071/nbt-android-auto/issues/203#issuecomment-7889489244)).
 - **Australian and Hong Kong cars.** iDrive blacks out apps there outside Park ([discussion 15](https://github.com/valinet/nbt-aacp/discussions/15)).

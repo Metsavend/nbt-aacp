@@ -225,7 +225,7 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   500 ms with no card, 1000 ms otherwise; the key-frame path keeps 500 / 2500 ms), and copies the surface on the priority-8 reader thread before releasing the frame immediately:
   - turn-card-only samples use `nvvaMemfetch2D` directly on the top half of the luma fields (300 KB at 1280x480 vs
     900 KB full-frame; car-proven ~21 ms each vs ~59 ms full-frame);
-  - speed-limit samples (`decoder.speedlimit`) run every 2.0 s (or immediately while confirming a new sign) using
+  - speed-limit samples (`decoder.speedlimit`) run every 500 ms (150 ms while confirming a new sign) using
     `NVVAVideoSurfaceGetBits` mode 0 (NV12 via `memcpy`, ~58 ms) + cached-RAM de-interleave into `g_sn.uv` (< 0.5 ms;
     car 2026-12-16 showed mode 1 YV12 took 129 ms because `libnmsdk` `0x6e440` does byte-by-byte reads from the
     uncached GPU staging buffer);
@@ -420,17 +420,18 @@ setting for it. Until 2026-12-28 there were three (page 64, `decoder.volpill`, `
   leaves brings it back); only while the phone's window is shown (on iDrive's own pages iDrive's popup is visible).
 - Both looks: a pill 344x56 with fully rounded ends at y 14, in the columns beside the phone's navigation bar (left /
   right-hand drive aware), narrower down to 300 px where there is less room, nowhere below that. In it the speaker
-  (crossed out when muted, a handset during a call) and the track, eased to its new level. No text. Clear of the frame
+  (crossed out when muted, a handset during a call) and the level, eased to its new value. Clear of the frame
   rate box at full width; in a split screen it may cover it (the box is whole again when it leaves).
-- CarPlay (and while no phone is known yet), after iOS's volume bar: centred, a 12 px track filled up to the level, no
-  handle, and up to three waves at the speaker, by the level. Night: white on near-black, the empty part (72,72,74). Day:
-  near-black (28,28,30) on white, the empty part (209,209,214).
+- CarPlay (and while no phone is known yet), after iOS's volume bar: centred, the pill itself is the bar. White up to the
+  level, the rest near-black (28,28,30) and a third see-through; the speaker with up to three waves, by the level, on the
+  left and the level in percent on the right (none when muted), each dark on the white and white on the dark. The same by
+  day and night: one of the two parts shows on any map (mecombat's photos of a light and a dark one, discussion 386).
 - Android Auto, after Material 3 Expressive's slider: 11 px (`VAA_SHIFT`) from the centre toward the bar (not past the
   bar), so that it stays clear of the turn banner on the bar's side and the media card on the other side of Android
   Auto's wide layout at the top of the map; a 16 px track with a filled part, a thin handle and an empty part with a stop
   dot at its end. Night: light blue (168,199,250), blue-grey (62,71,89), a white handle and icon on near-black. Day
   (Material's light scheme): blue (11,87,208), pale blue (211,227,253), a near-black icon and handle on white.
-- Day is what the session tells the phone (`day_night.h`, the same rule as `aa_video_capture.cpp` `car_night`: "Suggested
+- Android Auto's day is what the session tells the phone (`day_night.h`, the same rule as `aa_video_capture.cpp` `car_night`: "Suggested
   Appearance" Always Light / Always Dark, else the headlights in Automatic), read from `color-scheme` and
   `/fs/ram3/nbt-aa-night` each time the popup comes in; night, no answer or no file is the dark look. It follows what the
   car tells the phone, not what the phone shows (its own setting may keep it dark or light).

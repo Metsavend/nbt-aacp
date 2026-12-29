@@ -228,6 +228,24 @@ static void exact_checks(void)
              k - 256, out - 256);
     check(k == out, what);
 
+    /* 6b. that is mix_copy's work (no sums per sample), and only while nothing but music plays at 0 dB */
+    {
+        static short o[2 * 64];
+        const struct queue media = g_q[Q_MEDIA];
+        int only = mix_copy(o, 64, 4096) == 64 && !memcmp(o, media.buf + 2 * media.rd, sizeof(o)) &&
+                   g_q[Q_MEDIA].count == media.count - 64 && !mix_copy(o, 64, 5786);
+        q_push(&g_q[Q_VOICE], 1, 1);
+        only = only && !mix_copy(o, 64, 4096);
+        g_q[Q_VOICE].count = 0;
+        g_media_cut = 1;
+        only = only && !mix_copy(o, 64, 4096);
+        g_media_cut = 0;
+        g_calls = 1;
+        only = only && !mix_copy(o, 64, 4096);
+        g_calls = 0;
+        check(only && mix_copy(o, 64, 4096) == 64, "only music at 0 dB: copied; another level, a prompt, a cut or a call: mixed");
+    }
+
     /* 7. a prompt over the music: ducked, then back to bit for bit once the duck is back up (0.4 s) */
     fresh(MULTI_RATE);
     run_media(g_in3, N3, 44100, prompt_at_half_second, out);
@@ -271,7 +289,7 @@ static void exact_checks(void)
     fresh(MULTI_RATE);
     run_media(g_in3, N3, 44100, prompt_at_half_second, out);
     for (k = 0, bad = 0; k < out; ++k)
-        if (k < N / 2 || k > N)   /* (the prompt itself is on both channels) */
+        if (k < N / 2 - 256 || k > N)   /* (the prompt itself is on both channels, from the package at N / 2 on) */
             bad += g_big[MULTI_CHANNELS * k + 1] != 0;
     check(!bad, "left-only noise: the right channel stays digital silence (outside the prompt)");
 }
