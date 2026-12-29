@@ -19,7 +19,7 @@ volatile int g_call_status;
 volatile long long audio_key_ms;
 volatile int audio_playing;
 
-static struct { unsigned uid, n; unsigned char r[4]; long long at; } g_sent[32];
+static struct { unsigned uid, n; unsigned char r[12]; long long at; } g_sent[32];
 static unsigned g_count;
 static int g_bad;
 
@@ -32,7 +32,7 @@ long long ms_now(void)
 
 void airplay_hid(unsigned uid, const unsigned char* report, unsigned n)
 {
-    if (g_count < 32 && n <= 4) {
+    if (g_count < 32 && n <= 12) {
         g_sent[g_count].uid = uid;
         g_sent[g_count].n = n;
         memcpy(g_sent[g_count].r, report, n);
@@ -62,6 +62,80 @@ static int knob_is(unsigned i, int buttons, int x, int y, int wheel)
 {
     return i < g_count && g_sent[i].uid == HID_KNOB && g_sent[i].n == 4 && g_sent[i].r[0] == buttons &&
            (signed char)g_sent[i].r[1] == x && (signed char)g_sent[i].r[2] == y && (signed char)g_sent[i].r[3] == wheel;
+}
+
+static int touch_is(unsigned i, int on0, int x0, int y0, int on1, int x1, int y1)
+{
+    const unsigned char* const r = g_sent[i].r;
+    return i < g_count && g_sent[i].uid == HID_TOUCH && g_sent[i].n == 12 && r[0] == 0 && r[1] == on0 &&
+           (r[2] | r[3] << 8) == x0 && (r[4] | r[5] << 8) == y0 && r[6] == 1 && r[7] == on1 &&
+           (!on1 || ((r[8] | r[9] << 8) == x1 && (r[10] | r[11] << 8) == y1));
+}
+
+/* the touchpad's cursor: lines of knob/pad_cursor.hpp as reports of the touch screen */
+static void touch_checks(void)
+{
+    g_count = 0;
+    line("T 3 0 0 1 640 240");
+    check("no touch screen declared: a finger's line is nothing", g_count == 0);
+    g_opt.touch = 1;
+    g_opt.width = 1280;
+    g_opt.height = 480;
+    line("T 3 0 0 1 640 240");
+    line("T 3 1 0 1 640 240");
+    check("a tap: down, up at its place", g_count == 2 && touch_is(0, 1, 640, 240, 0, 0, 0) && touch_is(1, 0, 640, 240, 0, 0, 0));
+    g_count = 0;
+    line("T 3 0 0 1 300 200");
+    line("T 3 2 0 1 345 200");
+    touch_flush(0);
+    line("T 3 2 0 1 400 210");
+    line("T 3 1 0 1 400 210");
+    check("a drag: down, both moves, up",
+          g_count == 4 && touch_is(1, 1, 345, 200, 0, 0, 0) && touch_is(2, 1, 400, 210, 0, 0, 0) && touch_is(3, 0, 400, 210, 0, 0, 0));
+    g_count = 0;
+    line("T 3 0 0 1 552 306");
+    line("T 3 5 1 2 552 306 728 174");
+    line("T 3 2 0 2 540 315 740 165");
+    touch_flush(0);
+    line("T 3 6 1 2 540 315 740 165");
+    line("T 3 1 0 1 540 315");
+    check("a pinch: one, two, both move, one, none",
+          g_count == 5 && touch_is(0, 1, 552, 306, 0, 0, 0) && touch_is(1, 1, 552, 306, 1, 728, 174) &&
+              touch_is(2, 1, 540, 315, 1, 740, 165) && touch_is(3, 1, 540, 315, 0, 0, 0) && touch_is(4, 0, 540, 315, 0, 0, 0));
+    g_count = 0;
+    line("T 3 2 0 1 500 200");
+    line("T 7 0 0 1 100 100");
+    line("T 3 0 0 1 5");
+    line("T 3 0 2 1 5 5");
+    line("T 3 9 0 1 5 5");
+    touch_flush(1);
+    check("a move without a finger, another surface, broken lines: nothing", g_count == 0);
+    line("T 3 0 0 1 100 100");
+    g_backlog = 10;
+    line("T 3 2 0 1 150 100");
+    touch_flush(0);
+    line("T 3 2 0 1 200 100");
+    touch_flush(0);
+    check("iPhone behind: moves wait", g_count == 1);
+    line("T 3 1 0 1 210 100");
+    check("the finger lifted: its last place, then up, at once", g_count == 3 && touch_is(1, 1, 200, 100, 0, 0, 0) && touch_is(2, 0, 210, 100, 0, 0, 0));
+    g_backlog = 0;
+    g_count = 0;
+    line("T 3 0 0 1 100 100");
+    line("T 3 0 0 1 700 300");
+    check("never lifted, then a new one: lifted first", g_count == 3 && touch_is(1, 0, 100, 100, 0, 0, 0) && touch_is(2, 1, 700, 300, 0, 0, 0));
+    touch_forget();
+    g_count = 0;
+    line("T 3 0 0 1 5000 -4");
+    check("never off the screen", g_count == 1 && touch_is(0, 1, 1279, 0, 0, 0, 0));
+    line("T 3 1 0 1 0 0");
+    g_count = 0;
+    line("R 65536 1");
+    line("K 23 1");
+    line("K 23 0");
+    check("the knob as before with a touch screen", g_count == 4 && knob_is(0, 0, 0, 0, 1) && knob_is(1, 0, 0, 0, 0) &&
+          knob_is(2, 1, 0, 0, 0) && knob_is(3, 0, 0, 0, 0));
+    g_opt.touch = 0;
 }
 
 int main(void)
@@ -170,6 +244,7 @@ int main(void)
     wheel_flush(0);
     check("iPhone behind for WHEEL_HOLD_MS: sent anyway", g_count == 2 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0));
     g_backlog = 0;
+    touch_checks();
     printf(g_bad ? "FAILED: %d\n" : "all as intended\n", g_bad);
     return g_bad != 0;
 }

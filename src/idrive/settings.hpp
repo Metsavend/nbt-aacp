@@ -72,7 +72,7 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBack, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer,
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer, kFlagTouchCursor,
             kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlagHideOverspeed, kFlag6waStdHud, kFlagWifiSleepOff, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.debuginteraction",
@@ -81,7 +81,7 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
                                      "voice-off","media-to-phone","session-logs","resume-back",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2","touchpad","ssh-server",
+                                     "decoder.panelpage2","touchpad","ssh-server","touch-cursor",
                                      "hud-hide-arrows","hud-hide-dist","hud-hide-bar","hud-hide-lanes","hud-hide-overspeed","hud-6wa-std","wifi-sleep-off"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
@@ -100,6 +100,7 @@ static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(ou
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
 static inline bool flagSet(Flag f) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
+    if(f==kFlagTouchpad&&flagSet(kFlagTouchCursor))return false;   // one or the other: the cursor wins (nbt_knob)
     if(f!=kFlagLarge)return access(path,F_OK)==0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return false;
@@ -109,6 +110,9 @@ static inline bool flagSet(Flag f) {
 static inline void flagWrite(Flag f,bool on) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
     if(!on){unlink(path);return;}
+    if(f==kFlagTouchpad||f==kFlagTouchCursor){   // the controller's pad: gestures or the cursor, ticking one unticks the other
+        char o[128];pkgPath(kFlagFile[f==kFlagTouchpad?kFlagTouchCursor:kFlagTouchpad],o,sizeof(o));unlink(o);
+    }
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd<0)return;
     if(f==kFlagLarge&&write(fd,"full\n",5)!=5){}
@@ -123,7 +127,7 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
                     {736,788,kFlagRounded,true},
                     {739,782,kFlagFavFirst,true},
-                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{909,910,kFlagTouchpad,true},
+                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{909,910,kFlagTouchpad,true},{3402,3403,kFlagTouchCursor,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBack,true},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
                     {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},

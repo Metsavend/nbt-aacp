@@ -80,9 +80,11 @@ struct cp_options {
     char device_id[18], bt_id[18];     /* AirPlay deviceID and bluetoothIDs (wireless: the board's Wi-Fi / BT) */
     int right_hand_drive;              /* /info rightHandDrive: NBT_DRIVE_SIDE=right (native_service, the car's side) */
     int rounded;                       /* "Prefer rounded corners" (carplay.rounded in the package): else square ones */
+    int touch;                         /* the touchpad's cursor (touch-cursor): a touch screen declared as well */
     int mini;                          /* "Enable MINI screen" (mini-screen): view area 1200 wide, 40 px in */
 };
 extern struct cp_options g_opt;
+#define CP_TOUCH "/fs/ram3/nbt-aa-native/carplay.touch"   /* there while the iPhone is told of a touch screen (nbt_knob) */
 #define CAR_NAME (g_opt.car_name[0] ? g_opt.car_name : "BMW NBT")
 extern volatile int g_stop;            /* the whole program ends */
 void cp_reached(int step);             /* a --stop-after step is done */
@@ -198,6 +200,7 @@ const char* airplay_pairing_id(void);
 unsigned long long airplay_features(void);
 void airplay_wireless(const struct iap2_carplay* cp);   /* wireless: the iAP2 tunnel (stream 130) runs iAP2 with cp */
 
+#define HID_TOUCH 0x2a2a2a2au   /* only with g_opt.touch */
 #define HID_KNOB 0x2a2a2a2bu
 #define HID_MEDIA 0x2a2a2a2cu
 #define HID_PHONE 0x2a2a2a2du

@@ -15,6 +15,9 @@
  *   3 play/pause, 4 next, 5 previous; then 0); wireless, a pause while music plays also drops the queued music and
  *   ignores what still comes until the iPhone plays again (cp_audio.c), so it stops when pressed; next / previous
  *   likewise for the iPhone's audio lead
+ *   "T 3 <action> <index> <n> <x> <y> [<x> <y>]" (the touchpad's cursor, knob/pad_cursor.hpp; Android's actions: 0 down,
+ *   1 up, 2 move, 5 / 6 the second finger down / up) -> the touch screen, both fingers in each report (12 bytes, cp_airplay.c).
+ *   Moves wait while the iPhone is behind, only the last place counts then; a finger down or up never waits
  *   voice (84, the long press of the steering wheel button) -> Siri
  *   phone button (79, HEADSETHOOK; Android Auto drops it) -> the telephony HID (then 0): hook switch while a call
  *   rings or is held (answer / resume), drop while one is dialled or active (end); without a call nothing.
@@ -103,6 +106,70 @@ static void wheel_flush(int force)
     knob(0, 0, 0);
 }
 
+/* the touch screen's two fingers as the iPhone should have them */
+static struct { int on, x, y; } g_touch[2];
+static int g_touch_waits;   /* a move not sent yet */
+
+static void touch_send(void)
+{
+    unsigned char r[12];
+    int i;
+    for (i = 0; i < 2; ++i) {
+        unsigned char* const p = r + 6 * i;
+        p[0] = (unsigned char)i;
+        p[1] = (unsigned char)g_touch[i].on;
+        p[2] = (unsigned char)g_touch[i].x;
+        p[3] = (unsigned char)(g_touch[i].x >> 8);
+        p[4] = (unsigned char)g_touch[i].y;
+        p[5] = (unsigned char)(g_touch[i].y >> 8);
+    }
+    g_touch_waits = 0;
+    airplay_hid(HID_TOUCH, r, sizeof(r));
+}
+
+static void touch_flush(int force)
+{
+    if (g_touch_waits && (force || airplay_event_backlog() <= WHEEL_BACKLOG))
+        touch_send();
+}
+
+/* a new or ended session knows of no finger */
+static void touch_forget(void)
+{
+    g_touch[0].on = g_touch[1].on = g_touch_waits = 0;
+}
+
+static void touch_line(const char* l)
+{
+    int surface, action, index, n, x[2], y[2], i;
+    const int got = sscanf(l, "T %d %d %d %d %d %d %d %d", &surface, &action, &index, &n, x, y, x + 1, y + 1);
+    if (!g_opt.touch || got < 6 || surface != 3 || n < 1 || n > 2 || got != 4 + 2 * n || index < 0 || index >= n)
+        return;
+    if (action != 0 && action != 1 && action != 2 && action != 5 && action != 6)
+        return;
+    if (action != 2) {
+        touch_flush(1);   /* where the fingers were, before one comes or goes */
+        if (action == 0 && (g_touch[0].on || g_touch[1].on)) {   /* one was never let go (nbt_knob started again) */
+            g_touch[0].on = g_touch[1].on = 0;
+            touch_send();
+        }
+    } else if (!g_touch[0].on)
+        return;
+    for (i = 0; i < n; ++i) {
+        g_touch[i].x = x[i] < 0 ? 0 : x[i] >= g_opt.width ? g_opt.width - 1 : x[i];
+        g_touch[i].y = y[i] < 0 ? 0 : y[i] >= g_opt.height ? g_opt.height - 1 : y[i];
+    }
+    if (action == 2) {
+        g_touch_waits = 1;
+        return;
+    }
+    if (action == 1)
+        g_touch[0].on = g_touch[1].on = 0;
+    else
+        g_touch[index].on = action != 6;
+    touch_send();
+}
+
 static void line(const char* l)
 {
     unsigned code;
@@ -112,6 +179,11 @@ static void line(const char* l)
         return;
     }
     wheel_flush(1);   /* a key after turns: the turns first, in their order */
+    if (l[0] == 'T') {
+        touch_line(l);
+        return;
+    }
+    touch_flush(1);
     if (sscanf(l, "K %u %d", &code, &value) != 2)
         return;
     if (value && (code == 85 || code == 126 || code == 127 || code == 87 || code == 88))
@@ -255,16 +327,19 @@ static void* input_thread(void* arg)
             skipping = 1;
             n = 0;
         }
-        if (g_wheel) {   /* turns waiting for the iPhone: asked again every WHEEL_POLL_MS until a line comes */
+        if (g_wheel || g_touch_waits) {   /* turns or a finger's move waiting for the iPhone: asked again every WHEEL_POLL_MS until a line comes */
             fd_set rd;
             struct timeval tv = {0, WHEEL_POLL_MS * 1000};
             FD_ZERO(&rd);
             FD_SET(fd, &rd);
             if (select(fd + 1, &rd, 0, 0, &tv) == 0) {
-                if (airplay_connected())
+                if (airplay_connected()) {
                     wheel_flush(0);
-                else
+                    touch_flush(0);
+                } else {
                     g_wheel = 0;
+                    touch_forget();
+                }
                 continue;
             }
         }
@@ -284,10 +359,13 @@ static void* input_thread(void* arg)
                 line(p);
             p = e + 1;
         }
-        if (airplay_connected())
+        if (airplay_connected()) {
             wheel_flush(0);
-        else
+            touch_flush(0);
+        } else {
             g_wheel = 0;
+            touch_forget();
+        }
         n = (unsigned)(buf + n - p);
         memmove(buf, p, n);
     }

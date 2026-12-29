@@ -957,6 +957,26 @@ bool allowed_key(unsigned k)
            k == 65536 || k == 65537 || k == 65538 || k == 65540;
 }
 
+// nbt_knob's cursor (knob/pad_cursor.hpp): "T <3 touch screen, 7 touch pad> <action> <index> <fingers> <x> <y> [<x> <y>]"
+void touch_line(const char* line, nbt::AASession& session)
+{
+    int surface = 0;
+    nbt::TouchEventOut e;
+    memset(&e, 0, sizeof(e));
+    const int got = sscanf(line, "T %d %d %d %d %d %d %d %d", &surface, &e.action, &e.index, &e.n, &e.p[0].x, &e.p[0].y,
+                           &e.p[1].x, &e.p[1].y);
+    if ((surface != 3 && surface != 7) || e.n < 1 || e.n > 2 || got != 4 + 2 * e.n || e.index < 0 || e.index >= e.n ||
+        !(e.action >= 0 && e.action <= 6 && e.action != 3 && e.action != 4))
+        return;
+    e.pad = surface == 7;
+    for (int i = 0; i < e.n; ++i) {
+        if (e.p[i].x < 0 || e.p[i].y < 0 || e.p[i].x >= (e.pad ? 240 : 1280) || e.p[i].y >= (e.pad ? 240 : 720))
+            return;
+        e.p[i].id = i;
+    }
+    session.postTouchEvent(e);
+}
+
 struct InputLines {
     char b[256]; // partial line buffer
     size_t n;
@@ -979,7 +999,9 @@ void handle_input(int fd, InputLines& in, nbt::AASession& session)
             char kind = 0;
             unsigned key = 0;
             int value = 0;
-            if (sscanf(start, "%c %u %d", &kind, &key, &value) == 3 && allowed_key(key)) {
+            if (*start == 'T')
+                touch_line(start, session);
+            else if (sscanf(start, "%c %u %d", &kind, &key, &value) == 3 && allowed_key(key)) {
                 if (kind == 'R' && key == 65536 && value >= -20 && value <= 20 && value)
                     session.postRelativeEvent(key, value);
                 else if (kind == 'K' && (value == 0 || value == 1))

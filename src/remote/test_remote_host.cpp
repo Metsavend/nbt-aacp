@@ -760,6 +760,9 @@ static void testMenu() {
                              menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
                              menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
     check("controller touchpad", menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
+    check("touchpad cursor", menu::act(3402, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-cursor") && !Has::f(pkg + "/touchpad") && menu::act(3402, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touch-cursor"));
+    check("touchpad: gestures or the cursor", menu::act(909, 1, false, 'a') == menu::kDone && menu::act(3402, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-cursor") && !Has::f(pkg + "/touchpad") &&
+                                              menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && !Has::f(pkg + "/touch-cursor") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
     check("the rows of the menu before are gone", menu::act(702, 0, false, 'a') == menu::kUnknown && menu::act(711, 0, false, 'a') == menu::kUnknown && menu::act(713, 1, false, 'a') == menu::kUnknown &&
                                                 menu::act(741, 1, false, 'a') == menu::kUnknown && menu::act(917, 1, false, 'a') == menu::kUnknown && menu::act(3201, 0, false, 'a') == menu::kUnknown &&
                                                 menu::act(4089, 1, false, 'a') == menu::kUnknown);

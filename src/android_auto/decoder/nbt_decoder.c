@@ -1238,6 +1238,7 @@ static struct {
     int vol_in;   /* the volume popup is in the frame */
     int fps_in;   /* the frame rate overlay is in the frame */
     int notice_in;/* the stability notice is in the frame */
+    int cur_in;   /* the touchpad cursor is in the picture (cursor_policy; never kept in the frame) */
     int live;     /* the frame is in the mixer (uploaded, not aborted) */
     int upload;   /* the frame changed */
 } g_sub;
@@ -1265,6 +1266,7 @@ static int g_carplay = 1;   /* the last phone known (layout_poll): until one is,
 #define VAA_WHITE VOL_PALE
 #include "nbt_volume_aa.h"
 #include "../day_night.h"
+#include "../cursor_shm.h"
 
 /* g_vol_day: the popup shows this time in the car's day (vol_day, read as it comes into the picture); g_vol_palette:
  * whose colours the palette's entries 10..15 have now, 0 = g_vol_rgb, else the popup's (vol_palette_sync) */
@@ -1501,7 +1503,7 @@ static void panel_open(void)
     g_panel.ok = 0;
     g_panel.shown = 0;
     g_sub_live = g_sub_failed = 0;
-    g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.live = g_sub.upload = 0;
+    g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = g_sub.live = g_sub.upload = 0;
     g_fps.on = 0;
     g_fps.at = 0;
     g_fps.value = -1;
@@ -1579,6 +1581,110 @@ static void sub_put(int x, int y, int w, int h, const uint8_t* src)
     g_sub.upload = 1;
 }
 
+/* ---- the touchpad cursor ("Touchpad moves a cursor", over Android Auto and CarPlay) ----
+ * nbt_knob moves it (knob/pad_cursor.hpp) and gives its place in shared memory (cursor_shm.h). A light translucent disc
+ * with a dark rim, smaller and denser while the knob is pushed, over everything else in the subpicture: laid into the
+ * frame only for the upload (sub_commit) and taken out again, so the other overlays never see it. The pad gives places
+ * every 80 ms: the cursor glides there. */
+enum { CUR_R = 21, CUR_SIZE = 2 * CUR_R + 1, CUR_STEP_MS = 30 };
+static struct {
+    volatile const uint32_t* word;
+    long long open_at, step_at;
+    uint32_t want;              /* the last word */
+    int x, y, look;             /* as drawn */
+    int was_x, was_y;           /* cursor_lay: where it is in the frame */
+    uint8_t under[CUR_SIZE * CUR_SIZE];
+} g_cur;
+static volatile int g_cur_moving;   /* the display thread repeats the picture faster */
+
+/* the cursor's pixel: alpha 0..15 and 0 (dark) .. 255 (light) */
+static int cursor_pixel(int col, int row, int look, int* light)
+{
+    const double r = look == NBT_CURSOR_PRESSED ? CUR_R - 5 : CUR_R - 0.5;
+    const double d = sqrt((double)((col - CUR_R) * (col - CUR_R) + (row - CUR_R) * (row - CUR_R)));
+    double out = r - d + 0.5;       /* how far inside, in pixels */
+    if (out <= 0)
+        return 0;
+    out = out > 1 ? 1 : out;
+    *light = d > r - 1.5 ? 0 : 255;
+    return (int)(out * (d > r - 1.5 ? 8 : d > r - 4 ? 12 : look == NBT_CURSOR_PRESSED ? 10 : 6) + 0.5);
+}
+
+/* into the frame (in), or what was there before back */
+static void cursor_lay(int in)
+{
+    if (!g_sub.cur_in)
+        return;
+    if (in) {
+        g_cur.was_x = g_cur.x - CUR_R;
+        g_cur.was_y = g_cur.y - CUR_R;
+    }
+    /* the box's steps go from its background to its text: the light end is the text's on a dark box */
+    const int dark_box = (299 * g_bg_r + 587 * g_bg_g + 114 * g_bg_b) / 1000 <= 128;
+    for (int row = 0; row < CUR_SIZE; ++row) {
+        const int fy = g_cur.was_y + row;
+        if (fy < 0 || fy >= g_sub.fh)
+            continue;
+        for (int col = 0; col < CUR_SIZE; ++col) {
+            const int fx = g_cur.was_x + col;
+            if (fx < 0 || fx >= g_sub.fw)
+                continue;
+            uint8_t* const p = g_sub.frame + (size_t)fy * g_sub.fw + fx;
+            uint8_t* const u = g_cur.under + row * CUR_SIZE + col;
+            if (!in) {
+                *p = *u;
+                continue;
+            }
+            *u = *p;
+            int light = 0;
+            const int a = cursor_pixel(col, row, g_cur.look, &light), b = *u >> 4, i = *u & 15;
+            if (!a)
+                continue;
+            const int top = SUB_BOX_FIRST + ((light != 0) == dark_box ? SUB_BOX_STEPS - 1 : 0);
+            if (!b)
+                *p = (uint8_t)(a << 4 | top);
+            else if (i >= SUB_BOX_FIRST && i < SUB_BOX_FIRST + SUB_BOX_STEPS) {   /* over the box: mixed */
+                const double fa = a / 15.0, ba = b / 15.0 * (1 - fa);
+                *p = (uint8_t)((int)((fa + ba) * 15 + 0.5) << 4 | (int)((top * fa + i * ba) / (fa + ba) + 0.5));
+            } else if (a >= 8)   /* over the popup or the notice: only its rim */
+                *p = (uint8_t)(15 << 4 | top);
+        }
+    }
+}
+
+/* every window policy round, last before the upload */
+static void cursor_policy(long long now)
+{
+    if (!g_cur.word && now >= g_cur.open_at) {
+        g_cur.open_at = now + 1000;
+        g_cur.word = nbt_cursor_open(0);
+    }
+    const uint32_t w = g_cur.word && g_win.shown == 1 ? *g_cur.word : 0;
+    const int look = nbt_cursor_look(w), x = nbt_cursor_x(w), y = nbt_cursor_y(w);
+    if (!look) {
+        if (g_sub.cur_in)
+            g_sub.upload = 1;
+        g_sub.cur_in = g_cur_moving = 0;
+        return;
+    }
+    if (g_sub.cur_in && w == g_cur.want && x == g_cur.x && y == g_cur.y) {
+        g_cur_moving = 0;
+        return;
+    }
+    if (g_sub.cur_in && look == g_cur.look && now - g_cur.step_at < CUR_STEP_MS)
+        return;
+    const int jump = !g_sub.cur_in || look == NBT_CURSOR_PRESSED;   /* a push: at once where the phone gets it */
+    const int dx = x - g_cur.x, dy = y - g_cur.y;
+    const int near = abs(dx) <= 2 && abs(dy) <= 2;
+    g_cur.x = jump || near ? x : g_cur.x + (dx * 3 + (dx > 0 ? 3 : -3)) / 5;
+    g_cur.y = jump || near ? y : g_cur.y + (dy * 3 + (dy > 0 ? 3 : -3)) / 5;
+    g_cur.look = look;
+    g_cur.want = w;
+    g_cur.step_at = now;
+    g_cur_moving = 1;
+    g_sub.cur_in = g_sub.upload = 1;
+}
+
 /* the frame into the mixer: uploaded while anything is in it (the first upload after an abort also puts it back into
  * the mixer), taken out of the mixer (SubPictureAbort) when nothing is */
 static void sub_commit(void)
@@ -1586,7 +1692,7 @@ static void sub_commit(void)
     if (!g_sub.upload)
         return;
     g_sub.upload = 0;
-    if (!g_sub.box_in && !g_sub.vol_in && !g_sub.fps_in && !g_sub.notice_in) {
+    if (!g_sub.box_in && !g_sub.vol_in && !g_sub.fps_in && !g_sub.notice_in && !g_sub.cur_in) {
         if (g_sub.live) {
             g_sub.live = g_sub_live = 0;
             const int nvl = nv_lock();
@@ -1597,11 +1703,13 @@ static void sub_commit(void)
         return;
     }
     const long long t0 = now_ms();
+    cursor_lay(1);
     /* shown from time 0 to the end of time: VideoRenderFrame blends it while start <= now <= end */
     const int nvl = nv_lock();
     const int r = ((nv_sub_frame_fn)nv_method(g_car.nv, NV_SUB_FRAME))(g_car.nv, g_car.stream, 0, g_sub.frame, 0,
                                                                        UINT64_MAX, 0);
     nv_unlock(nvl);
+    cursor_lay(0);
     const long long dt = now_ms() - t0;
     if (r < 0 || dt > 200)
         say("panel: SubPictureFrame 0x%08x after %lld ms", r, dt);
@@ -2959,7 +3067,7 @@ static void panel_policy(void)
         return;
     if (g_sub_failed) {   /* the picture first: nothing more in it for the rest of this program */
         say("panel: VideoRenderFrame failed with the subpicture in the picture, box, volume and notice off");
-        g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = 0;
+        g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = 0;
         g_sub.upload = 1;
         sub_commit();
         g_panel.ok = 0;
@@ -2995,6 +3103,7 @@ static void panel_policy(void)
     }
     vol_policy(now);
     vol_palette_sync();
+    cursor_policy(now);
     sub_commit();
 }
 
@@ -3329,7 +3438,7 @@ static void* display_thread(void* arg)
             /* on the clock g_box.posted waits on (main()): the car sets its calendar clock while it runs, and a
              * wait against that one ends far too early or, after a step back, that much too late: no repeats then,
              * and the car fades a window that gets no picture */
-            const long wait_ms = !phone ? NOTICE_REPEAT_MS : !beat ? g_opt.repeat_ms : left > 0 ? (long)left : 0;
+            const long wait_ms = !phone ? NOTICE_REPEAT_MS : !beat ? (g_cur_moving && g_opt.repeat_ms > CUR_STEP_MS ? CUR_STEP_MS : g_opt.repeat_ms) : left > 0 ? (long)left : 0;
             struct timespec until;
             clock_gettime(g_wait_clock, &until);
             until.tv_nsec += wait_ms % 1000 * 1000000;

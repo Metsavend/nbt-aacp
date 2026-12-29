@@ -1,0 +1,71 @@
+NBT-AAD patch: the cursor nbt_knob moves with the controller's pad (knob/pad_cursor.hpp): touch events also on the touch
+pad (TouchEventOut.pad, InputEventIndication field 7) and, with NBT_PAD_ABSOLUTE=1, the touch pad declared absolute.
+Upstream: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto commit 41975f2 (PolyForm Noncommercial 1.0.0).
+Apply inside the upstream checkout, after the others: git apply <this file>
+
+diff --git a/milestone-7/src/aa_session.cpp b/milestone-7/src/aa_session.cpp
+--- a/milestone-7/src/aa_session.cpp
++++ b/milestone-7/src/aa_session.cpp
+@@ -621,7 +621,7 @@ void AASession::postTouchEvent(const TouchEventOut& ev) {
+     pthread_mutex_lock(&touch_mutex_);
+     if (!input_ready_) { pthread_mutex_unlock(&touch_mutex_); return; }
+     // Coalesce consecutive moves: only the newest positions matter.
+-    if (ev.action == 2 && !touch_queue_.empty() && touch_queue_.back().action == 2) {
++    if (ev.action == 2 && !touch_queue_.empty() && touch_queue_.back().action == 2 && touch_queue_.back().pad == ev.pad) {
+         touch_queue_.back() = ev;
+     } else if (touch_queue_.size() < 256) {
+         touch_queue_.push_back(ev);
+@@ -723,7 +723,7 @@ bool AASession::sendTouchEvent(const TouchEventOut& ev) {
+     std::vector<uint8_t> msg;
+     msg.push_back(0x80); msg.push_back(0x01);          // InputEventIndication
+     msg.push_back(0x08); putVar(msg, us);
+-    msg.push_back(0x1A); putVar(msg, te.size());
++    msg.push_back(ev.pad ? 0x3A : 0x1A); putVar(msg, te.size());   // NBT project: 7 = touch pad, 3 = touch screen
+     msg.insert(msg.end(), te.begin(), te.end());
+     std::vector<uint8_t> enc;
+     if (!cryptor_.encrypt(&msg[0], msg.size(), enc)) return false;
+diff --git a/milestone-7/src/sdr_builder.cpp b/milestone-7/src/sdr_builder.cpp
+--- a/milestone-7/src/sdr_builder.cpp
++++ b/milestone-7/src/sdr_builder.cpp
+@@ -704,6 +704,19 @@ bool patchTouchscreen(const uint8_t* p, size_t n, int h, std::vector<uint8_t>& o
+     }
+     return true;
+ }
++// NBT project: NBT_PAD_ABSOLUTE=1 (nbt_knob's cursor): the touch pad (input source (4) -> 3) gives places on it
++// (ui_absolute (6) = 1), a tap does not select (tap_as_select (7) = 0). Unset: as in the manifest.
++bool patchTouchpad(const uint8_t* p, size_t n, std::vector<uint8_t>& out) {
++    size_t pos = 0;
++    while (pos < n) {
++        uint64_t key, x;
++        if (!getVarint(p, n, pos, key) || (key & 7) != 0 || !getVarint(p, n, pos, x)) return false;
++        putVarint(out, key);
++        putVarint(out, key >> 3 == 6 ? 1 : key >> 3 == 7 ? 0 : x);
++    }
++    printf("[SDR] touch pad declared absolute, a tap does not select\n");
++    return true;
++}
+ bool patchInputSource(const uint8_t* p, size_t n, int h, std::vector<uint8_t>& out) {
+     size_t pos = 0;
+     while (pos < n) {
+@@ -719,6 +732,10 @@ bool patchInputSource(const uint8_t* p, size_t n, int h, std::vector<uint8_t>& o
+                 std::vector<uint8_t> sub;
+                 if (!patchTouchscreen(body, (size_t)l, h, sub)) return false;
+                 putLen(out, 2, sub.empty() ? NULL : &sub[0], sub.size());
++            } else if (f == 3 && getenv("NBT_PAD_ABSOLUTE")) {
++                std::vector<uint8_t> sub;
++                if (!patchTouchpad(body, (size_t)l, sub)) return false;
++                putLen(out, 3, sub.empty() ? NULL : &sub[0], sub.size());
+             } else out.insert(out.end(), p + start, p + pos);
+         }
+         else if (wt == 5) { pos += 4; out.insert(out.end(), p + start, p + pos); }
+diff --git a/milestone-7/src/touch_types.hpp b/milestone-7/src/touch_types.hpp
+--- a/milestone-7/src/touch_types.hpp
++++ b/milestone-7/src/touch_types.hpp
+@@ -16,6 +16,7 @@ struct TouchEventOut {
+     TouchPointer p[5];   // up to kTouchMaxContacts fingers
+     int action;
+     int index;
++    int pad;             // NBT project: 1 = the touch pad (InputEventIndication field 7), 0 = the touch screen
+ };
+ 
+ } // namespace nbt

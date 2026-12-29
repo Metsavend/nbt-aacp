@@ -9,6 +9,12 @@ Settings > About shows it for each slot.
 Mostly fixes for things you reported, less CPU, and 6WA clusters that set themselves up. "Car" below means the thing itself was
 seen in a car, "host" that it was only tested on a PC or in the emulator.
 
+### Controller
+
+- **The touchpad on the controller can move a cursor in Android Auto and CarPlay** (test, off by default, Settings > Interaction): a tap
+  on the pad or a push taps at the cursor, two fingers zoom there or scroll, a tap and at once a slide drags. Either this or the swipes, not
+  both ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): Android Auto car (F36), CarPlay host.
+
 ### Cluster and head-up display
 
 - **The songs coming up, as a list in the cluster (CarPlay).** A turn of the roller or a push opens it with the song playing in

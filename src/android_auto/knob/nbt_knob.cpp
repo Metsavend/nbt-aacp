@@ -130,6 +130,8 @@
 #include "ctrl_sources.hpp"
 #include "bt_user.hpp"
 #include "touchpad.hpp"
+#include "pad_cursor.hpp"
+#include "../cursor_shm.h"
 #include "../nbt_devices.h"
 #define printf stamped
 
@@ -185,6 +187,8 @@ E5Msg g_e5 = {false, 0, 0, 0, 0, 0, 0, {0}};
 nbt::CtrlSources g_ctrl;  // the controllers, by their knob turns; protocol 1: C10 turns, C20 keys; 2: C46 turns, C47 / C4F keys
 
 bool sessionRunning();
+bool stateIsAndroid();
+bool carPlaySession();
 // the Android Auto picture is on screen AND a phone session runs (NAV's audio action)
 bool aaActive() { return access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 && sessionRunning(); }
 
@@ -210,10 +214,158 @@ void onC20(const nbt::most::View& m, void*) {
 // --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
 // "Use controller touchpad" is ticked (Interaction: the package's touchpad, looked at each time the page is shown) ---
 volatile bool g_padOn = false, g_padUsed = false;
+
+// ... or, over Android Auto with "Touchpad moves a cursor" ticked (the package's touch-cursor), a laptop's touchpad
+// (pad_cursor.hpp): fingers on the phone's touch screen instead of keys. Only with the picture whose pixels are the touch
+// screen's (decoder.720, the whole width); nbt_decoder draws the cursor (cursor_shm.h). touch-cursor may hold settings
+// for tests: "speed=150 focus=1 gesture=0". gesture=0: without the controller's own gesture recognition (C43), which alone
+// tells two fingers from one. C41's gesture mode switches it on; iDrive uses 0xB5 and 0xBD (discussion 207), which of them
+// does it, and with which letters asked for, is not known: kPadModes one after the other until C43 and C44 both come
+#define CURSOR_PKG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
+#define CURSOR_RUN "/fs/ram3/nbt-aa-native/"
+pthread_mutex_t g_curMx = PTHREAD_MUTEX_INITIALIZER;   // g_cur, g_curOn: callback thread and main loop
+nbt::PadCursor g_cur;
+bool g_curOn = false;
+volatile uint32_t* g_curWord = NULL;
+struct PadMode { uint8_t letters, gestures; };
+const PadMode kPadModes[] = { { 0x0F, 0xB5 }, { 0x0F, 0xBD }, { 0x00, 0xB5 }, { 0x00, 0xBD }, { 0x0F, 0x00 } };   // the last: as without
+const int kPadModeLast = (int)(sizeof(kPadModes) / sizeof(kPadModes[0])) - 1;
+volatile bool g_padGesture = false;
+volatile unsigned g_padC43 = 0, g_padC44 = 0;   // messages since the last C41 with another mode
+volatile long long g_padAt = 0;                 // the last of them
+unsigned g_padOdd = 0;   // lines of C43 and of samples without a place, as g_padRaw
+unsigned g_padRaw = 0;   // messages of the pad written to the log since the page came up
+
+// under g_curMx: the events to the phone (in their order: nothing goes in between), the cursor to nbt_decoder
+void cursorOut(const std::string& out) {
+    static bool was = false;
+    if (!out.empty()) {
+        forward(out.data(), out.size());
+        for (size_t at = 0, end; (end = out.find('\n', at)) != std::string::npos; at = end + 1)
+            if (out.compare(at, 5, "T 3 2") && out.compare(at, 3, "T 7"))   // no moves, no focus
+                printf("[Cursor->phone] %s\n", out.substr(at, end - at).c_str());
+    }
+    if (g_cur.visible() != was) {
+        was = g_cur.visible();
+        printf("[Cursor] %s at %d,%d\n", was ? "shown" : "gone", g_cur.x(), g_cur.y());
+    }
+    if (g_curWord)
+        *g_curWord = nbt_cursor_word(!was ? NBT_CURSOR_HIDDEN : g_cur.pressed() ? NBT_CURSOR_PRESSED : NBT_CURSOR_SHOWN, g_cur.x(), g_cur.y());
+}
+// the knob on our page, callback thread; true = the cursor's
+bool cursorKnob(const nbt::car::CcsEvent& ev) {
+    bool mine = false;
+    pthread_mutex_lock(&g_curMx);
+    if (g_curOn) {
+        std::string out;
+        if (ev.kind == 2) mine = ev.keycode == nbt::AAK_ROTARY_CONTROLLER && g_cur.turn(ev.delta, nowMs(), out);
+        else if (ev.keycode == nbt::AAK_DPAD_CENTER) mine = g_cur.push(ev.down && !ev.cancel, nowMs(), out);
+        else if (ev.down) g_cur.otherKey(nowMs(), out);
+        cursorOut(out);
+    }
+    pthread_mutex_unlock(&g_curMx);
+    return mine;
+}
+// main thread, every loop
+void cursorTick() {
+    pthread_mutex_lock(&g_curMx);
+    if (g_curOn) {
+        std::string out;
+        g_cur.tick(nowMs(), out);
+        cursorOut(out);
+    }
+    pthread_mutex_unlock(&g_curMx);
+}
+// main thread: our page came (with a session) or went; true = the pad is the cursor's
+bool cursorPage(bool shown) {
+    char set[64] = "";
+    // CarPlay: the same lines, nbt_carplay makes its touch screen's reports of them; only if this session's iPhone was told
+    // of one (carplay.touch, made by nbt_carplay). Its picture is 1280x480, the touch screen's pixels, in every mode
+    const bool cp = carPlaySession();
+    bool on = shown && (cp ? access(CURSOR_RUN "carplay.touch", F_OK) == 0 : stateIsAndroid() && access(CURSOR_RUN "decoder.720", F_OK) == 0) && access(CURSOR_RUN "split800", F_OK) != 0 &&
+              access(CURSOR_PKG "mini-screen", F_OK) != 0;
+    if (on) {
+        const int fd = open(CURSOR_PKG "touch-cursor", O_RDONLY);
+        on = fd >= 0;
+        if (on) {
+            const ssize_t n = read(fd, set, sizeof(set) - 1);
+            set[n > 0 ? n : 0] = 0;
+            close(fd);
+        }
+    }
+    int speed = 100;
+    if (const char* p = strstr(set, "speed=")) speed = atoi(p + 6);
+    const bool focus = !cp && strstr(set, "focus=1") != NULL;
+    char side[8] = "";
+    const int fd = on ? open("/fs/ram3/nbt-aa-drive-side", O_RDONLY) : -1;
+    if (fd >= 0) {
+        if (read(fd, side, sizeof(side) - 1) < 0) side[0] = 0;
+        close(fd);
+    }
+    g_padGesture = on && strstr(set, "gesture=0") == NULL;
+    pthread_mutex_lock(&g_curMx);
+    if (g_curOn || on) {
+        std::string out;
+        g_cur.hide(out);
+        cursorOut(out);
+    }
+    if (on) g_cur.setup(speed, focus, !strncmp(side, "right", 5), cp ? nbt::PadCursor::kBarCarPlay : nbt::PadCursor::kBar);
+    if (on && !g_curWord && !(g_curWord = nbt_cursor_open(1))) printf("[Cursor] no shared memory (%s): not drawn\n", strerror(errno));
+    g_curOn = on;
+    pthread_mutex_unlock(&g_curMx);
+    if (on) printf("[Cursor] the pad moves a cursor over %s (speed %d %%, focus follows: %s)\n", cp ? "CarPlay" : "Android Auto", speed, focus ? "yes" : "no");
+    return on;
+}
+// the first messages of the pad each time the page is shown, as they are: what this controller sends is not known yet
+void padRaw(const nbt::most::View& m, const char* what) {
+    if (!m.data) return;
+    bool odd = false;        // two fingers, and one finger's gestures without each move: more of those
+    if (!strcmp(what, "C43")) {
+        odd = m.len < 11 || m.data[10] > 1 || m.data[5] != 2;
+        if (!odd) return;
+        static uint8_t last[11];               // each comes twice (to 2021 and 2027); callback thread only
+        if (m.len >= 11) {
+            if (!memcmp(last, m.data, 11)) return;
+            memcpy(last, m.data, 11);
+        }
+    } else if (!strcmp(what, "C44")) {
+        pthread_mutex_lock(&g_curMx);
+        odd = g_curOn && g_cur.twoFingers();
+        pthread_mutex_unlock(&g_curMx);
+    }
+    if (odd ? ++g_padOdd > 1200 : ++g_padRaw > 12) return;
+    char b[80] = "";
+    int n = 0;
+    for (size_t i = 0; i < m.len && i < 20; ++i) n += snprintf(b + n, sizeof(b) - n, " %02x", m.data[i]);
+    printf("[Pad] %s from %04X:%s\n", what, m.src, b);
+}
+// C45: a letter the controller itself recognised; only to the log for now, and only over our page
+void onLetter(const nbt::most::View& m) {   // callback thread
+    char text[96];
+    pthread_mutex_lock(&g_curMx);
+    const bool on = g_curOn;
+    pthread_mutex_unlock(&g_curMx);
+    if (!on || !m.data) return;
+    padRaw(m, "C45");
+    if (nbt::PadCursor::letters(m.data, m.len, text, sizeof(text))) printf("[Pad] letter %s\n", text);
+}
+
 void onPad(const nbt::most::View& m) {   // callback thread
     static nbt::Touchpad pad;
     if (!g_padOn) return;
     g_padUsed = true;
+    ++g_padC44;
+    g_padAt = nowMs();
+    padRaw(m, "C44");
+    pthread_mutex_lock(&g_curMx);
+    const bool cursor = g_curOn;
+    if (cursor) {
+        std::string out;
+        g_cur.feed(m.data, m.data ? m.len : 0, nowMs(), out);
+        cursorOut(out);
+    }
+    pthread_mutex_unlock(&g_curMx);
+    if (cursor) return;
     const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
     if (o.missed) printf("[Pad] the touch before this one: %d sideways, too short for a tilt\n", o.missed);
     char line[48];
@@ -223,6 +375,20 @@ void onPad(const nbt::most::View& m) {   // callback thread
     if (!n) return;
     printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
     forward(line, (size_t)n);
+}
+// C43: the controller's own gestures, over Android Auto for two fingers
+void onGesture(const nbt::most::View& m) {   // callback thread
+    if (!g_padOn || !m.data) return;
+    ++g_padC43;
+    g_padAt = nowMs();
+    padRaw(m, "C43");
+    pthread_mutex_lock(&g_curMx);
+    if (g_curOn && g_padGesture) {
+        std::string out;
+        g_cur.gesture(m.data, m.len, nowMs(), out);
+        cursorOut(out);
+    }
+    pthread_mutex_unlock(&g_curMx);
 }
 bool flagHas(const char* path);
 // main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
@@ -235,10 +401,23 @@ void padIfNeeded(nbt::most::Client& most) {
     const bool now = !flagHas("/fs/ram3/nbt-aa-hidden") && sessionRunning();
     if (now != shown) {
         shown = now;
-        g_padOn = now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0;
+        g_padRaw = g_padOdd = 0;
+        // one or the other, as in the menu: with the cursor chosen no gestures, over CarPlay either
+        g_padOn = cursorPage(now) || (now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0 &&
+                                      access(CURSOR_PKG "touch-cursor", F_OK) != 0);
         next = sent = 0;
     }
     if (!g_padOn || !g_selfDev) return;
+    static int mode = 0;     // of kPadModes; kept while this program runs
+    if (g_padGesture && mode < kPadModeLast && sent > 1 && (g_padC43 ? g_padC44 == 0 && g_padC43 >= 12 : g_padC44 >= 12) &&
+        nowMs() - g_padAt > 400) {             // a second of touches and only one of the two came; the finger is off the pad
+        printf("[Pad] gesture mode %02x, letters %02x: %u gestures, %u places; the next one\n", kPadModes[mode].gestures,
+               kPadModes[mode].letters, g_padC43, g_padC44);
+        ++mode;
+        next = sent = 0;
+        g_padC43 = g_padC44 = 0;
+        g_padUsed = false;
+    }
     if (g_padUsed && sent > 1) next = nowMs() + 20000;
     g_padUsed = false;
     if (nowMs() < next) return;
@@ -247,9 +426,10 @@ void padIfNeeded(nbt::most::Client& most) {
     m.dst = 0x3002; m.src = g_selfDev; m.fblock = 0xE5; m.inst = 0x01; m.fkt = 0xC41; m.opType = 0x0;
     uint8_t d[8];
     nbt::Touchpad::onMessage(d, counter);
+    if (g_padGesture) { d[1] = kPadModes[mode].letters; d[6] = kPadModes[mode].gestures; }
     m.data.assign(d, d + 8);
     const bool ok = most.send(m);
-    if (++sent <= 2) printf("[Pad] on (E5/01 C41 to 3002): %s\n", ok ? "sent" : "FAILED");
+    if (++sent <= 2) printf("[Pad] on (E5/01 C41 to 3002), gesture mode %02x, letters %02x: %s\n", d[6], d[1], ok ? "sent" : "FAILED");
     next = nowMs() + (sent == 1 ? 1500 : 20000);
 }
 
@@ -268,6 +448,8 @@ void onE5(const nbt::most::View& m, void* user) {
     }
     if (m.inst == 0x01 && m.fkt == 0xC20 && m.op == 0xC) onC20(m, user);
     if (m.inst == 0x01 && m.fkt == 0xC44 && m.op == 0xC) onPad(m);
+    if (m.inst == 0x01 && m.fkt == 0xC45 && m.op == 0xC) onLetter(m);
+    if (m.inst == 0x01 && m.fkt == 0xC43 && m.op == 0xC) onGesture(m);
 }
 
 uint8_t nextCounter(uint8_t c) { c = (uint8_t)(c + 1); return c == 0xFF ? 0 : c; }   // 0xFF = "ignore" (firmware)
@@ -552,6 +734,7 @@ bool sessionRunning() { return stateHas("state=running"); }
 
 // the session is CarPlay's (native_service's kind= line)
 bool carPlaySession() { return stateHas("kind=carplay"); }
+bool stateIsAndroid() { return stateHas("kind=android"); }
 
 // The flag files in /fs/ram3 that the main loop looks at on every pass (emulator 2026-12-12: about 10 of them, ~300
 // lookups a second by path, and serving those cost devb-ram and procnto twice nbt_knob's own CPU): one read of the
@@ -3519,6 +3702,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
         if (ev.down && !ev.cancel && !hidden) {
             g_backHeld = true; g_backLong = false; g_backDownMs = nowMs();
             pthread_mutex_unlock(&g_backMx);
+            cursorKnob(ev);
             return;
         }
         if (!ev.down && g_backHeld) {
@@ -3595,6 +3779,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
         if (fd >= 0) { if (write(fd, ev.what, strlen(ev.what)) < 0) {} close(fd); }   // MENU leaves a camera display (pdc_state.hpp)
     }
     if (!ev.keycode) return;
+    if (cursorKnob(ev)) return;
     if (ev.keycode == nbt::AAK_DPAD_CENTER && ev.kind == 1) {   // kPushLongHome: short = select, long = home
         pthread_mutex_lock(&g_backMx);
         if (ev.down && !ev.cancel && access(kPushLongHome, F_OK) == 0 && access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 &&
@@ -4771,7 +4956,7 @@ int main(int argc, char** argv) {
         if (!trace) resumeBackIfNeeded(most);
         if (!trace) oemIfNeeded(most);
         if (!trace) tuiKeysIfNeeded(most);
-        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); tripIfNeeded(most); kl::step(most); }
+        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); padIfNeeded(most); cursorTick(); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
         if (!trace && g_btAudio) btListAskIfNeeded(most);
@@ -4796,6 +4981,7 @@ int main(int argc, char** argv) {
             pthread_mutex_unlock(&g_mx);
         }
     }
+    if (!trace) cursorPage(false);
     unlink(kOutWant);
     if (g_promptBuilt) { connectionCmd(most, 0x054, g_promptConn); unlink(kPromptReady); usleep(200000); }
     if (subscribed) { sourceNotification(most, false); usleep(200000); }

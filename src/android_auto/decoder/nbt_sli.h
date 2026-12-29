@@ -1091,7 +1091,7 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
                              ? sli_detect_2gis_camera(yp, ystride, w, act_h, best_cx, best_cy, best_ry, x_aspect_q8, &is_2gis)
                              : 0;
     if (is_2gis)
-        sli_2gis_hold = 10;   /* ~5 s bridge across transient speed-sign occlusion */
+        sli_2gis_hold = 120;  /* ~60 s bridge across side streets / transient speed-sign occlusion */
     else if (sli_2gis_hold > 0)
         --sli_2gis_hold;
     if (is_2gis || sli_2gis_hold > 0) {
