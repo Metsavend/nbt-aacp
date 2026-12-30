@@ -598,6 +598,26 @@ void onWheel(const nbt::most::View& m, void*) {
         }
         return;
     }
+    // Android Auto + "Forward controller buttons -> TEL" (tel-to-carplay): steering wheel PHONE opens Android Auto's
+    // Phone app (AAK_TEL 65540) when no BMW HFP call is active (/fs/ram3/nbt-aa-call). Deduplicated across HMI
+    // receivers (500 ms). If iDrive jumps to its built-in Bluetooth/Telephone menu (phone not paired to BMW BT),
+    // nbt-aa-phone-back ("5" when in front, "3" when hidden) undoes the jump and keeps/brings Android Auto on screen.
+    if (m.fkt == 0x400 && m.len >= 1 && m.data[0] == 1 && sessionRunning() && !carPlaySession() &&
+        access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/tel-to-carplay", F_OK) == 0 &&
+        access("/fs/ram3/nbt-aa-call", F_OK) != 0) {
+        static long long lastAaPhone = 0;
+        const long long now = nowMs();
+        if (now - lastAaPhone >= 500) {
+            lastAaPhone = now;
+            const bool hidden = access("/fs/ram3/nbt-aa-hidden", F_OK) == 0;
+            wheelKeyLine(nbt::AAK_TEL, 1, "WHEEL_TEL");
+            wheelKeyLine(nbt::AAK_TEL, 0, "WHEEL_TEL");
+            if (FILE* f = fopen("/fs/ram3/nbt-aa-phone-back", "w")) { fputs(hidden ? "3\n" : "5\n", f); fclose(f); }
+            printf("[Wheel] phone button -> Android Auto Phone (AAK_TEL 65540, %s)\n",
+                   hidden ? "AA to front" : "BACK if iDrive jumps");
+        }
+        return;
+    }
     if (m.fkt == 0x400 && m.len >= 1 && m.data[0] == 1 && g_listHoldMs) {   // phone button pressed
         const bool copy = g_listUntil - (nowMs() + g_listHoldMs) > -200;   // the same press, once per HMI receiver
         g_listUntil = nowMs() + g_listHoldMs;
