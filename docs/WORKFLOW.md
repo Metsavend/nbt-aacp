@@ -116,6 +116,23 @@ on Android Auto's own source): `%CAR% "touch /var/opt/hmi/data/rw/NbtAndroidAuto
 `%CAR% "grep -e Prompt -e 'build handle' -e 'remove handle' /fs/ram3/nbt-aa-native/knob.log"` and
 `%CAR% "grep -h -e prompt -e b8 /fs/ram3/nbt-aa-native/capture-*.log"`.
 
+## Android Auto encryption: ChaCha20 or the phone's choice
+
+Every phone is offered ChaCha20-Poly1305 alone, because the phones take AES when they can and that costs this processor more. A phone
+that refuses it gets the usual ciphers from its next connection on, for good. When a handshake has no end (cable pulled, Wi-Fi
+gone, no answer within 10 s) the next connection uses the usual ciphers and the one after it tries ChaCha20 alone again; if that has
+no end either, it is the usual ciphers for good. The car keeps this in `aa-chacha20-phones`, with a hash in place of the phone's
+name; phones that take ChaCha20 are not in it.
+
+| What | Command |
+| --- | --- |
+| The usual ciphers for all phones | `%CAR% "touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/aa-chacha20-off"` |
+| ChaCha20 (default) | `%CAR% "rm -f /var/opt/hmi/data/rw/NbtAndroidAutoRT/aa-chacha20-off"` |
+| Forget which phones refused | `%CAR% "rm -f /var/opt/hmi/data/rw/NbtAndroidAutoRT/aa-chacha20-phones"` |
+| Which one runs, and why | `%CAR% "grep -h TLS /fs/ram3/nbt-aa-native/capture-*.log"` |
+
+Applies from the next connection.
+
 ## Test tool nbt_key
 
 Copy it to the car after a build (it is not part of the installer payload):

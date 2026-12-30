@@ -229,7 +229,8 @@ static int test_binary(const char *path)
         gv = vt_vs ? rd32(vt_vs + 8) : 0;
         plen2 = gv ? check_prologue(gv) : 0;
         h_id = find_derived_id_from_helper(hmaps, nseg);
-        if (!resolve_derived_ids(hmaps, nseg, &d1, &d2) || !vt_vs || !gv || plen2 < 6 || !h_id) {
+        if (!resolve_derived_ids(hmaps, nseg, &d1, &d2) || !vt_vs || !gv || plen2 < 6 ||
+            (!h_id && d1 != d2)) {   /* no helper: only where there is one id (NBT_C12341I) */
             fprintf(stderr, "FAIL: Mode 2 variant/derived resolution failed\n");
             fails++;
         } else {

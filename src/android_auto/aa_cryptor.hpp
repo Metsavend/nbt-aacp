@@ -18,6 +18,11 @@ public:
     bool startHandshake(std::vector<uint8_t>& out);
     bool processHandshakeData(const uint8_t* data, size_t n, std::vector<uint8_t>& out);
     bool isHandshakeComplete() const;
+    // True when the agreed cipher's records carry an explicit 8-byte nonce that counts up (AES-GCM, AES-CCM). False for
+    // the others (ChaCha20-Poly1305, CBC) and before the handshake is over.
+    bool recordsCarryCounter() const;
+    // The phone was offered ChaCha20-Poly1305 alone and the handshake is not over (or failed): ms since then, else -1.
+    int chachaTryMs() const;
     bool encrypt(const uint8_t* data, size_t n, std::vector<uint8_t>& out);
     bool decrypt(const uint8_t* data, size_t n, std::vector<uint8_t>& out);
     const char* lastError() const { return error_; }

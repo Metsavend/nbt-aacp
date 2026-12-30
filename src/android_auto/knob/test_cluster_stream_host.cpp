@@ -56,6 +56,9 @@ enum Kind { kUsual,
             kWide,       // the colour layout's list (C00-C07), but area 0x15 refused every time (tofandao-stack, 102)
             kElsewhere,  // the colour layout's kind at 0102; 0101 has no such block (T3GGS' F26, GeorJon4's F25, 287)
             kRouted,     // ... and what goes to 0101 on transmission type 4 reaches it all the same (T3GGS)
+            kType4,      // a 6WB's answers, coded for a 6WA; draws on transmission type 4 only (41 on 0), its state word FFFF,
+                         // and area 0x17 refused on type 0 (383, 336, 428)
+            kType4Quiet, // ... and that never sends the word
             kMoody };    // a plain 6WA by its list (C03-C0A) that refuses its fields all the same (denisvmedia, PR 304)
 struct Setup { const char* name; const char* args[4]; const char* files[4]; bool hud, f15; int later; Kind kind; };
 // files: "name=content" in the package folder. hud: a HUD terminal 82/02 answers; f15: area 0x15 answers 286 x 150;
@@ -97,6 +100,10 @@ const Setup kSetups[] = {
     { "at0102-6wa", { "--6wa", 0 }, { 0 }, false, true, 0, kElsewhere },
     { "at0102-f15", { "--6wa", "--f15-hud", 0 }, { 0 }, false, true, 0, kElsewhere },
     { "at0102-6wb", { "--6wb", 0 }, { 0 }, false, false, 0, kElsewhere },
+    { "type4", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kType4 },
+    { "type4-forced", { "--6wa", 0 }, { 0 }, false, false, 0, kType4 },
+    { "type4-quiet", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kType4Quiet },
+    { "type4-quiet-forced", { "--6wa", 0 }, { 0 }, false, false, 0, kType4Quiet },
     { "6wa-moody", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kMoody },
     { "6wa-moves", { "--6wa", 0 }, { 0 }, false, false, 0, kMoves },
     { "6wa-navsays", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kNavSays },
@@ -332,10 +339,21 @@ public:
             answer(m, 0xC, std::vector<uint8_t>(word, word + 2));
             return true;
         }
+        const bool type4 = kind == host::kType4 || kind == host::kType4Quiet;
+        if (kind == host::kType4 && m.fblock == 0x82 && m.inst == 0 && m.fkt == 0xC01 && m.opType == 1) {
+            answer(m, 0xC, std::vector<uint8_t>(2, 0xFF));
+            return true;
+        }
         if (m.fblock != 0x82 || m.opType != 6) return true;   // a Get, a Start, another block's: no answer here
         const bool hud = m.inst == 2;
         if (hud && !host::g_setup->hud) return true;          // no such terminal: nothing comes back
         std::vector<uint8_t> d(m.data.begin(), m.data.begin() + (m.data.size() < 2 ? m.data.size() : 2));
+        if (type4 && !hud && m.txType != 4) {
+            d.push_back(m.fkt == 0xC04 ? 0x05 : 0x41);
+            if (m.fkt != 0xC04) fprintf(host::g_out, "# 41\n");
+            answer(m, 0x9, d);
+            return true;
+        }
         if ((kind == host::kRefuses || kind == host::kMoody) && !hud && m.data.size() >= 2 && m.data[0] == 0 &&   // the areas both kinds of logs show
             (m.fkt == 0x210 || m.fkt == 0x204 || m.fkt == 0x220) && (m.data[1] == 2 || m.data[1] == 3 || (m.data[1] == 5 && m.fkt == 0x220))) {
             answer(m, 0x9, d);
@@ -356,6 +374,7 @@ public:
                 answer(m, 0x9, d);
                 return true;
             }
+            else if (type4) { if (area == 0x17) w = h = 39; }   // pienaarkoot's
             else if (!strcmp(host::g_setup->args[0], "--6wb") || kind == host::kIs6wb) { w = 309; h = 330; }
             if (!w) { answer(m, 0xF, std::vector<uint8_t>(1, 0x05)); return true; }
             d.push_back((uint8_t)(w >> 8)); d.push_back((uint8_t)w); d.push_back((uint8_t)(h >> 8)); d.push_back((uint8_t)h);
@@ -442,6 +461,7 @@ static int runSetup(const host::Setup& s, const std::string& shapes, const std::
     host::mkdirs(host::g_root + "/fs/sda0/opt/nav/region/x");
     if (shapes != "-" && symlink(shapes.c_str(), (host::g_root + "/fs/sda0/opt/nav/region/bin").c_str()) != 0) { perror("symlink"); return 2; }
     host::put("/fs/ram3/nbt-aa-state", "state=running kind=carplay\n");
+    if (s.kind == host::kType4 || s.kind == host::kType4Quiet) host::put("/fs/ram3/nbt-aa-kombi-6wa", "");
     // the options a version before 2026-12-21 asked for, which are always on since
     static const char* const kOn[] = { "hud-lanes", "nav-street-name", "decoder.screennav" };
     for (size_t i = 0; i < 3; ++i) host::put(std::string(host::kPkg) + kOn[i], "");
@@ -613,6 +633,119 @@ static Full full6wa(const std::string& path) {
     return r;
 }
 
+// a cluster that draws on transmission type 4 only: its refusals, how often the guidance area was shown after the last of
+// them, and what still went out on type 0 then
+struct Type4 { int refused, shownAfter, fastAfter, slow; };
+static Type4 type4(const std::string& path) {
+    Type4 r; r.refused = r.shownAfter = r.fastAfter = r.slow = 0;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0;
+    std::string before;
+    while (true) {
+        const bool more = getline(&line, &cap, f) > 0;
+        if (more && !strncmp(line, "# 41", 4)) { ++r.refused; r.shownAfter = r.fastAfter = r.slow = 0; before.clear(); continue; }
+        if (before.compare(0, 3, "C04") && before.find("op6 tx0") != std::string::npos && before.find(" 82/00:") != std::string::npos) ++r.fastAfter;
+        if (before.find("op6 tx4") != std::string::npos && before.find(" 82/00:") != std::string::npos) {
+            ++r.slow;
+            if (!before.compare(0, 4, "204 ") && before.find("82/00: 00 01 01") != std::string::npos) ++r.shownAfter;
+        }
+        if (!more) break;
+        before = line;
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+// the stream with every text of the cluster's in Latin-1 written as the UTF-16 one it is for such a cluster
+static std::string asUtf16(const std::string& s) {
+    std::string o;
+    for (size_t at = 0; at < s.size(); ) {
+        size_t end = s.find('\n', at);
+        end = end == std::string::npos ? s.size() : end + 1;
+        std::string line = s.substr(at, end - at);
+        at = end;
+        const size_t d = line.find(" 82/00: ");
+        if (!line.compare(0, 4, "210 ") && d != std::string::npos && !line.compare(d + 14, 2, "01")) {
+            std::string wide = line.substr(0, d + 14) + "00";
+            for (size_t i = d + 17; i + 1 < line.size() && isxdigit((unsigned char)line[i]); i += 3) wide += " 00 " + line.substr(i, 2);
+            line = wide + line.substr(line.find_last_not_of("\r\n ") + 1);
+        }
+        o += line;
+    }
+    return o;
+}
+static int latin1Texts(const std::string& s) {
+    int n = 0;
+    for (size_t at = 0; (at = s.find("210 op6", at)) != std::string::npos; ++at) {
+        const size_t d = s.find(" 82/00: ", at);
+        if (d != std::string::npos && d < s.find('\n', at) && !s.compare(d + 14, 2, "01")) ++n;
+    }
+    return n;
+}
+static std::string asFast(std::string s) {
+    for (size_t at = 0; (at = s.find(" tx4 ", at)) != std::string::npos; ++at) s[at + 3] = '0';
+    return s;
+}
+
+// the small pair 0x05 / 0x06 as such a cluster gets it: how far right and up its polygons reach (the lane row, below what
+// it shows, aside), and the most corners of one
+struct Small { int polys, right, top, corners; };
+static Small smallPair(const std::string& path) {
+    Small r; r.polys = r.right = r.corners = 0; r.top = 999;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0;
+    while (getline(&line, &cap, f) > 0) {
+        const char* at = !strncmp(line, "21D ", 4) && strstr(line, " tx4 ") ? strstr(line, "82/00: 00 0") : 0;
+        if (!at || (at[11] != '5' && at[11] != '6')) continue;
+        std::vector<int> d;
+        for (char* q = (char*)at + 7; *q; ) { char* e; const unsigned long v = strtoul(q, &e, 16); if (e == q) break; d.push_back((int)v); q = e; }
+        int right = 0, top = 999;
+        for (size_t i = 6; i + 3 < d.size(); i += 4) {
+            right = std::max(right, (int)(short)(d[i] << 8 | d[i + 1])); top = std::min(top, (int)(short)(d[i + 2] << 8 | d[i + 3]));
+        }
+        if (top >= 120) continue;
+        ++r.polys; r.right = std::max(r.right, right); r.top = std::min(r.top, top); r.corners = std::max(r.corners, d[5]);
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+// the scale of BMW's bar 0x16 (229): how often it went out, how often with other bytes than BMW's 0..255, and how many of the
+// bar's values came before it, counted anew each time the guidance area is shown
+struct Range { int sent, other, valuesBefore, shows; };
+static Range range16(const std::string& path) {
+    Range r; r.sent = r.other = r.valuesBefore = r.shows = 0;
+    bool have = false;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0;
+    while (getline(&line, &cap, f) > 0) {
+        if (!strncmp(line, "204 ", 4) && strstr(line, "82/00: 00 01 01")) { have = false; ++r.shows; }
+        if (!strncmp(line, "229 ", 4)) {
+            have = true; ++r.sent;
+            if (!strstr(line, "82/00: 00 16 01 00 00 00 00 00 00 00 00 FF 00 00 00 00 01 00")) ++r.other;
+        }
+        if (!strncmp(line, "227 ", 4) && strstr(line, "82/00: 00 16 ") && !have) ++r.valuesBefore;
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+// a stream without the pictures and BMW's bar 0x16
+static std::string noPictures(const std::string& s) {
+    std::string o;
+    for (size_t at = 0; at < s.size(); ) {
+        size_t end = s.find('\n', at);
+        end = end == std::string::npos ? s.size() : end + 1;
+        const std::string line = s.substr(at, end - at);
+        at = end;
+        if (line.compare(0, 4, "21D ") && line.compare(0, 4, "21B ") && line.compare(0, 4, "219 ") && line.find("82/00: 00 16") == std::string::npos) o += line;
+    }
+    return o;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 || argc == 5) {
         for (size_t i = 0; i < host::kSetupCount; ++i)
@@ -628,6 +761,9 @@ int main(int argc, char** argv) {
     if (!have) printf("no shape files (%s): the checks that need them are left out\n", shapes.c_str());
     std::map<std::string, Area15> found;
     std::map<std::string, Pairs> went;
+    std::map<std::string, Type4> slow;
+    std::map<std::string, Range> scale;
+    std::map<std::string, Small> pictures;
     for (size_t i = 0; i < host::kSetupCount; ++i)
         for (int with = have ? 1 : 0; with >= 0; --with) {
             char out[] = "/tmp/nbt-cluster-stream-out-XXXXXX";
@@ -652,7 +788,8 @@ int main(int argc, char** argv) {
                 check(n + ": filled shapes only, no lines", r.fills > 0 && !r.lines);
                 if (r.ownPair || r.lines || r.firstBar) printf("     %d pictures, own pair %d, bar off %d on %d, lines %d, fills %d\n", r.pictures, r.ownPair, r.barOff, r.barOn, r.lines, r.fills);
             }
-            if (!with) { found[host::kSetups[i].name] = area15(out); went[host::kSetups[i].name] = pairs(out); }
+            if (!with) { found[host::kSetups[i].name] = area15(out); went[host::kSetups[i].name] = pairs(out); slow[host::kSetups[i].name] = type4(out); scale[host::kSetups[i].name] = range16(out); }
+            if (with || !have) pictures[host::kSetups[i].name] = smallPair(out);
             unlink(out);
         }
     check("a plain 6WA: area 0x15 asked once", found["6wa"].asked == 1 && !found["6wa"].colourDist);
@@ -677,6 +814,7 @@ int main(int argc, char** argv) {
         { "6wa-found", "w", true }, { "6wa-nohud", "w", true }, { "6wa-wide", "c", false }, { "6wa-wide-forced", "c", false },
         { "6wa-wide-off", "w", true }, { "6wa-wide-forced-off", "w", true }, { "6wa-f15-off", "w", true },
         { "6wa-refuses-off", "w", true }, { "6wa-moody", "w", true },
+        { "type4", "Bs", true }, { "type4-forced", "s", true }, { "type4-quiet", "Bs", true }, { "type4-quiet-forced", "ws", true },
         { "at0102", "c", false }, { "at0102-routed", "c", false }, { "at0102-6wa", "c", false }, { "at0102-f15", "c", false },
         { "at0102-6wb", "B", false },
         { "6wb", "B", false } };
@@ -722,6 +860,30 @@ int main(int argc, char** argv) {
     check("cluster-f15-hud-off: the same stream as a plain 6WA, area 0x15 not asked for", !found["6wa-wide-off"].asked &&
           !found["6wa-f15-off"].asked && !found["6wa"].tail.empty() && found["6wa-wide-off"].tail == found["6wa"].tail &&
           found["6wa-wide-forced-off"].tail == found["6wa"].tail && found["6wa-f15-off"].tail == found["6wa"].tail);
+    static const char* const kType4Names[] = { "type4", "type4-forced", "type4-quiet", "type4-quiet-forced" };
+    for (size_t i = 0; i < 4; ++i) {
+        const std::string n = kType4Names[i];
+        const Type4& r = slow[n];
+        printf("     %s: refused %d, then area shown %d times, %d commands on type 4, %d on type 0\n", n.c_str(), r.refused, r.shownAfter, r.slow, r.fastAfter);
+        // not forced, the word is asked for only once the coding says 6WA: here a route runs before that
+        check(n + (i == 1 ? ": the word FFFF: never refused" : ": refused at first"), i == 1 ? !r.refused : r.refused > 0);
+        check(n + ": then type 4 alone", r.slow > 100 && !r.fastAfter && r.shownAfter > 0);
+        check(n + ": then the same stream as a 6WB forced to 6WA, its texts in UTF-16, but for the pictures", !found[n].tail.empty() &&
+              asFast(noPictures(found[n].tail)) == asFast(noPictures(asUtf16(found["6wb-forced6wa"].tail))));
+        check(n + ": BMW's bar in the small pair", went[n].barSmall > 0);
+        const Range& z = scale[n];
+        printf("     %s: the bar's scale %d times, the area shown %d times\n", n.c_str(), z.sent, z.shows);
+        check(n + ": the bar's scale before its first value, once each time at most", z.sent > 0 && !z.other && !z.valuesBefore && z.sent <= z.shows);
+        const Small& q = pictures[n];
+        printf("     %s: %d polygons, to x %d, from y %d, %d corners at most\n", n.c_str(), q.polys, q.right, q.top, q.corners);
+        check(n + ": no sign cut off at the right", q.right <= 145);
+        if (have) check(n + ": nothing in the top rows, polygons of 26 corners at most (our ring's)", q.polys > 100 && q.top >= 6 && q.corners <= 26);
+        check(n + ": no Latin-1 text", !latin1Texts(found[n].tail) && latin1Texts(found["6wb-forced6wa"].tail) > 5);
+    }
+    int others = 0;
+    for (std::map<std::string, Range>::const_iterator i = scale.begin(); i != scale.end(); ++i) if (i->first.compare(0, 5, "type4")) others += i->second.sent;
+    check("no other cluster gets the bar's scale from us", !others);
+    check("the others stay on type 0", slow["6wa"].slow == 0 || slow["6wa"].fastAfter > 100);
     static const char* const kAt[] = { "at0102", "at0102-routed", "at0102-6wa", "at0102-f15" };
     for (size_t i = 0; i < 4; ++i)
         check(std::string(kAt[i]) + ": the colour layout's stream, all of it to 0102", !found[kAt[i]].tail.empty() &&

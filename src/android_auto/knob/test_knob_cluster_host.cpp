@@ -440,20 +440,56 @@ static void silent() {
     check("the song list closed by its own time", owner() == kNobody);
 }
 
+// no list open: the cluster gets each new title all the same, without a list opening (keepTitle)
+static bool has(const char* t) { return text().find(t) != string::npos; }
+static void closedTitle() {
+    g_case = "title, no list open";
+    g_idriveSilent = true;
+    g_lastSource = (int)g_auxSource;
+    const int n = shows();
+    nowPlaying(7);
+    pass(2500);
+    check("a new title goes to the cluster, no list opens", has("Song 7") && shows() == n && owner() == kNobody);
+    put("/fs/ram3/nbt-aa-call", "");
+    pass(1000);
+    nowPlaying(8);
+    pass(3000);
+    check("a call on the car's telephone: nothing", !has("Song 8"));
+    unlink("/fs/ram3/nbt-aa-call");
+    pass(3000);
+    check("the call over: the title there now", has("Song 8") && shows() == n);
+    queueFile(5);
+    nowPlaying(9);
+    pass(3000);
+    check("CarPlay's queue there: nothing", !has("Song 9"));
+    unlink("/fs/ram3/nbt-cp-queue");
+    pass(2000);
+    check("no queue any more: the title", has("Song 9") && shows() == n);
+    step(false);   // up: the track list, the focus on next
+    pass(700);
+    push();
+    pass(700);
+    check("next in the list: ... until the new title", has("...") && !has("Song 9") && owner() == kOurs);
+    nowPlaying(10);
+    pass(700);
+    check("... and then that", has("Song 10") && owner() == kOurs);
+}
+
 int main() {
     int bad = 0;
-    for (int mode = 0; mode < 5; ++mode) {
+    for (int mode = 0; mode < 6; ++mode) {
         fflush(stderr);
         const pid_t p = fork();
         if (!p) {
-            start(mode == 1 || mode == 3);
+            start(mode == 1 || mode == 3 || mode == 5);
             if (mode == 3) heardSongs();
+            else if (mode == 5) closedTitle();
             else if (mode == 4) silent();
             else if (mode == 1) heard();
             else if (mode == 2) oneList();
             else unheard();
             static const char* const names[] = { "iDrive not heard", "iDrive heard", "one list", "heard, song list",
-                                                 "silent, by time" };
+                                                 "silent, by time", "title, no list open" };
             fprintf(stderr, "%s: %d checks, %d failed\n", names[mode], g_checks, g_fails);
             _exit(g_fails != 0);
         }

@@ -560,9 +560,11 @@ def compile_all(b, work, out, hmi_libs):
                 *[p.as_posix() for p in sorted(lw_obj.glob("*.o"))]], w, quiet=True)
         aa_wifi_objs = [(w / "libaa_lwip.a").as_posix()]
         aa_wifi_defs = ["-DNBT_AA_WIFI"]
-    b.must(b.cc("-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", *aa_wifi_defs, "-c", "oneplus_aoa.c",
-                "-o", (w / "oneplus_aoa.o").as_posix()), a)
-    b.must(b.cxx(*aainc, "aa_video_capture.cpp", "aa_media_out.cpp", "aa_mic.cpp", "tls_usb_probe.cpp",
+    b.must(b.cc("-O2", "-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", *aa_wifi_defs, "-c",
+                "oneplus_aoa.c", "-o", (w / "oneplus_aoa.o").as_posix()), a)
+    b.must(b.cxx("-O2", "-Wc,-msse2", "-Wc,-mfpmath=sse", "-Wc,-mstackrealign", "-Wc,-fomit-frame-pointer",
+                 *aainc, "-c", "aa_media_out.cpp", "-o", (w / "aa_media_out.o").as_posix()), a)
+    b.must(b.cxx(*aainc, "aa_video_capture.cpp", (w / "aa_media_out.o").as_posix(), "aa_mic.cpp", "tls_usb_probe.cpp",
                  (w / "oneplus_aoa.o").as_posix(), (w / "core/aa_cryptor.o").as_posix(),
                  (w / "libnbt_aa_core.a").as_posix(), *aa_wifi_objs, *tlslibs, "-lsocket", "-lm", "-lusbdi",
                  "-o", o("oneplus_native")), a)

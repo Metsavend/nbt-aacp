@@ -1060,6 +1060,9 @@ static int g_running, g_prompt_on;
 static volatile int g_audio_stop;
 static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
 static double g_duck = 1.0;
+/* "Music volume during navigation" (nav-volume in the package, percent, none = 25; read by audio_gain_poll) */
+#define DUCK_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-volume"
+static volatile int g_duck_percent = 25;
 
 static int out_open_with(struct out* o, unsigned buffers, unsigned stereo_rate)
 {
@@ -1331,6 +1334,7 @@ void audio_gain_poll(void)
 {
     static long long next_live, next_flash;
     static int last = 4096, last_nav = 4096, last_db = 0, last_nav_db = 0, was_live = 0, was_nav_live = 0;
+    static long long next_duck;
     const long long now = ms_now();
     char b[16];
     int n, g = 4096, db = 0, have = 0, nav_have = 0, ng = 4096, ndb = 0;
@@ -1338,6 +1342,16 @@ void audio_gain_poll(void)
         return;
     next_live = now + 50;
     nbt_sound_look();
+    if (now >= next_duck) {
+        int percent = 25;
+        next_duck = now + 1000;
+        n = file_read(DUCK_FILE, b, sizeof(b) - 1);
+        if (n > 0) {
+            b[n] = 0;
+            percent = atoi(b);
+        }
+        g_duck_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    }
     n = file_read(GAIN_LIVE, b, sizeof(b) - 1);
     if (n > 0) {
         was_live = 1;
@@ -1441,12 +1455,15 @@ static void mix_main(short* o, unsigned frames)
         const int p = !g_elsewhere && q_take_prompts(&pl, &pr);
         if (p && nav_gain != 4096)
             lim_process(&g_nav_mix_lim, &pl, &pr, nav_gain);
-        if (p && g_duck > 0.25)
+        const double level = p ? g_duck_percent / 100.0 : 1.0;
+        if (g_duck > level) {
             g_duck -= 1.0 / 2400;
-        else if (!p && g_duck < 1.0) {
+            if (g_duck < level)
+                g_duck = level;
+        } else if (g_duck < level) {
             g_duck += 1.0 / 24000;
-            if (g_duck > 1.0)
-                g_duck = 1.0;   /* exactly 1, whatever the rounding of the steps (6e-13 above on a PC) */
+            if (g_duck > level)
+                g_duck = level;   /* exactly 1, whatever the rounding of the steps (6e-13 above on a PC) */
         }
         if (m && !g_calls) {
             if (g_media_cut) {

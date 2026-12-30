@@ -16,7 +16,8 @@
  *   16000 -> 48000: L 3, M 1, 72 taps, 104 dB.
  * Cost: 2 x taps multiply-adds per output frame (about 6.7 million a second for 48 -> 44.1 kHz stereo). Where the CPU
  * and QNX have SSE (the NBT's Atom: the syspage says so, and BMW's HmiMain3D itself uses SSE registers) the sums run 4
- * at a time in SSE (hqrs_dot_sse, the only SSE code in the program); otherwise on the x87 unit as everything else.
+ * at a time in SSE (hqrs_sums, the only SSE code in the program); otherwise on the x87 unit as everything else.
+ * hqrs_block converts many frames in one call (2026-12-29: in two thirds of the time hqrs_pull takes frame by frame).
  *
  * The coefficient tables are made once per rate pair and kept for the life of the program (at most HQRS_TABLES pairs;
  * 44 KB for 48 -> 44.1 kHz). A converter holds only its history. Equal rates are not this file's business: the callers
@@ -247,45 +248,112 @@ HQRS_FN int hqrs_round(float v)   /* to 16 bits, half away from zero, clamped */
 #endif
 typedef float hqrs_v4 __attribute__((vector_size(16)));
 
+/* All SSE code of the program is in the functions with HQRS_TARGET: gcc's target attribute, SSE math in it as well. The
+ * two that are called align their stack, as QNX's 4-byte stack might not be. */
+#define HQRS_TARGET target("sse,fpmath=sse")
+
 /* x: taps frames (left / right pairs) from a 16-byte address, c: taps coefficients from one; taps a multiple of 4.
- * 4 frames a turn: the coefficients c0 c1 c2 c3 as c0 c0 c1 c1 and c2 c2 c3 c3 against frames 0-1 and 2-3, in two
- * sums. f: the two outputs; o (if not 0): the same rounded to 16 bits exactly as hqrs_round, here in SSE too, because
- * gcc's float to int on the x87 unit switches its control word twice per value (fldcw), slow on the Atom. Its own
- * function: only this has SSE code (gcc's target attribute, SSE math in it as well; it aligns its stack, as QNX's
- * 4-byte stack might not be). */
-__attribute__((target("sse,fpmath=sse"), HQRS_ALIGN_STACK noinline, unused))
-static void hqrs_dot_sse(const float* x, const float* c, unsigned taps, float* f, int* o)
+ * The coefficients c0 c1 c2 c3 as c0 c0 c1 c1 and c2 c2 c3 c3 against frames 0-1 and 2-3, in two sums, 8 frames a
+ * turn (always added in the same order: the sums are the same floats however many frames a turn takes). */
+__attribute__((HQRS_TARGET, always_inline, unused))
+static inline void hqrs_sums(const float* x, const float* c, unsigned taps, float* f)
 {
+    const float* const end = c + taps;
     hqrs_v4 s0 = {0.0f, 0.0f, 0.0f, 0.0f}, s1 = s0;
     union {
         hqrs_v4 v;
         float f[4];
     } u;
-    unsigned k;
-    for (k = 0; k < taps; k += 4) {
-        const hqrs_v4 cv = *(const hqrs_v4*)(c + k);
-        s0 += *(const hqrs_v4*)(x + 2 * k) * __builtin_ia32_unpcklps(cv, cv);
-        s1 += *(const hqrs_v4*)(x + 2 * k + 4) * __builtin_ia32_unpckhps(cv, cv);
+    if (taps & 4u) {
+        const hqrs_v4 a = *(const hqrs_v4*)c;
+        s0 += *(const hqrs_v4*)x * __builtin_ia32_unpcklps(a, a);
+        s1 += *(const hqrs_v4*)(x + 4) * __builtin_ia32_unpckhps(a, a);
+        c += 4;
+        x += 8;
+    }
+    while (c != end) {
+        const hqrs_v4 a = *(const hqrs_v4*)c, b = *(const hqrs_v4*)(c + 4);
+        const hqrs_v4 a0 = __builtin_ia32_unpcklps(a, a), a1 = __builtin_ia32_unpckhps(a, a);
+        const hqrs_v4 b0 = __builtin_ia32_unpcklps(b, b), b1 = __builtin_ia32_unpckhps(b, b);
+        s0 += *(const hqrs_v4*)x * a0;
+        s1 += *(const hqrs_v4*)(x + 4) * a1;
+        s0 += *(const hqrs_v4*)(x + 8) * b0;
+        s1 += *(const hqrs_v4*)(x + 12) * b1;
+        c += 8;
+        x += 16;
     }
     u.v = s0 + s1;
     f[0] = u.f[0] + u.f[2];
     f[1] = u.f[1] + u.f[3];
-    if (o)
-        for (k = 0; k < 2; ++k) {
-            const float v = f[k];
-            int i;
-            if (v >= 32766.5f)
-                i = 32767;
-            else if (v <= -32767.5f)
-                i = -32768;
-            else {   /* half away from zero, exactly: the part after the point is exact below 2^23 */
-                float d;
-                i = (int)v;
-                d = v - (float)i;
-                i += (d >= 0.5f) - (d <= -0.5f);
-            }
-            o[k] = i;
+}
+
+/* a sum to 16 bits exactly as hqrs_round, here in SSE because gcc's float to int on the x87 unit switches its control
+ * word twice per value (fldcw), slow on the Atom. Half away from zero: the part after the point is exact, and so is
+ * twice that. (Sums of 16-bit samples are far below 2^31, where the first line would end.) */
+__attribute__((HQRS_TARGET, always_inline, unused))
+static inline int hqrs_round_sse(float v)
+{
+    int i = (int)v;
+    const float d = v - (float)i;
+    i += (int)(d + d);
+    return i > 32767 ? 32767 : i < -32768 ? -32768 : i;
+}
+
+/* one output. f: both channels; o (if not 0): the same to 16 bits */
+__attribute__((HQRS_TARGET, HQRS_ALIGN_STACK noinline, unused))
+static void hqrs_dot_sse(const float* x, const float* c, unsigned taps, float* f, int* o)
+{
+    hqrs_sums(x, c, taps, f);
+    if (o) {
+        o[0] = hqrs_round_sse(f[0]);
+        o[1] = hqrs_round_sse(f[1]);
+    }
+}
+
+/* hqrs_block with SSE: hqrs_in and hqrs_out for every frame, without a call and the state in memory for each */
+__attribute__((HQRS_TARGET, HQRS_ALIGN_STACK noinline, unused))
+static unsigned hqrs_block_sse(struct hqrs* r, const short* in, unsigned n, unsigned* used, short* out, unsigned max)
+{
+    const unsigned L = r->t->L, M = r->t->M, taps = r->t->taps;
+    float* const h = hqrs_hist(r);
+    unsigned w = r->w, pos = r->pos, zeros = r->zeros, i = 0, k;
+    for (k = 0; k < max; ++k) {
+        while (pos >= L || !r->fed) {
+            float* const a = h + 2 * w;
+            float* const b = a + HQRS_RING + 2;
+            if (i == n)
+                goto out_of_input;
+            if (r->fed)
+                pos -= L;
+            r->fed = 1;
+            if (in[0] | in[1])
+                zeros = 0;
+            else if (zeros < taps)
+                ++zeros;
+            a[0] = a[2 * taps] = b[0] = b[2 * taps] = (float)in[0];
+            a[1] = a[2 * taps + 1] = b[1] = b[2 * taps + 1] = (float)in[1];
+            if (++w == taps)
+                w = 0;
+            in += 2;
+            ++i;
         }
+        if (zeros >= taps)
+            out[0] = out[1] = 0;
+        else {
+            float f[2];
+            hqrs_sums(h + (w & 1u ? HQRS_RING + 2 * (w + 1) : 2 * w), r->t->coef + (size_t)pos * taps, taps, f);
+            out[0] = (short)hqrs_round_sse(f[0]);
+            out[1] = (short)hqrs_round_sse(f[1]);
+        }
+        out += 2;
+        pos += M;
+    }
+out_of_input:
+    r->w = w;
+    r->pos = pos;
+    r->zeros = zeros;
+    *used = i;
+    return k;
 }
 #endif
 
@@ -371,6 +439,35 @@ HQRS_FN void hqrs_pull(struct hqrs* r, void (*next)(void*, int*, int*), void* us
     }
     hqrs_out(r, r->pos, l, rr);
     r->pos += M;
+}
+
+/* block: the same frames as pull gives, many at a time. in: n frames of 16-bit stereo, of which *used are taken (never
+ * one before an output needs it); out: room for max frames. Returns how many are made: fewer than max when the next one
+ * needs more input. */
+HQRS_FN unsigned hqrs_block(struct hqrs* r, const short* in, unsigned n, unsigned* used, short* out, unsigned max)
+{
+    const unsigned L = r->t->L, M = r->t->M;
+    unsigned i = 0, k;
+#if defined(HQRS_SSE)
+    if (g_hqrs_simd > 0)
+        return hqrs_block_sse(r, in, n, used, out, max);
+#endif
+    for (k = 0; k < max; ++k, out += 2) {
+        int a, b;
+        for (; (r->pos >= L || !r->fed) && i < n; ++i) {
+            if (r->fed)
+                r->pos -= L;
+            hqrs_in(r, (float)in[2 * i], (float)in[2 * i + 1]);
+        }
+        if (r->pos >= L || !r->fed)
+            break;
+        hqrs_out(r, r->pos, &a, &b);
+        out[0] = (short)a;
+        out[1] = (short)b;
+        r->pos += M;
+    }
+    *used = i;
+    return k;
 }
 
 #endif

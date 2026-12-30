@@ -330,12 +330,14 @@ T = {
                        'Restart the head unit now? It needs the ENET cable and the ignition on. Not while the box on its '
                        'screen is counting down the 2 minutes.'),
     'ask_reboot': ('Fertig. Head Unit jetzt neu starten?', 'Done. Restart the head unit now?'),
+    'ask_reboot_install': ('Fertig. Head Unit jetzt neu starten?\n\nDer Neustart wechselt auch auf den Slot mit der neuen Version.',
+                           'Done. Restart the head unit now?\n\nThe restart also switches to the slot with the new version.'),
     'done_install': ('Fertig. Jetzt die Head Unit neu starten: Knopf "Head Unit neu starten", oder Auto abschliessen und '
-                     'warten, bis der Start/Stop-Knopf dunkel ist (10 bis 30 Minuten). Danach die Zuendung 2 Minuten '
-                     'anlassen. BACK gedrueckt halten oeffnet CarPlay / Android Auto.',
+                     'warten, bis der Start/Stop-Knopf dunkel ist (10 bis 30 Minuten). Der Neustart wechselt auf den Slot '
+                     'mit der neuen Version. Danach die Zuendung 2 Minuten anlassen. BACK gedrueckt halten oeffnet CarPlay / Android Auto.',
                      'Done. Now restart the head unit: the "Reboot head unit" button, or lock the car and wait until the '
-                     'Start/Stop button is dark (10 to 30 minutes). Then leave the ignition on for 2 minutes. Hold BACK to '
-                     'open CarPlay / Android Auto.'),
+                     'Start/Stop button is dark (10 to 30 minutes). The restart switches to the slot with the new version. '
+                     'Then leave the ignition on for 2 minutes. Hold BACK to open CarPlay / Android Auto.'),
     'done_uninstall': ('Deinstallation vorgemerkt. Nach dem naechsten iDrive-Neustart ist alles weg.',
                        'Uninstall queued. Everything is gone after the next iDrive restart.'),
     'done_uninstall_now': ('Entfernt. Jetzt das iDrive neu starten.', 'Removed. Now restart iDrive.'),
@@ -988,7 +990,7 @@ def save_logs(nbt, log, target_zip, root=''):
         if nbt.run("test -d '%s'" % directory, check=False)[0] == 0:
             sources += [directory + '/' + name for name in listing(nbt, directory)]
     sources += ['/fs/ram3/nbt-aa-plugin.log', '/fs/ram3/nbt-aa-boot.log', '/fs/ram3/nbt-aa-state', '/fs/ram3/nbt-cluster.log',
-                NATIVE_DIR + '/native.log', NATIVE_DIR + '/wifi.log', NATIVE_DIR + '/wifi.log.1', NATIVE_DIR + '/iapgate.log', NATIVE_DIR + '/btlink.log', '/fs/ram3/nbt-keygen.log', SLOT_INFO, SRM_MARK, SRM_LOG, root + SRM_CFG, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
+                NATIVE_DIR + '/native.log', NATIVE_DIR + '/wifi.log', NATIVE_DIR + '/wifi.log.1', NATIVE_DIR + '/iapgate.log', NATIVE_DIR + '/btlink.log', NATIVE_DIR + '/switch.log', '/fs/ram3/nbt-keygen.log', SLOT_INFO, SRM_MARK, SRM_LOG, root + SRM_CFG, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
                 root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
     # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
     # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
@@ -1228,9 +1230,12 @@ def reboot(nbt, log, host=DEFAULT_HOST):
 
 
 # --------------------------------------------------------------------------------------------------------------------
+SSH_PORTS = 22, 31, 8000      # 31: unlocked with HU Tool, 8000: Settings > System > Developer Options
+
+
 def find_port(host):
-    """The SSH port that answers: 22, 31 (unlocked with HU Tool), 8000 (Settings > System > Developer Options)."""
-    for port in (22, 31, 8000):
+    """The SSH port that answers."""
+    for port in SSH_PORTS:
         try:
             socket.create_connection((host, port), timeout=3).close()
             return port
@@ -1324,7 +1329,10 @@ def car_status(args, known=None):
         return dict(status, why=tr('ssh_no_module'))
     try:
         gateway = status['gateway'] = args.gateway or ssh.discover_gateway(ssh.enet_source(args.host))
-        if not gateway:
+        if not gateway:                               # it can stay silent while the head unit answers, and SSH needs only that
+            answers = (ssh.tcp_state(args.host, port, timeout=1) for port in ([args.port] if args.port else SSH_PORTS))
+            if next((answer for answer in answers if answer != 'refused'), None) == 'open':
+                status['ssh'] = 'open'
             return status
         if known and known['ssh'] != 'unknown' and known['gateway'] == gateway:
             return known
@@ -1474,7 +1482,7 @@ def run_gui(args):
         if status and status == car:
             return
         car = status
-        there = car and car['gateway']
+        there = car and (car['gateway'] or car['ssh'] == 'open' and '-')
         if car and car != car_logged:
             write('%s  %s' % (time.strftime('%H:%M:%S'), tr('car_log') % (there, car['host'], tr(car['ssh']), car['why'])
                               if there else tr('car') + ' ' + (car['why'] or tr('car_none'))))
@@ -1570,7 +1578,7 @@ def run_gui(args):
             quiet_until = time.monotonic() + 30       # it answers for a moment longer, then not until it is up
         check_car(fresh=True)
         if done and job.method == 'ssh' and job.cli in ('install', 'uninstall') and \
-                messagebox.askyesno(APP_NAME, tr('ask_reboot')):
+                messagebox.askyesno(APP_NAME, tr('ask_reboot_install' if job.cli == 'install' else 'ask_reboot')):
             start('reboot')
 
     ways = ttk.Frame(body)

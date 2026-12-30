@@ -335,6 +335,7 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
     const unsigned char* out = f;
     unsigned out_n;
     unsigned rate;
+    int hw = 0;
     if (24 + 2 + 8 + n + 16 > sizeof(f))
         return;
     f[0] = (unsigned char)(s->qos && !mcast ? 0x88 : 0x08);
@@ -360,7 +361,7 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
         int r;
         if (s->state < 3)
             return;   /* no station with the group key */
-        if (s->hw_ccmp) {
+        if (s->hw_ccmp && !ap->cfg.hw_pair) {
             r = ccmp_header(f, hl, len, ++ap->gtk_pn, 1, enc);
             if (r >= 0)
                 ++s->hw_tx_frames;
@@ -373,12 +374,16 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
     }
     if (s->state == 3 && !eapol) {
         int r;
-        if (s->hw_ccmp) {
+        hw = s->hw_ccmp && (!ap->cfg.hw_pair || (s->hw_ok && !s->dozing));
+        if (hw) {
             r = ccmp_header(f, hl, len, ++s->tx_pn, 0, enc);
             if (r >= 0)
                 ++s->hw_tx_frames;
-        } else
+        } else {
             r = ccmp_encrypt(s->ptk + PTK_TK, f, hl, len, ++s->tx_pn, 0, enc);
+            if (r >= 0)
+                ++s->sw_tx_frames;
+        }
         if (r < 0)
             return;
         out = enc;
@@ -404,7 +409,9 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
         return;
     }
     ++s->tx_frames;
+    ap->tx_hw = hw && ap->cfg.hw_pair;
     ap->io.send(ap->io.ctx, out, out_n, 0, 0, rate, s->ht && s->sgi20 && !eapol);
+    ap->tx_hw = 0;
 }
 
 /* the frames kept for the dozing station: one (PS-Poll, with More Data when more wait) or all (it woke up) */
@@ -554,6 +561,10 @@ static void eapol_in(struct ap* ap, const unsigned char* e, unsigned n)
         s->state = 3;
         s->tx_pn = 0;
         s->rx_pn_valid = 0;
+        s->hw_ok = 0;
+        s->hw_failed = 0;
+        s->hw_rx_taken = 0;
+        s->connected_ms = now(ap);
         if (ap->keep_until < now(ap) + AP_KEEP_MS)   /* not when it connects again within its session */
             ap_keep(ap, AP_KEEP_MS);
         say(ap, "%s connected (WPA2, AID %u)", mac_text(s->mac, m), s->aid);
@@ -681,6 +692,8 @@ static void assoc_req(struct ap* ap, const unsigned char* f, unsigned n, int re)
             s->ht = s->ht40 = s->sgi40 = s->ht2ss = 0;   /* HT rates only with QoS */
         s->aid = 1;
         s->state = 2;
+        if (ap->cfg.hw_pair)   /* a new handshake: the old key goes out of the chip (AP_JOINED) */
+            s->hw_ccmp = s->hw_ok = 0;
         s->assoc_ms = s->last_rx_ms = now(ap);
         ap->io.random(ap->io.ctx, s->anonce, 32);
         s->replay = 0;
@@ -1054,6 +1067,35 @@ static void msdu_in(struct ap* ap, const unsigned char* da, const unsigned char*
     ap->io.to_stack(ap->io.ctx, eth, 14 + n - 8);
 }
 
+/* cfg.hw_pair: the chip's CCMP is not used any more, for this connection and (nbt_wifi.c) those after it */
+static void hw_give_up(struct ap* ap, unsigned why)
+{
+    struct ap_sta* s = &ap->sta;
+    s->hw_ccmp = s->hw_ok = 0;
+    if (ap->io.event)
+        ap->io.event(ap->io.ctx, AP_HW_OFF, s->mac, why);
+}
+
+/* cfg.hw_pair: a protected frame of the station's that the chip did not decrypt */
+static void hw_missed(struct ap* ap)
+{
+    struct ap_sta* s = &ap->sta;
+    if (!ap->cfg.hw_pair || !s->hw_ccmp)
+        return;
+    s->hw_ok = 0;
+    ++s->hw_rx_failed;
+    if (++s->hw_failed > AP_HW_FAILS)
+        hw_give_up(ap, AP_HW_FAILING);
+}
+
+/* cfg.hw_pair: a frame the chip calls decrypted has an LLC / SNAP header where the data begins (in an A-MSDU: where the
+ * first MSDU does) */
+static int hw_plain(const unsigned char* f, unsigned hl, unsigned n, int amsdu)
+{
+    const unsigned at = hl + 8 + (amsdu ? 14 : 0);
+    return n >= at + 6 + 8 && !memcmp(f + at, SNAP, 5);
+}
+
 static void data_in(struct ap* ap, const unsigned char* f, unsigned n, int hw_decrypted)
 {
     struct ap_sta* s = &ap->sta;
@@ -1082,16 +1124,27 @@ static void data_in(struct ap* ap, const unsigned char* f, unsigned n, int hw_de
     if (f[1] & FC1_PROTECTED) {
         if (s->state < 3 || n > sizeof(plain))
             return;
+        if (ap->cfg.hw_pair && hw_decrypted &&
+            (!s->hw_ccmp || !hw_plain(f, hl, n, qos && (f[qc_off] & 0x80)) || ccmp_unwrap_hw(f, hl, n, &pn) < 0))
+            hw_decrypted = 0;   /* the chip has no key of ours, or what it says is not so: as any other */
         if (hw_decrypted) {
             if (ccmp_unwrap_hw(f, hl, n, &pn) < 0) {
                 ++s->rx_bad_mic;
                 return;
             }
             ++s->hw_rx_frames;
+            if (ap->cfg.hw_pair && (!(s->rx_pn_valid >> tid & 1u) || pn > s->rx_pn[tid])) {   /* no replay */
+                ++s->hw_rx_taken;
+                s->hw_ok = 1;
+                s->hw_failed = 0;
+            }
             body = f + hl + 8;
             body_n = n - hl - 16;
         } else {
             const int r = ccmp_decrypt(s->ptk + PTK_TK, f, hl, n, plain, &pn);
+            if (r >= 0)
+                ++s->sw_rx_frames;
+            hw_missed(ap);
             if (r < 0) {
                 ++s->rx_bad_mic;
                 return;
@@ -1174,6 +1227,8 @@ void ap_tick(struct ap* ap)
         ap_deauth(ap, 4);   /* inactivity */
         return;
     }
+    if (ap->cfg.hw_pair && s->state == 3 && s->hw_ccmp && !s->hw_rx_taken && t - s->connected_ms >= AP_HW_PROOF_MS)
+        hw_give_up(ap, AP_HW_NO_PROOF);
     if (s->state == 2 && (s->msg == 1 || s->msg == 3) && t - s->sent_ms > 1000) {
         if (++s->tries > 3) {
             say(ap, "%s did not answer handshake message %d", mac_text(s->mac, m), s->msg);

@@ -710,7 +710,7 @@ static void testMenu() {
     settings::g_top = at.c_str();
     struct Has { static bool f(const string& p) { return access(p.c_str(), F_OK) == 0; } };
     string j = menu::json('a');
-    check("defaults", j.find("\"712\":1,") != string::npos && j.find("\"4404\":0,") != string::npos && chosen(j, 4007, 1) && !chosen(j, 4007, 0) && j.find("\"931\":0,\"1105\":150,\"3405\":50}") != string::npos);
+    check("defaults", j.find("\"712\":1,") != string::npos && j.find("\"4404\":0,") != string::npos && chosen(j, 4007, 1) && !chosen(j, 4007, 0) && j.find("\"931\":0,\"4521\":0,\"4411\":25,\"1105\":150,\"3405\":50}") != string::npos);
     check("greyed", j.find("\"greyed\":[3100,") != string::npos && j.find(",845") == string::npos && j.find(",4403") == string::npos && j.find(",1044]") != string::npos);
     check("the slots", j.find("Slot A: empty") != string::npos && j.find("\"1046\":\"Reboot and use slot B\"") != string::npos && j.find("\"1098\"") == string::npos);
     check("a row with its value: what it shows and the page it opens", j.find("\"4000\":{\"opens\":46,\"rows\":[[\"Bring session to front\",\"Only at startup\"]]}") != string::npos &&
@@ -757,8 +757,8 @@ static void testMenu() {
                      menu::act(4169, 3, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "none\n" && menu::act(4169, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/bmw-app"));
     // "Forward buttons": a list, a row's push switches its tick
     check("forward buttons", j.find("\"4170\":{\"action\":4172,\"rows\":[[0,\"MEDIA button\",\"Opens current music app\"],") != string::npos &&
-                             menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
-                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
+                             menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/menu-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
+                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 5, false, 'a') == menu::kUnknown);
     check("controller touchpad", menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
     check("touchpad cursor", menu::act(3402, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-cursor") && !Has::f(pkg + "/touchpad") && menu::act(3402, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touch-cursor"));
     check("touchpad: gestures or the cursor", menu::act(909, 1, false, 'a') == menu::kDone && menu::act(3402, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-cursor") && !Has::f(pkg + "/touchpad") &&
@@ -776,6 +776,10 @@ static void testMenu() {
     update::put(pkg + "/decoder.volpill", "compact\n", 0644);   // of an older version, for "reset leaves no file" below
     check("gain while it moves", menu::act(931, 6, true, 'a') == menu::kDone && theFile(ram + "/nbt-aa-gain") == "6\n" && !Has::f(pkg + "/audio-gain"));
     check("gain", menu::act(931, 500, false, 'a') == menu::kDone && theFile(pkg + "/audio-gain") == "24\n" && !Has::f(ram + "/nbt-aa-gain"));
+    check("music volume during navigation", menu::act(4411, 60, true, 'a') == menu::kDone && !Has::f(pkg + "/nav-volume") &&
+                                          menu::act(4411, 63, false, 'a') == menu::kDone && theFile(pkg + "/nav-volume") == "65\n" &&
+                                          menu::act(4411, 25, false, 'a') == menu::kDone && !Has::f(pkg + "/nav-volume") &&
+                                          menu::act(4411, 50, false, 'a') == menu::kDone && Has::f(pkg + "/nav-volume"));
     check("DPI, no session", menu::act(1105, 174, false, 'a') == menu::kDone && theFile(pkg + "/interface-dpi") == "170\n" && !Has::f(ram + "/nbt-aa-reconnect"));
     update::put(ram + "/nbt-aa-state", "state=running kind=carplay phone=1\n", 0644);
     menu::act(1105, 160, false, 'a');

@@ -102,11 +102,22 @@ inline bool ask17(bool forced6wa, bool found, bool colour, unsigned start) {
 inline bool notHere(int op, const uint8_t* d, size_t len) {
     return (op == 0x9 && len >= 3 && d[2] == 0x01) || (op == 0xF && len >= 1 && d[0] == 0x01);
 }
+// "Temporarily not available" (MOST error 41) to a drawing command: four cars' clusters (r56jar's F10, 383; the F25s of
+// pienaarkoot, 336, wolfeeydebug and bforecast, 428) refuse every one of ours on transmission type 0 so, while BMW's
+// navigation, on type 4, draws there. It says nothing about the layout
+inline bool notNow(int op, const uint8_t* d, size_t len) { return op == 0x9 && len >= 3 && d[2] == 0x41; }
+// A text that took (ResultAck of 210) in a plain 6WA's street, distance or unit. For BMW's navigation it means that ours is
+// gone from there: on bforecast's F25 (428) it writes the street now and then with no route of its own, and our street
+// stayed away until the next road
+inline bool plainText(unsigned fkt, const uint8_t* d, size_t len) { return fkt == 0x210 && len >= 2 && d[0] == 0x00 && d[1] >= 0x02 && d[1] <= 0x04; }
+// those four, and none of the others seen, give FFFF as their state word (82/00 C01)
+inline bool noStateWord(const uint8_t* d, size_t len) { return len >= 2 && d[0] == 0xFF && d[1] == 0xFF; }
+
 // A refused (ErrorAck) command to a field that every plain 6WA has: the street, distance, unit and arrow areas. In the
 // 82 log files of the discussions only two cars refuse those, both of the kind with the colour layout, drawn with the plain one
 // (tofandao-stack's F10, 102, and GeorJon4's F25, 287: that one at another address, see notHere); no plain 6WA does.
 inline bool plainRefused(unsigned fkt, const uint8_t* d, size_t len) {
-    if (len < 2 || d[0] != 0x00 || notHere(0x9, d, len) || (fkt != 0x210 && fkt != 0x204 && fkt != 0x220 && fkt != 0x21D)) return false;
+    if (len < 2 || d[0] != 0x00 || notHere(0x9, d, len) || notNow(0x9, d, len) || (fkt != 0x210 && fkt != 0x204 && fkt != 0x220 && fkt != 0x21D)) return false;
     return (d[1] >= 0x02 && d[1] <= 0x06) || d[1] == 0x09 || d[1] == 0x0A;
 }
 enum { kRefusals = 3 };   // so many in one guidance: the other layout

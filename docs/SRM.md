@@ -143,8 +143,9 @@ plugin and no slot info.
 The four CAFD coding bits stay off. The hook instead patches `CHmiVariantServer::getVariant` (its vtable slot +8,
 located at run time by the Itanium RTTI name `17CHmiVariantServer`) to answer 1 for the two derived coding
 features that gate A4A and Remoting in `CHmiMainProcess::init` (which shift across I-step builds: e.g.
-`0x4f4e`/`0x4f4f` on `003_005_001`, `0x4f5a`/`0x4f5b` on `003_012_003`, `0x4f5c`/`0x4f5d` on `003_013_001`). Both
-ids are resolved dynamically at start-up from `CHmiMainProcess::init` right before `"NULL != m_pA4AProcUnit"` and
+`0x4f4e`/`0x4f4f` on `003_005_001`, `0x4f5a`/`0x4f5b` on `003_012_003`, `0x4f5c`/`0x4f5d` on `003_013_001`;
+NBT_C12341I from 2012 has one for both, `0x4f3f`, and no `CSpecialAppsHelper` to compare it with). The ids are
+resolved dynamically at start-up from `CHmiMainProcess::init` right before `"NULL != m_pA4AProcUnit"` and
 cross-checked against `CSpecialAppsHelper::allow` (RTTI `18CSpecialAppsHelper` vtable slot +8); if unresolved or
 mismatched, the hook leaves `HmiMain3D` untouched. With those answered true, `HmiMain3D` builds its remote-UI
 infrastructure and scans `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto` itself (creating the real

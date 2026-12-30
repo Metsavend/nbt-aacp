@@ -9,7 +9,8 @@
  * (32) with nav.state's angle 180 + the iPhone's, and keeps its other roads. Right-hand traffic without the driving side
  * stays as it was. A slot used again by a later manoeuvre forgets the old one's angle and side. The indices of manoeuvres
  * and lane pictures count up over the whole route, past the slots there are (issue 249, BugTan: no arrows from 64 on).
- * A manoeuvre named before it came shows no arrow, then at once its own; a route's end forgets its manoeuvres; a message
+ * A manoeuvre named before it came shows no arrow, then at once its own; a route shows nothing before its first one
+ * came (discussion 445: a distance without an arrow for 4 to 8 s); a route's end forgets its manoeuvres; a message
  * without a type takes nothing away; a whole route sent ahead fits (issue 249, BugTan's five cases). The tunnel an iPhone
  * leaves unused ends after 60 s without taking the Bluetooth link's arrow along (PR 304, tofandao-stack); that link's
  * own end takes it then. The playback state 0 that begins each link is no pause.
@@ -242,6 +243,7 @@ int main(void)
     state(0);
     turn(100, 1, -90, NONE);
     lane(100, -90);
+    guide(100, 101, 100);
     guide(164, 165, 116);
     expect("a manoeuvre not here yet", "status", "1");
     expect("a manoeuvre not here yet", "type", "-1");
@@ -262,12 +264,17 @@ int main(void)
     state(0);
     expect("the old route is over", "status", "0");
     guide(6, 7, 6);
-    expect("a new route", "status", "1");
-    expect("a new route, its turn not here yet", "type", "-1");
+    expect("a new route, its turn not here yet", "status", "0");
     expect("a new route, its turn not here yet", "road", "");
-    expect("a new route, its lanes not here yet", "lanes", "");
+    ++g_checks;
+    if (!iap2_nav_active()) {
+        ++g_failed;
+        printf("FAIL  a new route, its turn not here yet: the iPhone's own guidance all the same\n");
+    }
     g_road = "NewRoad";
     turn(6, 2, 90, NONE);
+    expect("the new route's turn", "status", "1");
+    expect("a new route, its lanes not here yet", "lanes", "");
     expect("the new route's turn", "type", "8");
     expect("the new route's turn", "road", "NewRoad");
     state(0);
@@ -328,6 +335,18 @@ int main(void)
         expect("the next session", "road", "Again");
         iap2_run(&io, &cp, IAP2_TUNNEL);
         expect("the session over", "road", "");
+    }
+    {   /* Yandex's first route in a car (discussion 445): on for 26 ms, then off for good, between two looks of cp_alt.c */
+        static const int states[] = {3, 0, 3, 6, 1, 0, 3, 1, 0};
+        iap2_nav_active();
+        for (i = 0; i < sizeof(states) / sizeof(states[0]); ++i)
+            state(states[i]);
+        const int first = iap2_nav_active(), second = iap2_nav_active();
+        ++g_checks;
+        if (!first || second) {
+            ++g_failed;
+            printf("FAIL  guidance on and off between two looks: %d then %d, not 1 then 0\n", first, second);
+        }
     }
     {
         static struct link l;

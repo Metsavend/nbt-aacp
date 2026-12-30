@@ -97,6 +97,16 @@ int main() {
     r.push_back(textRow("Iubi \xe2\x9d\xa4\xef\xb8\x8f", true));   // Iubi and a red heart (U+2764 U+FE0F)
     s = content(0x01, r);
     check("a heart after a name", std::vector<uint8_t>(s.begin() + 10, s.begin() + 22), "0049007500620069000000ff");
+    // a letter and its combining accent as one letter; one that makes none, or stands alone, left out with no second space
+    r.clear();
+    r.push_back(textRow("\xcc\x81" "Petrovic\xcc\x81 \xcc\x81 q\xcc\x81", true));
+    s = content(0x01, r);
+    check("combining accents", std::vector<uint8_t>(s.begin() + 10, s.begin() + 32), "0050006500740072006f007600690107002000710000");
+    // joined before the cut at 25 characters
+    r.clear();
+    r.push_back(textRow("abcdefghijklmnopqrstuvwxe\xcc\x81yz", true));
+    s = content(0x01, r);
+    check("an accent on the 25th character", std::vector<uint8_t>(s.begin() + 56, s.begin() + 62), "007800e90000");
     printf("%d of %d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }

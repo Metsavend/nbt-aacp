@@ -11,12 +11,89 @@
 #include <mbedtls/sha256.h>
 #include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <string>
 
 namespace nbt {
 static const size_t kQueueLimit = 256 * 1024;
+
+/* Every phone is offered ChaCha20-Poly1305 alone. With AES in the list the phone takes AES, which this processor has no
+ * instructions for: 27.5 % of a CPU thread for this program against 20.5 % with ChaCha20 on the same roads (BainHAMMER, #408).
+ * A phone that does not take it gets Mbed TLS's own list, and that is remembered for each phone:
+ *   aa-chacha20-phones (flash)   "<phone> <state>" lines, the last changed at the end. State x: it refused, never again.
+ *                                1: a try had no end, the usual list until a handshake with it has one. 2: that was so,
+ *                                ChaCha20 alone once more, and x if that has no end either. A phone that takes it has no
+ *                                line, so an ordinary connection writes nothing here.
+ *   nbt-aa-chacha20-try (RAM)    the phone whose try is under way. Still there at the next connection: that try had no end.
+ *                                The cable, the Wi-Fi or our own restart can do that too, hence the second try.
+ * aa-chacha20-off (an empty file): the usual list for all, nothing read or written.
+ * The host tests have places of their own; those whose phone only knows AES want an aa-chacha20-off there. */
+#ifndef AA_CHACHA_DIR
+#define AA_CHACHA_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
+#define AA_CHACHA_TRY "/fs/ram3/nbt-aa-chacha20-try"
+#endif
+#define AA_CHACHA_PHONES AA_CHACHA_DIR "/aa-chacha20-phones"
+static const int kChachaOnly[] = { MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+                                   MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                                   MBEDTLS_TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256, 0 };
+static const char kHex[] = "0123456789abcdef";
+static const size_t kId = 16, kLine = kId + 3, kPhones = 16;
+
+/* the phone as the files name it: a hash, as its serial number or Bluetooth address (NBT_AA_PHONE_KEY, native_service; one
+ * entry for all phones without) is nobody else's business when the files are passed on */
+static std::string phoneId() {
+    const char* key = getenv("NBT_AA_PHONE_KEY");
+    unsigned char digest[32] = { 0 };
+    std::string id;
+    if (!key) key = "";
+    if (mbedtls_sha256(reinterpret_cast<const unsigned char*>(key), strlen(key), digest, 0) != 0)
+        memset(digest, 0, sizeof(digest));
+    for (size_t i = 0; i < kId; ++i) id += kHex[digest[i / 2] >> (i % 2 ? 0 : 4) & 15];
+    return id;
+}
+/* aa-chacha20-phones; nothing when any of it is not as phoneSet writes it */
+static std::string phonesRead() {
+    char b[kPhones * kLine + 1];
+    FILE* f = fopen(AA_CHACHA_PHONES, "rb");
+    if (!f) return "";
+    const size_t n = fread(b, 1, sizeof(b), f);
+    fclose(f);
+    for (size_t i = 0; i < n; ++i) {
+        const size_t at = i % kLine;
+        if (!b[i] || !strchr(at < kId ? kHex : at == kId ? " " : at == kId + 1 ? "x12" : "\n", b[i])) return "";
+    }
+    return n % kLine ? "" : std::string(b, n);
+}
+static char phoneState(const std::string& phone) {   // 0: nothing remembered
+    const std::string all = phonesRead();
+    const size_t at = all.find(phone);
+    return at == std::string::npos ? 0 : all[at + kId + 1];
+}
+static bool phoneSet(const std::string& phone, char state) {
+    std::string all = phonesRead();
+    const size_t at = all.find(phone);
+    if (state == (at == std::string::npos ? 0 : all[at + kId + 1])) return true;   // the flash is left alone
+    if (at != std::string::npos) all.erase(at, kLine);
+    if (state) all += phone + ' ' + state + '\n';
+    if (all.size() > kPhones * kLine) all.erase(0, kLine);
+    FILE* f = fopen(AA_CHACHA_PHONES ".tmp", "wb");
+    bool ok = f && fwrite(all.data(), 1, all.size(), f) == all.size();
+    if (f && fclose(f) != 0) ok = false;
+    if (ok && rename(AA_CHACHA_PHONES ".tmp", AA_CHACHA_PHONES) == 0) return true;
+    printf("[TLS] aa-chacha20-phones not written: %s\n", strerror(errno));
+    unlink(AA_CHACHA_PHONES ".tmp");
+    return false;
+}
+static long long nowMs() {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return static_cast<long long>(t.tv_sec) * 1000 + t.tv_nsec / 1000000;
+}
 
 struct AACryptor::State {
     mbedtls_ssl_context ssl;
@@ -29,8 +106,15 @@ struct AACryptor::State {
     size_t consumed;
     bool complete, failed;
     bool pinned, anyLeaf;
+    bool counter;   // recordsCarryCounter(), set once when the handshake ends
+    std::string phone;
+    char remembered;          // the phone's state in aa-chacha20-phones
+    bool trying;              // ChaCha20 alone is offered and the handshake is not over
+    long long since;
+    uint8_t firstAnswer;      // the type of the phone's first TLS record, 0 = none yet
     unsigned char peer_digest[32];
-    State() : consumed(0), complete(false), failed(false), pinned(false), anyLeaf(false) {
+    State() : consumed(0), complete(false), failed(false), pinned(false), anyLeaf(false), counter(false),
+              remembered(0), trying(false), since(0), firstAnswer(0) {
         mbedtls_ssl_init(&ssl); mbedtls_ssl_config_init(&config);
         mbedtls_x509_crt_init(&cert); mbedtls_x509_crt_init(&ca);
         mbedtls_pk_init(&key); mbedtls_entropy_init(&entropy);
@@ -67,6 +151,55 @@ struct AACryptor::State {
         mbedtls_x509_crt_free(&cert); mbedtls_x509_crt_free(&ca);
         mbedtls_pk_free(&key); mbedtls_ctr_drbg_free(&rng);
         mbedtls_entropy_free(&entropy);
+    }
+    void offer() {   // before the ClientHello is made
+        if (access(AA_CHACHA_DIR "/aa-chacha20-off", F_OK) == 0) {
+            printf("[TLS] offering the usual ciphers: aa-chacha20-off\n");
+            return;
+        }
+        phone = phoneId();
+        remembered = phoneState(phone);
+        char last[kId + 1] = "";
+        FILE* f = fopen(AA_CHACHA_TRY, "r");
+        if (f) {
+            if (!fgets(last, sizeof(last), f)) last[0] = 0;
+            fclose(f);
+        }
+        if (strspn(last, kHex) == kId) {   // the last try had no end; it may have been another phone's
+            const char before = phoneState(last), state = before == 'x' || before == '2' ? 'x' : '1';
+            if (phoneSet(last, state)) unlink(AA_CHACHA_TRY);   // else it stays: the usual list until a restart at least
+            if (phone == last) remembered = state;
+        }
+        if (remembered == 'x' || remembered == '1') {
+            printf("[TLS] offering the usual ciphers%s\n", remembered == 'x' ? ": this phone does not take ChaCha20 alone"
+                   : " this once: the last handshake with ChaCha20 alone had no end");
+            return;
+        }
+        f = fopen(AA_CHACHA_TRY, "w");
+        bool ok = f && fputs(phone.c_str(), f) >= 0;
+        if (f && fclose(f) != 0) ok = false;
+        if (!ok) {   // RAM disk full: a phone that hangs up would be tried again and again
+            printf("[TLS] offering the usual ciphers: " AA_CHACHA_TRY " not written\n");
+            return;
+        }
+        printf("[TLS] offering ChaCha20-Poly1305 alone%s\n", remembered ? " once more" : "");
+        mbedtls_ssl_conf_ciphersuites(&config, kChachaOnly);
+        trying = true;
+        since = nowMs();
+    }
+    void completed() {
+        if (trying) {
+            trying = false;
+            phoneSet(phone, 0);
+            unlink(AA_CHACHA_TRY);
+        } else if (remembered == '1')
+            phoneSet(phone, '2');
+    }
+    void checkRefusal(int rc) {
+        // an alert in place of a ServerHello: no cipher in common. A close_notify is no fatal one: the phone hangs up
+        if (!trying || firstAnswer != MBEDTLS_SSL_MSG_ALERT || rc != MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE) return;
+        printf("[TLS] this phone refuses ChaCha20 alone: the usual ciphers from its next connection on\n");
+        if (phoneSet(phone, 'x')) unlink(AA_CHACHA_TRY);
     }
     static int send(void* context, const unsigned char* data, size_t n) {
         State* s = static_cast<State*>(context);
@@ -181,6 +314,10 @@ bool AACryptor::init() {
 }
 
 bool AACryptor::isHandshakeComplete() const { return state_ && state_->complete && !state_->failed; }
+bool AACryptor::recordsCarryCounter() const { return state_ && state_->counter; }
+int AACryptor::chachaTryMs() const {
+    return state_ && state_->trying ? static_cast<int>(nowMs() - state_->since) : -1;
+}
 size_t AACryptor::pendingOut() const { return state_ ? state_->output.size() : 0; }
 bool AACryptor::feed(const uint8_t* data, size_t n) {
     if (!state_ || state_->failed || (!data && n)) return false;
@@ -202,18 +339,24 @@ bool AACryptor::handshake(std::vector<uint8_t>& out) {
         const uint32_t result = mbedtls_ssl_get_verify_result(&state_->ssl);
         if (result)
             printf("[TLS] phone certificate not verified (0x%x), accepted\n", (unsigned)result);
-        printf("[TLS] handshake ok: %s / %s\n",
-               mbedtls_ssl_get_version(&state_->ssl),
-               mbedtls_ssl_get_ciphersuite(&state_->ssl));
+        const char* suite = mbedtls_ssl_get_ciphersuite(&state_->ssl);
+        state_->counter = suite && (strstr(suite, "-GCM-") || strstr(suite, "-CCM"));
+        printf("[TLS] cipher %s\n", suite ? suite : "unknown");
+        state_->completed();
         state_->complete = true;
         return true;
     }
     if (rc == MBEDTLS_ERR_SSL_WANT_READ) return true;
+    state_->checkRefusal(rc);
     return failure("TLS handshake", rc);
 }
-bool AACryptor::startHandshake(std::vector<uint8_t>& out) { return handshake(out); }
+bool AACryptor::startHandshake(std::vector<uint8_t>& out) {
+    if (state_) state_->offer();
+    return handshake(out);
+}
 bool AACryptor::processHandshakeData(const uint8_t* data, size_t n, std::vector<uint8_t>& out) {
     out.clear();
+    if (state_ && data && n && !state_->firstAnswer) state_->firstAnswer = data[0];
     return feed(data, n) && handshake(out);
 }
 bool AACryptor::encrypt(const uint8_t* data, size_t n, std::vector<uint8_t>& out) {

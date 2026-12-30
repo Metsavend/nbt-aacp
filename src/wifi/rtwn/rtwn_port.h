@@ -30,8 +30,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Source: FreeBSD sys/dev/rtwn (freebsd-src main, commit c87fbaa73f68, 2026-12-14). Only the RTL8821AU on USB, one
- * port (vap 0) in hostap mode, software crypto, a 20 MHz channel. The headers included below come from the same
- * commit: the build downloads them (scripts/wifi_deps.py) and applies patches/freebsd-rtwn-headers.patch.
+ * port (vap 0) in hostap mode, software crypto (or the station's key in the chip), a 20 MHz channel. The headers included
+ * below come from the same commit: the build downloads them (scripts/wifi_deps.py) and applies
+ * patches/freebsd-rtwn-headers.patch.
  */
 #ifndef NBT_WIFI_RTWN_PORT_H
 #define NBT_WIFI_RTWN_PORT_H
@@ -185,12 +186,22 @@ struct rtwn_softc {
     /* USB */
     int ntx;                       /* bulk-out pipes */
     int tx_agg_desc_num;
+    /* the station's key in the chip (rtwn_r21au_key_set / _del; sc_hwcrypto = RTWN_CRYPTO_PAIR only) */
+    int hwkey;                     /* RTWN_HWKEY_* */
+    int hwkey_rx;                  /* 1: the chip decrypts, or may (a register write failed) */
+    long long hwkey_out_ms;        /* RTWN_HWKEY_LEAVING: since when */
+    long long hwkey_tx_ms;         /* the last frame handed over for the chip to encrypt with it; 0: none */
 };
+
+enum { RTWN_HWKEY_NONE,      /* none in the chip */
+       RTWN_HWKEY_READY,     /* there: frames are decrypted, and may be sent for the chip to encrypt */
+       RTWN_HWKEY_LEAVING }; /* on its way out, or written only in part: nothing new for it */
 
 /* register access (wifi_usb.c): vendor request 0x05, wValue = the address */
 int rtwn_usb_write_region_1(struct rtwn_softc* sc, uint16_t addr, uint8_t* buf, int len);
 int rtwn_usb_read_region_1(struct rtwn_softc* sc, uint16_t addr, uint8_t* buf, int len);
 void rtwn_delay(struct rtwn_softc* sc, int usec);
+long long rtwn_now_ms(void);       /* a clock that only goes forward (nbt_wifi.c) */
 
 static __inline uint8_t rtwn_read_1(struct rtwn_softc* sc, uint16_t addr)
 {
@@ -270,5 +281,25 @@ void rtwn_r21au_tx_desc(struct rtwn_softc* sc, uint8_t* desc, int len, int mgmt,
 /* one received frame from an Rx transfer: the frame (FCS removed) or 0; *used = bytes to skip to the next one */
 const uint8_t* rtwn_r21au_rx_next(struct rtwn_softc* sc, const uint8_t* buf, int len, int* used, int* flen,
                                   int* rssi, int* c2h);
+
+/* ---- WPA2 (CCMP) in the chip, for the one station's key only: the caller sets sc_hwcrypto = RTWN_CRYPTO_PAIR between
+ * attach and init, else none of this is used. All of it under one lock of the caller's (nbt_wifi.c: g_ap_m): a key memory
+ * write is two registers. ---- */
+
+#define RTWN_KEY_SET_MS 1000       /* a slow USB bus: no longer than this for one key (and the register under way) */
+#define RTWN_KEY_REST_MS 1000      /* the key stays that long after the last frame sent for it */
+#define RTWN_KEY_DRAIN_MS 10000    /* and at most that long when the chip still reports frames waiting */
+
+/* the station's key (TK) into the chip, any old one out first. 0: it is used now; else an errno, and the chip is left
+ * without it (or RTWN_HWKEY_LEAVING: call rtwn_r21au_key_del() till it returns 0) */
+int rtwn_r21au_key_set(struct rtwn_softc* sc, const uint8_t mac[IEEE80211_ADDR_LEN], const uint8_t tk[16]);
+/* the chip stops decrypting at once; the key goes once the frames it still has to encrypt are out (now: at once). 0: it is
+ * out, EBUSY: frames are waiting, another errno: a register write failed; call it again later for both */
+int rtwn_r21au_key_del(struct rtwn_softc* sc, int now);
+/* for a descriptor of rtwn_r21au_tx_desc(): the chip encrypts the frame (header, CCMP header, data, no MIC). 0, or -1 when
+ * the key is not in the chip: such a frame must not be sent */
+int rtwn_r21au_tx_desc_ccmp(struct rtwn_softc* sc, uint8_t* desc);
+/* 1: the chip has decrypted the frame of this Rx descriptor with CCMP and found its MIC right */
+int rtwn_r21au_rx_decrypted(const uint8_t* desc);
 
 #endif

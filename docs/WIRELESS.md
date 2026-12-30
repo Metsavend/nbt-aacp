@@ -16,7 +16,7 @@ Bluetooth, tick it in Settings > Connections > Wireless.
 
 ## What to buy
 
-### ✅ These six work
+### ✅ These seven work
 
 The plug-in brings its own driver for them and knows them by their USB ID, not by their name.
 
@@ -25,13 +25,14 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 | **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F22 |
 | **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25 |
 | **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F10, F11, F34 |
+| **No-name sticks with an RTL8812BU** | `0bda:b812` | RTL8812BU | up to 300 Mbit/s | CarPlay: a 528 |
 | **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11, F56 |
 | **TP-Link Archer T2U v3** (AC600) | `2357:011f` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 | **TP-Link Archer T2U Plus** (AC600) | `2357:0120` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 
 - **Which one?** Buying new, take one of the first three: more speed in reserve. The picture and sound need about 5 Mbit/s, so
   the T2U Nano is enough too, and most people here use it. A Nano hardly sticks out of the port.
-- All six are for CarPlay and Android Auto alike, on 5 GHz.
+- All seven are for CarPlay and Android Auto alike, on 5 GHz.
 
 ### ❌ These don't
 
@@ -42,7 +43,6 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 | TP-Link **Archer T600UB Nano** | | RTL8821CU: no driver |
 | TP-Link **TL-WN823N** v2 / v3 | `2357:0109` | RTL8192EU, 2.4 GHz: being tried in [#237](https://github.com/valinet/nbt-aacp/pull/237), in no release |
 | TP-Link **TX1U**, cheap 2.4 GHz "b/g/n" sticks | | No driver |
-| No-name sticks with an RTL8812BU | `0bda:b812` | Not recognised yet ([asked for](https://github.com/valinet/nbt-aacp/discussions/260)) |
 
 A wrong adapter does no harm, it just isn't used.
 
@@ -84,7 +84,7 @@ Hold <kbd>BACK</kbd> without a session running: the page says what it's waiting 
 | It says | Do this |
 |---|---|
 | Wireless: waiting for the Wi-Fi stick | The adapter isn't recognised, or is still starting (a few seconds). Check its USB ID ([What to buy](#what-to-buy)), then unplug it and plug it in again. |
-| Wireless: waiting for a phone over Bluetooth | The Wi-Fi is up. Check that the phone is connected to the car's Bluetooth and ticked in Connections → Wireless. |
+| Wireless: waiting for a phone over Bluetooth | The Wi-Fi is up. Check that the phone is connected to the car's Bluetooth and ticked in Connections → Wireless. If it is and nothing happens, delete the pairing on both sides, the car in the phone and the phone in iDrive's Bluetooth list, and pair them again. |
 | Nothing about wireless | No phone is ticked in Connections → Wireless, a phone is on the cable, or the version is [too old](#setting-it-up). |
 
 - **Your phone isn't in the Wireless list:** pair it with the car in iDrive first, then open the list again.
@@ -99,7 +99,8 @@ Hold <kbd>BACK</kbd> without a session running: the page says what it's waiting 
 
 With no adapter plugged in, the NBT's own Wi-Fi module is used by itself. It is slower (2.4 GHz) and needs a Wi-Fi antenna on the
 head unit: without one the signal at the seat is too weak. Not every NBT has the socket for it. With an antenna, wireless
-CarPlay and wireless Android Auto have both worked this way.
+CarPlay and wireless Android Auto have both worked this way (the last one: a Z Flip7 in a 2014 F32, pajerm,
+[#249](https://github.com/valinet/nbt-aacp/issues/249#issuecomment-8216025828)).
 
 A third way, for CarPlay only, is a bridge board with some Linux on it, a Radxa ZERO 3W or a Raspberry Pi 3 A+:
 [WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md).

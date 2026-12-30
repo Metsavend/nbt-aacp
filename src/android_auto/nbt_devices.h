@@ -144,6 +144,20 @@ static inline int nbt_usb_write(const char* dir, const char* id, const char* nam
     return 1;
 }
 
+/* Until 2026-12-30 no serial number was found, and all phones of one vendor and product shared an entry: it goes to the
+ * first one plugged in since, with its name and tick */
+static inline void nbt_usb_adopt(const char* dir, unsigned vid, unsigned pid, const char* id)
+{
+    char shared[NBT_USB_ID_MAX + 1], from[256], to[256];
+    nbt_usb_id("", vid, pid, shared);
+    snprintf(to, sizeof(to), "%s/%s", dir, id);
+    snprintf(from, sizeof(from), "%s/%s", dir, shared);
+    rename(from, to);
+    snprintf(from, sizeof(from), "%s/%s.on", dir, shared);
+    snprintf(to, sizeof(to), "%s/%s.on", dir, id);
+    rename(from, to);
+}
+
 /* a Bluetooth address as text ("AA:BB:CC:DD:EE:FF", "aa-bb-...", "aabbccddeeff") as 12 lowercase hex digits:
  * 0, or -1 when it is none. out: 13 bytes */
 static inline int nbt_bt_hex(const char* text, char* out)

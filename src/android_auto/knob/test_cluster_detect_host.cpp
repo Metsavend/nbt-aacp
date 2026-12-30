@@ -165,6 +165,15 @@ int main() {
         check("ErrorAck with 01: not the cluster", cdetect::notHere(0x9, &gone[0], gone.size()) && !cdetect::notHere(0x9, &field[0], field.size()));
         check("Error 01: not the cluster, 05 is a plain 6WA's", cdetect::notHere(0xF, &one[0], one.size()) && !cdetect::notHere(0xF, &five[0], five.size()));
         check("a list or a result is an answer", !cdetect::notHere(0xC, &gone[0], gone.size()) && !cdetect::notHere(0xD, &gone[0], gone.size()));
+        const std::vector<uint8_t> later = bytes("00 05 41"), two = bytes("00 05"), no = bytes("FF FF"), word = bytes("5C 78");
+        check("41: not now, and no refused field", cdetect::notNow(0x9, &later[0], later.size()) && !cdetect::plainRefused(0x220, &later[0], later.size()));
+        check("another code, none, or a result: not that", !cdetect::notNow(0x9, &field[0], field.size()) && !cdetect::notNow(0x9, &two[0], two.size()) &&
+              !cdetect::notNow(0xD, &later[0], later.size()));
+        const std::vector<uint8_t> street = bytes("00 02 00"), unit = bytes("00 04 00"), other = bytes("00 05 00"), high = bytes("01 02 00");
+        check("a text in the street, the unit", cdetect::plainText(0x210, &street[0], street.size()) && cdetect::plainText(0x210, &unit[0], unit.size()));
+        check("another field, another command, too short: not that", !cdetect::plainText(0x210, &other[0], other.size()) &&
+              !cdetect::plainText(0x210, &high[0], high.size()) && !cdetect::plainText(0x220, &street[0], street.size()) && !cdetect::plainText(0x210, &street[0], 1));
+        check("FFFF is no state word", cdetect::noStateWord(&no[0], no.size()) && !cdetect::noStateWord(&word[0], word.size()) && !cdetect::noStateWord(&no[0], 1));
         check("01 does not count as a refused field", !cdetect::plainRefused(0x220, &gone[0], gone.size()) && cdetect::plainRefused(0x220, &field[0], field.size()));
     }
     // where a 6WA's guidance shows (268): the state word when the HUD is on, else the size

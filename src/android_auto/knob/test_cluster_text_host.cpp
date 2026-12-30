@@ -2,6 +2,7 @@
 //   - every street Latin-1 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
 //     2026-12-10, copied below);
 //   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????";
+//   - a letter and its combining accent as the one letter they make (compose);
 //   - with nav-street-name, the street name a road with its cue offers over its road number (preferStreet);
 //   - the distance as BMW's guidance rounds and writes it (bmwDistance).
 //   g++ -std=gnu++0x -Wall -Wextra -I. test_cluster_text_host.cpp -o /tmp/tc && /tmp/tc
@@ -130,6 +131,30 @@ int main() {
     check("Romanian, 17 characters: cut on the word as before",
           ctext::street("Bulevardul Ro\xc8\x99u Nou"), bytes("00 00 42 00 75 00 6c 00 65 00 76 00 61 00 72 00 64 00 75 00 6c 00 20 00 52 00 6f 02 19 00 75 00 00"));
 
+    // a letter and a combining accent after it (Google Maps' ć is c + U+0301; the 6WB drew "c?", car 2026-12-25) go as
+    // the one letter they make
+    check("Petrovic\xcc\x81" "a", ctext::street("Petrovic\xcc\x81" "a"),
+          bytes("00 00 50 00 65 00 74 00 72 00 6f 00 76 00 69 01 07 00 61 00 00"));
+    check("C\xcc\x81" "ira", ctext::street("C\xcc\x81" "ira"), bytes("00 01 06 00 69 00 72 00 61 00 00"));
+    check("Cafe\xcc\x81: Latin-1 again", ctext::street("Cafe\xcc\x81"), bytes("01 43 61 66 e9 00"));
+    check("two accents on a letter", ctext::street("Nguye\xcc\x82\xcc\x83n"),
+          bytes("00 00 4e 00 67 00 75 00 79 1e c5 00 6e 00 00"));
+    check("Cyrillic \xd0\xb8 + breve", ctext::street("\xd0\xb8\xcc\x86"), bytes("00 04 39 00 00"));
+    check("no such letter: the accent left out", ctext::street("Aq\xcc\x81" "b"), bytes("01 41 71 62 00"));
+    check("the second accent makes none: the first stays", ctext::street("e\xcc\x81\xcc\xb2x"), bytes("01 e9 78 00"));
+    check("an accent with nothing before it", ctext::street("\xcc\x81" "Ab \xcc\x81" "c"), bytes("01 41 62 20 63 00"));
+    check("an accent alone", ctext::street("\xcc\x81"), bytes("01 00"));
+    check("one-character letters as they came", ctext::coded(ctext::compose(ctext::codePoints("\xc4\x87\xc4\x8d\xc5\xa1\xc5\xbe\xc4\x91\xc3\xa9 \xe4\xb8\xad"))),
+          bytes("00 01 07 01 0d 01 61 01 7e 01 11 00 e9 00 20 4e 2d 00 00"));
+    // ... joined before the street is measured: cut where the same street in one-character letters is
+    const int px[] = { ctext::k6wbStreetPx, ctext::k6wbStreetPxPicture };
+    for (size_t i = 0; i < 2; ++i) {
+        const std::vector<unsigned> two = ctext::fitStreet(ctext::codePoints("Ulica Petrovic\xcc\x81" "a i Petrovic\xcc\x81" "a c\xcc\x81" "c\xcc\x81" "c\xcc\x81" "c\xcc\x81" "c\xcc\x81" "c\xcc\x81"), px[i], ctext::px6wb);
+        const std::vector<unsigned> one = ctext::fitStreet(ctext::codePoints("Ulica Petrovi\xc4\x87" "a i Petrovi\xc4\x87" "a \xc4\x87\xc4\x87\xc4\x87\xc4\x87\xc4\x87\xc4\x87"), px[i], ctext::px6wb);
+        check("6WB: accents cut as one-character letters", ctext::coded(two), ctext::coded(one));
+        check("6WB: ... and it was cut", one.size() < 30 ? "cut" : "whole", "cut");
+    }
+
     // broken input: as toIso, a sequence cut off at the end is left out (the road is cut at 120 bytes) and so is a byte
     // that starts none; outside the BMP '?'
     check("cut-off CJK at the end", ctext::street("\xe4\xb8\xad\xe5\xb1"), bytes("00 4e 2d 00 00"));
@@ -175,6 +200,7 @@ int main() {
         { "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", ctext::k6wbStreetPx, "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii" },   // 30 narrow ones: 240 px
         { "Đường số 1", ctext::k6wbStreetPx, "Đuong sô 1" },   // "Đ??ng s? 1" in an F10 (discussion 422)
         { "Tạ Quang Bửu", ctext::k6wbStreetPx, "Ta Quang Buu" },   // "T? Quang B?u" on its HUD
+        { "Đu\xcc\x9bo\xcc\x9b\xcc\x80ng so\xcc\x82\xcc\x81 1", ctext::k6wbStreetPx, "Đuong sô 1" },   // the same, its accents as characters of their own
         { "ƠơƯư ẠạẤấẶặẸẹỆệỊịỌọỘộỢợỤụỰựỴỵỸỹ", 999, "OoUu AaÂâĂăEeÊêIiOoÔôOoUuUuYyYy" },
         { "ÀàÁáÃãÂâĂăĐđÈèÉéÊêÌìÍíĨĩ", 999, "ÀàÁáÃãÂâĂăĐđÈèÉéÊêÌìÍíĨĩ" }, { "ÒòÓóÕõÔôÙùÚúŨũÝýỲỳ", 999, "ÒòÓóÕõÔôÙùÚúŨũÝýỲỳ" } };
     for (size_t i = 0; i < sizeof(fits) / sizeof(*fits); ++i) {
@@ -237,6 +263,15 @@ int main() {
         char what[64]; snprintf(what, sizeof(what), "system %d to 300 km: first wrong metre %lld", s, bad);
         check(what, bad < 0 && longest <= 4 ? "ok" : "wrong", "ok");
     }
+
+    // a text command in UTF-16 for the clusters that show boxes for Latin-1 (336)
+    const uint8_t in[] = {0, 3, 1, '2', 0xE4, 0}, none[] = {0, 3, 1, 0}, wide[] = {0, 2, 0, 1, 0x61, 0, 0}, stub[] = {0, 2, 1};
+    const uint8_t in16[] = {0, 3, 0, 0, '2', 0, 0xE4, 0, 0}, none16[] = {0, 3, 0, 0, 0};
+    typedef std::vector<uint8_t> V;
+    check("Latin-1 in UTF-16", ctext::inUtf16(V(in, in + sizeof(in))) == V(in16, in16 + sizeof(in16)) ? "ok" : "wrong", "ok");
+    check("an empty text", ctext::inUtf16(V(none, none + sizeof(none))) == V(none16, none16 + sizeof(none16)) ? "ok" : "wrong", "ok");
+    check("already in UTF-16: as it is", ctext::inUtf16(V(wide, wide + sizeof(wide))) == V(wide, wide + sizeof(wide)) ? "ok" : "wrong", "ok");
+    check("too short: as it is", ctext::inUtf16(V(stub, stub + sizeof(stub))) == V(stub, stub + sizeof(stub)) ? "ok" : "wrong", "ok");
 
     printf("%d of %d checks failed\n", g_fail, g_n);
     return g_fail != 0;

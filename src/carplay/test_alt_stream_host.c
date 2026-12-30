@@ -28,6 +28,7 @@
 
 /* ---- cp.h's functions as the test's ---- */
 volatile int g_stop;
+struct cp_options g_opt;
 static long long g_clock_ms;
 static int g_step_ms = 33;
 static int g_quiet;

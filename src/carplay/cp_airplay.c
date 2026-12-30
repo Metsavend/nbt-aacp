@@ -2200,9 +2200,13 @@ static void handle_command(struct session* s, const struct bp* body)
         }
     } else if (!strcmp(type, "requestUI")) {   /* the car's icon pressed (oem_icon): the car's action, nbt_knob */
         const char* url = params ? bp_text(params, "url") : 0;
-        flag_set("/fs/ram3/nbt-aa-oem", "carplay\n");
-        say("airplay: the iPhone asks for the car's own screen (requestUI%s%s): the car's icon", url ? " " : "",
-            url ? url : "");
+        /* "oem:back": a short BACK on CarPlay's home, where the iPhone has nothing to go back to. BACK for iDrive is the
+         * long one (nbt_knob; owner 2026-12-30: a short press on the home left CarPlay) */
+        const int back = url && !strcmp(url, "oem:back");
+        if (!back)
+            flag_set("/fs/ram3/nbt-aa-oem", "carplay\n");
+        say("airplay: the iPhone asks for the car's own screen (requestUI%s%s): %s", url ? " " : "", url ? url : "",
+            back ? "BACK on its home, CarPlay stays" : "the car's icon");
     } else if (!strcmp(type, "requestViewArea") && params) {
         struct bp* p = bp_dict();
         bp_set(p, "uuid", bp_str(MAIN_UUID));

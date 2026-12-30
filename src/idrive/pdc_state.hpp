@@ -56,6 +56,16 @@ inline bool preserveParkReturn(bool pdcOn, bool savedHold)
     return pdcOn && savedHold;
 }
 
+// The parking display closes: back to our page? saved: our page was under it, or a phone connected meanwhile and "Bring
+// session to front" asked for the screen (car 2026-12-22: the picture was ready at 58.965, 0.7 s after the display opened,
+// the request was dropped and CarPlay was opened by hand 25 s later). Then only while the session runs, and not when the
+// driver chose another page with a key.
+enum { kParkOurs = 1, kParkAsked = 2 };
+inline bool parkCloseToOurs(int saved, bool running, bool driverKey)
+{
+    return saved == kParkOurs || (saved == kParkAsked && running && !driverKey);
+}
+
 // whether a camera display's open=1 decides the return to our page: when iDrive's active application is none of them,
 // or our page is in front (then no camera display is, whatever that application says). After our straight return,
 // which skips iDrive's own close, it can still say the park display: car F06 build 117 (discussion 151), 3 of 5 cycles

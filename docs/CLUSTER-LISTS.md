@@ -33,7 +33,13 @@ checkbox is "Favourites before Recent calls" now (`favourites-first`).
   opens one (2026-12-15:
   sent again after the HMI's close, it blinked back on F15 6WA clusters; SFGtoha and jacksonattwood, discussion 58);
 - with no list open a turn shows the list with the focus on that direction's arrow (up: next, down: previous) and
-  does not skip: a glance at the title; a push on the arrow skips (2026-12-04; until then the turn skipped at once).
+  does not skip: a glance at the title; a push on the arrow skips (2026-12-04; until then the turn skipped at once);
+- after a skip the title is "..." until the phone sends the new song's, at most 5 s (previous: 1.5 s, it often starts the
+  same song again), so the old title is not taken for the new one (`title_wait.hpp`; car 2026-12-27, F36, Android Auto);
+- with no list open the cluster still gets each new title (content and position, C02 / C03, without C01, which opens a
+  list), also after any other list or close: the list opened with the song before for a moment (gone with this, car
+  2026-12-27, F36, Android Auto). That the cluster kept the old content is an assumption.
+  Not during a call on the car's own telephone, and not with CarPlay's play queue (below), whose list opens instead.
 
 The title follows the phone's now playing, with "|| " before it while paused (nothing while playing): CarPlay's (nbt_carplay), or Android Auto's media metadata (the session
 writes it to `/fs/ram3/nbt-aa-nowplaying`, patches/nbt-aad-aa_session-media-title.patch; 2026-12-04, not car-tested).

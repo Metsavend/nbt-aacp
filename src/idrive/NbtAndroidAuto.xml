@@ -97,6 +97,9 @@
       <raAction id="1111"/>
       <raAction id="4521"/>
       <raAction id="4524"/>
+      <!-- "Music volume during navigation": the gauge commits (4411) and each step while it turns (4412) -->
+      <raAction id="4411"/>
+      <raAction id="4412"/>
       <raAction id="4062"/>
       <raAction id="4069"/>
       <combinedAction id="4064"><actions><raAction id="4065"/><hmiAction id="4066" target="57"/></actions></combinedAction>
@@ -183,14 +186,17 @@
       <textIdModel id="932" textId="183" preinst="false"/>
       <raGaugeModel id="933" increment="3" max="24" min="-24" value="0"/>
       <!-- "Navigation gain": the gauge's text ("Navigation gain: +3 dB", texts 320 .. 336, plugin) and its value in dB -->
-      <textIdModel id="4522" textId="328" preinst="false"/>
+      <textIdModel id="4522" textId="378" preinst="false"/>
       <raGaugeModel id="4523" increment="3" max="24" min="-24" value="0"/>
       <!-- "Android Auto DPI": the gauge's text ("Android Auto DPI: 150", texts 164 .. 174, plugin) and its value -->
       <textIdModel id="1106" textId="169" preinst="false"/>
       <raGaugeModel id="1107" increment="10" max="200" min="100" value="150"/>
-      <!-- "Touchpad sensitivity": the gauge's text ("Touchpad sensitivity: 50 %", texts 310 .. 320, plugin) and its value -->
-      <textIdModel id="3406" textId="315" preinst="false"/>
+      <!-- "Touchpad sensitivity": the gauge's text ("Touchpad sensitivity: 50 %", texts 350 .. 360, plugin) and its value -->
+      <textIdModel id="3406" textId="355" preinst="false"/>
       <raGaugeModel id="3407" increment="10" max="100" min="0" value="50"/>
+      <!-- "Music volume during navigation": the gauge's text (texts 320 .. 340, plugin) and its value in percent -->
+      <textIdModel id="4414" textId="325" preinst="false"/>
+      <raGaugeModel id="4413" increment="5" max="100" min="0" value="25"/>
       <!-- About (2026-12-06): title, the grey header, the slot lines (raDataModel: free text from the plugin, as BMW's own
            pages fill "BT Name:"), the button and page 53's question (the plugin sets slot A's or B's text, 150 / 151
            and 152 / 153) -->
@@ -523,7 +529,7 @@
           <list id="4160" model="4161" action="4162"/>
         </components>
       </hmiState>
-      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home, touchpad; nbt_knob) -->
+      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, menu-home, push-long-home, touchpad; nbt_knob) -->
       <hmiState id="50" parentId="68" textModel="6060" text="Forward buttons">
         <components>
           <list id="4170" model="4171" action="4172"/>
@@ -546,6 +552,8 @@
           <list id="4220" model="4221" action="4222"/>
           <button id="4500" action="4501" model="6082" text="HUD elements"/>
           <checkbox id="4409" action="1115" model="1116" text="Mute audio when announcing navigation"/>
+          <!-- how loud the music stays under a prompt; greyed out while it is muted instead -->
+          <gauge action="4411" changeAction="4412" id="4410" model="4413" textModel="4414"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
           <!-- page 61; greyed out while the car's GPS is not offered -->

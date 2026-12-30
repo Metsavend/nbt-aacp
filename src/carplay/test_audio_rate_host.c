@@ -246,6 +246,28 @@ static void exact_checks(void)
         check(only && mix_copy(o, 64, 4096) == 64, "only music at 0 dB: copied; another level, a prompt, a cut or a call: mixed");
     }
 
+    /* 6c. "Music in navigation": at 100 % the prompt is added to the music (not copied past), at 0 % only the prompt is left */
+    {
+        static short o[2 * 64];
+        int pct, n, ok = 1;
+        for (pct = 0; pct <= 100; pct += 100) {
+            fresh(MULTI_RATE);
+            for (n = 0; n < 64; ++n) {
+                q_push(&g_q[Q_MEDIA], 2000 + n, -n);
+                q_push(&g_q[Q_PROMPT], 1000, 1000);
+            }
+            g_q[Q_MEDIA].waiting = g_q[Q_PROMPT].waiting = 0;
+            g_m_fade = 1.0;
+            g_duck_percent = pct;
+            g_duck = pct ? 1.0 : 1.0 / 2400;   /* 0 %: the ramp's last step */
+            mix_main(o, 64);
+            for (n = 0; n < 64; ++n)
+                ok = ok && o[2 * n] == 1000 + (pct ? 2000 + n : 0) && o[2 * n + 1] == 1000 - (pct ? n : 0);
+        }
+        g_duck_percent = 25;
+        check(ok, "music in navigation: 100 % music and prompt, 0 % only the prompt");
+    }
+
     /* 7. a prompt over the music: ducked, then back to bit for bit once the duck is back up (0.4 s) */
     fresh(MULTI_RATE);
     run_media(g_in3, N3, 44100, prompt_at_half_second, out);

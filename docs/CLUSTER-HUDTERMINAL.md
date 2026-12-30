@@ -82,7 +82,7 @@ die Parameter:
 - Mitschnitt ab NBT-Start eingerichtet: Flag `$P/trace-most` lässt boot.sh 4 min `nbt_knob --trace --filter 82` nach
   `$P/logs/most-boot-82.txt` schreiben. Ziel: CreateInstance-Quittungen mit Typ, Position und Größe aller Flächen.
 - Achtung: `nbt_knob --trace` leitet Controller-Tasten weiter in den Standard-FIFO weiter. Bei Mitschnitten parallel zu AA
-  `--fifo /fs/ram3/<dummy>` angeben.
+  `--fifo /fs/ram3/<dummy>` angeben. (Seit 30.12.2026 nicht mehr nötig: `--trace` hört nur noch zu.)
 - nbt_cluster v1 (RAM-Test): Pfeil plus Balken funktionieren. Fehler: Er hält verspätete eigene Quittungen für
   BMW-Aktivität, zieht sich zurück und räumt nicht auf. Fix: gesendete Befehle merken und Quittungen zuordnen.
 

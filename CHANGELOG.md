@@ -21,13 +21,16 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   focus, a push on another song plays it, on the one playing it plays or pauses, two quick ones start it over. Up to 500 songs of
   the iPhone's queue; an app without a queue, and Android Auto, keep next / previous. iDrive's own list no longer opens over
   ours. In Apple's Music the phone's repeat sign may flicker once at the first song of a new playlist, see
-  `docs/CLUSTER-LISTS.md` (S1rWellingt0n, #313): car (F32 with a 6WA, parked).
+  `docs/CLUSTER-LISTS.md` (S1rWellingt0n, #313): car (F32 with a 6WA, parked; F10 with a 6WB and
+  head-up display, mcskillet7797, discussion 363).
 - **The roller works again after a phone call.** On cars whose list of sound sources always holds a few extra ones, the first
-  call never counted as over, and the roller stayed with iDrive until a restart (samcastello-png, 480): host, with that car's own
-  messages.
+  call never counted as over, and the roller stayed with iDrive until a restart (samcastello-png, 480): car.
 - **A quick turn of the roller moves as many rows as you turned.** Anything faster than one step at a time was thrown away
   (480, #313): host.
 - **iDrive's empty list no longer stays over ours** when it comes in the moment ours is being sent (tofandao-stack, #313): host.
+- **Waze's arrows with Bold Text on.** With that setting (Accessibility > Display & Text Size on the iPhone) the letters on Waze's
+  card are thicker than the ones our reader knew, so it threw the whole card away. It reads both now (lukkrudog and
+  bogdann16, discussions 443 and 454): host, with the cards of both phones.
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
@@ -36,6 +39,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   off and on once. It also moves at once now when you switch the HUD on or off during a route, and it shows in the cluster
   when the HUD is on but the guidance is not (mecombat, Deadlesszombie, ghreyy59 and logisk, discussion 268): car (F33, F82, and F30
   also after sleep).
+- **6WB cluster: a roundabout near the turn has its right colours.** The way through it and the other exits came out as fat
+  bars in one colour: the cluster refused our line colours, as the head-up display did until 2026-12-21 (seen while
+  comparing with 5yjd48s9v2-commits' photos, discussion 156): host.
 - **6WA-full: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
 - **6WA-full: no black box behind the arrow, whole roundabouts, and no bar before 320 m.** Close to a turn the arrow had a black
   background, a roundabout was filled in to the middle, and the bar was there all the time. The exit number is in the ring
@@ -47,6 +53,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
   favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
+- **Next / previous in the cluster's and HUD's track list no longer shows the old song's title.** The list keeps "..." until the
+  phone names the new song (5 s at most, 1.5 s for previous, which often starts the same song again). The cluster also gets each
+  new title while no list is open, so the list opens with the song playing, not the one before: car (F36, 6WA and HUD, Android
+  Auto), CarPlay not tried.
 - **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **No black blink at the steering wheel's phone button.** CarPlay's picture went behind iDrive for a moment when our page came back
@@ -60,6 +70,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Roller on the steering wheel with the radio on: a long push no longer opens our overlay menu.** iDrive gets the roller too,
   so every turn in the menu changed the station. Choose the overlay in Settings then (found by harryberlin, discussion 319):
   car (F11, 6WB, Android Auto, a first test).
+- **Waze on CarPlay: no made-up street names for Cyrillic ones.** "Садова" came out as "Cacaa" when the distance was in "m" or
+  "km". We only read Latin letters off Waze's card, so such a street is left out now, arrow and distance stay (dntnev,
+  discussion 488): host.
 - **The lane row comes back during a route.** It was switched on once, when the guidance started, and stayed away for the rest of
   the drive if anything hid it. Now every new lane picture switches it on again (buzzer, discussion 369): host.
 - **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
@@ -73,6 +86,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **6WB and its head-up display: Vietnamese street names can be read.** The cluster's own font has only a third of those letters and
   showed `?` for the rest. They now come without the mark it doesn't know: "Đường số 1" is "Đuong sô 1" (found by
   ntstudioads-source, discussion 422): host.
+- **Cluster and head-up display: a street with "ć" no longer shows "c?".** Google Maps on Android Auto sends that letter as two
+  characters, a c and its accent, and the cluster drew the accent alone as `?`. They now go as the one letter they make: car (F10,
+  6WB, streets with č, ć, š, ž and đ). The same in the cluster's lists (song titles, names): host.
 - **One name for each cluster, everywhere: basic, 6WA-extended, 6WA-full and 6WB.** The README shows a photo of each, so you can
   see which one you have.
 
@@ -96,6 +112,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   buffers away while the car still used them, and the decoder crashed (MrMobbss's eight core dumps, #348): host.
 - **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
   full CPU each, just while CarPlay was starting (MrMobbss's logs, #348): host.
+- **The plug-in starts with SRM on NBT_C12341I.** That software has one coding feature where newer ones have two, and we gave up
+  without the second (found and fixed by lorent8, #379, discussion 278, test build by logisk): car (F10 525d from 2012, also after two
+  restarts).
 - **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
   in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
 
@@ -121,9 +140,31 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   for open, and closed them once more when the rear camera was already there (harryberlin's log, discussion 230): host.
 - **Buttons work again after MENU out of the side cameras or night vision.** NAV, MEDIA, TEL and a long BACK did nothing until
   CarPlay or Android Auto came up another way (harryberlin's log, discussion 293): host.
+- **NAV, MEDIA and TEL over the rear camera, set to go to CarPlay or Android Auto, bring it up.** They did nothing: iDrive no
+  longer got the press, and we never took the rear camera off the screen. Now the button closes it, as MENU does (found by
+  wolffire201, discussion 495): host.
+- **BACK out of a camera brings CarPlay or Android Auto back,** the rear camera, the side view and night vision. Since 199 the rear
+  camera ignored it: iDrive only goes back to a page that counts at least as much as the camera, and ours didn't (found by
+  wolffire201, discussion 495): host.
 
 ### Phone and Wi-Fi
 
+- **Two iPhones on the cable are two entries in Settings > Connections.** They shared one, so ticking yours also ticked every
+  other iPhone you plugged in: the car's USB tool never gave us their serial numbers the way we asked it. The entry you have now,
+  tick included, goes to the first iPhone you plug in after the update; tick any other one once. The same goes for two Android
+  phones of one model (found by shane-edmonds, discussion 497): host.
+- **CarPlay stays when a call ends (Maintain Bluetooth off).** If the call began under the rear camera or one of iDrive's popups, or
+  you opened CarPlay during it, you were sent to iDrive after it: that call counted as begun in iDrive. Now only an iDrive page the
+  ringing took you off comes back (ghreyy59's F10): host.
+- **No blank screen after iDrive's call page.** When the phone's screen stood still as our page came back, nothing was drawn until
+  it changed, 14 s in one call (samcastello-png's log, 480): host, with the decoder's own code.
+- **MODE on the steering wheel changes the sound and stays on CarPlay or Android Auto.** iDrive still took its own radio or
+  multimedia page from before for the open one, and went to the other (tofandao-stack, #313): host, against BMW's programs of 2013
+  and 2014. The 2012 one does this in another place we haven't found yet. With "Always resume playback when displaying the image"
+  ticked the radio also stays on now: the end of iDrive's popup counted as coming back to CarPlay, and its music took over again.
+- **Wireless CarPlay is back sooner after the iPhone ended it.** It took 21 to 29 s in our logs, and about 8 of those we only
+  waited: 5 s to see whether the iPhone opens another connection, then before our next start and before asking for its Bluetooth
+  again. The rest is the iPhone's own Bluetooth and pairing (#408): host.
 - **A phone you unticked for wireless, or removed from the car, no longer keeps the next one off our Wi-Fi.** It stayed on, or
   came back with the saved password, and as the Wi-Fi has room for one phone the other one was refused for as long as it did.
   The place belongs to the phone whose CarPlay or Android Auto runs now; 15 s after that, or at once when it is unticked,
@@ -138,6 +179,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
   OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were
   done with it, as Android Auto has had it since 21 December: host.
+- **How loud the music stays during a navigation prompt is a setting now.** Settings > Navigation > "Music in navigation",
+  0 to 100 % in 5 % steps, 25 % (as before) by default, greyed out while the music is muted instead. With "Audio gain"
+  above 0 dB the music still dips a little under a prompt (the limiter works on the mix) (cosminr86, #464): car (F10, Android Auto),
+  not driven with CarPlay yet.
 - **Wireless CarPlay: music doesn't drop out for a moment after a pause any more.** The iPhone sends it in lots of 0.4 s and we
   started again with 0.25 s in reserve, so one lot a little late was a gap (38 of the 47 in our logs). It starts with 0.5 s now, as
   at the start of a drive, so it comes back up to 0.4 s later: host.
@@ -158,18 +203,31 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   (mecombat's log, OrpheeGT had the same, #268): host.
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
+- **6WA clusters that stayed empty or showed half an arrow (some X3 F25 and F10).** They refuse our drawing commands the way every other
+  cluster takes them, so they get them as BMW's navigation sends them, with the texts, the distance bar and the exit numbers in the
+  form they want (logisk, #336, #383, #428): car (bforecast's X3 F25, 11 minutes). Other clusters get what they got before.
+- **No-name Wi-Fi sticks with an RTL8812BU (`0bda:b812`).** The same chip as the Archer T3U, only the ID was missing (panovdmitry,
+  logisk and a6856759, discussion 260): car (CarPlay, a 528, on build 174 with the ID added).
+- **An Android phone that was on the cable before the car started connects by itself.** The car's own programs held it, and it
+  was left alone until you pulled the cable and put it back in. They are ended now, for that phone only (BainHAMMER, #508): car
+  (F34, direct and on a hub with a second phone and a USB stick).
 - **Waze on CarPlay in miles, feet or yards.** "0.3 mi" was read as 3 metres, so the cluster and the head-up display showed 0 m,
   and in feet or yards the whole card was dropped, arrow and street too. Kilometres with a point were wrong as well: "1.2 km" was
   read as 2 (found by AlexGrm203, discussion 327): car (F36, wireless).
 - **Waze on CarPlay: a card whose "m" or "km" we can't read is saved as a picture, in the log zip.** On an iPhone 18 Pro 200 m was
   read as 200 and nothing, so there was no arrow at all, and the log couldn't show why (found by lukkrudog, #443): host.
 - **CarPlay: Yandex's turns are no longer taken for Waze's at a new route.** The app's own guidance stops for a moment there, and
-  its card on the picture then took the arrow over, speed sign included (found by erogulkin, logisk, #445): host.
+  its card on the picture then took the arrow over, speed sign included (found by erogulkin, logisk, #445): host. Also when the
+  app's guidance was only on for an instant (found by KontraCity, #445): host, with the order from that car's log.
+- **CarPlay: no distance without an arrow while you pick a route.** The iPhone already says it guides there, but Yandex sends the
+  first turn only 4 to 8 s later. The cluster and the head-up display now start with that turn (KontraCity's log, #445): car (X3 F25, 6WA,
+  parked).
 - **Waze's roundabouts in left-hand traffic had no arrow,** only the distance and the street: their picture goes round the
   other way. They are drawn clockwise now, as Apple Maps' already were. On Waze's black card a roundabout was not known in
   right-hand traffic either, and nor was one left three quarters round (found by AlexGrm203, discussion 327): car (F36 with
   HUD, on the left), right-hand traffic: host. One with its exit's number in it looks the same both ways round: it is drawn
   clockwise once one without a number was seen clockwise (found by ghreyy59, #397): host, with the readings of AlexGrm203's drive.
+  With "Driver side" on Right-hand it is from the start (found by sp3nc3r-520d, discussion 511): host.
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
   new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
   seen in a car's log, F36, NBT_L15184A).
@@ -177,6 +235,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   our program did on the CPU, and the phone may send up to 32 packets in one go (Metsavend, #308): car (Android Auto, F11,
   MA30N, two drives of 40 minutes; CarPlay, F10, T3U, 5 minutes, no sound packet lost). The files `wifi-no-hwcrypto` and `wifi-no-ampdu` in
   `NbtAndroidAutoRT` switch either off.
+- **RTL8821AU sticks (T2U Nano, T2U v3, T2U Plus): less work for the head unit too.** They also encrypt and decrypt by
+  themselves now: car (F10, T2U Nano). If a stick does not decrypt right, our program takes over again and the phone stays
+  connected: host. The file `wifi-no-hwcrypto` switches it off here too.
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
 - **Wi-Fi sticks are read without gaps.** The next read is waiting before the last one is worked off, and a busy CarPlay
@@ -188,6 +249,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
 - **Android Auto's encryption takes about 30 % less of the processor** (1353 to 967 cycles for 16 bytes in 32-bit code on a PC): a bigger table
   of Mbed TLS that was switched off (measured after OrpheeGT's numbers, #408): host.
+- **Android Auto asks the phone for ChaCha20 encryption.** Left to choose, phones take AES, which this processor has no instructions
+  for: Android Auto's program took 27.5 % of a CPU thread with AES and 20.5 % with ChaCha20 on the same roads (measured by
+  BainHAMMER, F34, Pixel 8). A phone that refuses it gets the usual ciphers from its next try on, and the car remembers that for
+  each phone. The file `aa-chacha20-off` in `NbtAndroidAutoRT` switches it off (#408): car (F10), a phone that refuses: host.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
 - **"Limit display rate to 30 FPS" no longer leaves a black screen.** The setting still asks the phone for 30 pictures a second, but
@@ -201,8 +266,13 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   its layout rules and never got the ones for our page, so the title was cut off after "CarPla" and a grey box stood under it.
   iDrive now reads them again (found by simex31, #408): host (the same picture came up in the emulator, and is gone).
 - **Pushing the controller to the left on that page no longer opens an empty page.** iDrive had filed our page under a main menu
-  that only car-sharing cars have. The Multimedia list is on its left now, with our page next to it on the right, and our
-  text stays there (ghreyy59's F10): host.
+  that only car-sharing cars have. iDrive's real main menu is on its left now (ghreyy59's F10): emulator.
+- **OPTION on our page has only our Settings under iDrive's own entries again.** From 199 to 204 the Multimedia list's (Random,
+  Bluetooth) came along, because our page had been put under that list (found by cosminr86, #464): emulator.
+- **A short BACK on CarPlay's home screen stays in CarPlay.** With nothing to go back to, the iPhone asks for the car's own screen,
+  and we took that for a push on the BMW icon and opened iDrive. Holding BACK, or the BMW icon, goes to iDrive (ghreyy59's F10): host.
+- **MENU can open the phone's home screen.** Tick "MENU button" under Interaction > Forward controller buttons; hold BACK for iDrive
+  then. Off unless you tick it (ghreyy59): host.
 - **One small volume bar at the top, in the phone's own style.** With Android Auto it is after Material 3's slider, light by day and
   dark at night, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
   With CarPlay it is a bar that fills up like the iPhone's own, with the percentage in it, easy to see on a light and on a dark
@@ -232,12 +302,18 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **The installer shows whether the car is connected and whether SSH is open,** by itself, and says in one line what was done and
   what comes next; every step is under **Show log**. A small window with Windows' own controls, sharp and whole on a laptop at
   150 % too: host (Windows, not in a car).
+- **After an install the installer says that the restart also switches to the slot with the new version.** It only asked whether to
+  restart (ghreyy59): host.
+- **The installer no longer says "not found" to a car it can install on.** It went only by the car's gateway, and when that stayed
+  silent it didn't look further, although SSH worked. Now it asks the head unit itself then (CamelotActual, discussion 501): host.
 - **"Reboot head unit" works with the USB way too,** over an ENET cable, without SSH or a password: host.
 - **TERMINAL_UI doesn't have to be coded, the instructions were wrong.** Only REMOTE_HMI counts, or SRM. Switching TERMINAL_UI on
   turned the iDrive screen black in several cars (jordan-trahanov, LaMD97 and others, put together by logisk, discussion 453): car.
 - **"Save diagnostic logs" takes personal data out of the zip:** street names, phone names and numbers, Wi-Fi names, addresses
   and the VIN. `privacy.txt` in it lists the places; look through it before you post it all the same (Nagaraaa, #226, after an
   idea of Kammelleon's): host. The logs downloaded from the web page are not covered.
+- **The saved logs say why an Android phone on the cable was left alone** (`switch.log`). It was missing in the zip (seen in
+  BainHAMMER's logs, #408): host.
 - **Cable pulled out or ignition off in the middle:** the installer says so and what to do, and no longer reports "removed" or
   "saved" for something that was cut off (Nagaraaa, #227): host.
 - **USB sticks over 32 GB can be formatted** as FAT32, up to 2 TB, on Windows 11 24H2 and later (Metsavend, #246): tried on a
@@ -246,10 +322,19 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Under the hood
 
+- **BMW's own map sleeps while CarPlay or Android Auto covers the screen.** It went on loading out of sight, and on 2014
+  software drew the whole time too if you hadn't opened it since the start. It wakes when you open it, which can take a
+  moment as it loads again (found by zikson and BainHAMMER, #408): host. In BainHAMMER's F34 the same message, sent by
+  hand, took BMW's map viewer from 26% of a CPU thread down to 5%.
 - **The speed sign reader calms down again.** One misread sign with nothing after it kept it looking every 150 ms instead of every
   500 ms (#408): host.
 - **CarPlay's music costs less CPU.** While only music plays it is copied to the amplifier as it came instead of going through the
   mix sample by sample. The same bits come out, in about a fifth of the time on a PC (#408): host.
+- **Android Auto's music costs less CPU too.** It is copied the same way, what the phone sends goes into the queue in one go, and
+  the conversion to the amplifier's 44.1 kHz takes many samples at a time. The same bits come out, and while nothing plays (a pause,
+  the radio) it hardly works at all (zikson, #493). The compiler does more for that code too (BainHAMMER, #490). Together the sound took
+  3.9 % of a CPU thread instead of 7.5 % (#408): car (F34 and F10, wireless Android Auto; the F10 with the Legacy playback
+  method too; CarPlay, which shares the conversion: F10). Not driven yet on the cable.
 - **Less work for every byte that comes over USB,** from the iPhone, an Android phone or the Wi-Fi stick. It lands in memory the CPU
   can't cache, and we read it 4 bytes at a time. Now it's 16, which took a third of the time for a picture in such memory in a car
   (#408): host.
@@ -262,7 +347,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   one, so the start of a session stays in it longer (willytheazn, #183): host.
 - **Persistent logging keeps the Bluetooth log too** (`btlink.log`), with a line before each connect, so it is there after a restart
   (jacksonattwood, discussion 419): host.
+- **Android Auto's log no longer fills with "SEQUENCE JUMP" lines** when the phone picks ChaCha20. Its records carry no
+  counter to check, and the check took the encrypted bytes for one: car (F10).
 - **Save logs:** `overview.txt` lists the CPU time of every thread and how much of each of BMW's CPU budgets is used.
+- **`nbt_knob --trace` only listens.** Started beside the running one it deleted the file that says which source plays, and
+  CarPlay's music stopped. It also sent each key to the phone a second time (found by KontraCity, #445): host.
 
 ## 2026.12.25.154
 

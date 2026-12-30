@@ -52,7 +52,8 @@ inline void put16(std::vector<uint8_t>& v, unsigned x) { v.push_back((uint8_t)(x
 
 // UTF-8 to UTF-16BE, at most kMaxChars characters. Left out, with the space they leave (owner 2026-12-19: "Iubi \u2764\ufe0f"
 // showed as "Iubi ?"): emoji and anything outside the BMP, the symbols the cluster shows as '?' (ctext::symbol: hearts,
-// stars, arrows, bullets, variation selectors), a broken sequence; until then each was '?'
+// stars, arrows, bullets, variation selectors), a broken sequence; until then each was '?'. A letter and its combining
+// accent go as one letter, as in a street (ctext::joinAccent; not seen in a list yet)
 inline void putText(std::vector<uint8_t>& v, const std::string& s, size_t most = kMaxChars) {
     std::vector<unsigned> out;
     for (size_t i = 0; i < s.size();) {
@@ -72,6 +73,7 @@ inline void putText(std::vector<uint8_t>& v, const std::string& s, size_t most =
         }
         i += len;
         if (bad || cp == 0 || cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF) || ctext::symbol(cp)) cp = ' ';
+        if (ctext::joinAccent(out, cp)) continue;
         if (cp == ' ' && (out.empty() || out.back() == ' ')) continue;
         out.push_back(cp);
     }

@@ -3677,6 +3677,11 @@ static void window_policy_locked(void)
             window_set(show);
     }
     g_win.shown = show;
+    if (show) {   /* the display thread sleeps while hidden, and a still screen sends no picture that wakes it */
+        pthread_mutex_lock(&g_box.lock);
+        pthread_cond_signal(&g_box.posted);
+        pthread_mutex_unlock(&g_box.lock);
+    }
     g_win.refresh_at = now + 2000;
     panel_policy();
 }

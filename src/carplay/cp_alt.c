@@ -508,6 +508,7 @@ int alt_open(const unsigned char key[32], unsigned short* port)
     }
     g_closing = 0;
     memset(&g_pub, 0, sizeof(g_pub));
+    g_pub.clockwise = g_opt.right_hand_drive;   /* until a ring without a number tells (discussion 511) */
     if (pthread_create(&g_thread, 0, alt_thread, 0)) {
         net_close(g_listen);
         g_listen = -1;

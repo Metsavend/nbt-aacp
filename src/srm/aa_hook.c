@@ -564,6 +564,7 @@ static int find_derived_ids_from_init(const Map *m, int n, unsigned *id1_out, un
     unsigned long strs[4];
     int ns = find_cstrs_in_rodata(m, n, "NULL != m_pA4AProcUnit", 0, strs, 4);
     int si, pass, i;
+    unsigned single = 0;
     for (si = 0; si < ns; ++si) {
         uint32_t s = (uint32_t)strs[si];
         for (pass = 0; pass < 2; ++pass) {
@@ -601,13 +602,16 @@ static int find_derived_ids_from_init(const Map *m, int n, unsigned *id1_out, un
                             *id2_out = found[nf - 1];
                             return 1;
                         }
+                        if (nf == 1 && !single) single = found[0];
                     }
                     p = hit + 1;
                 }
             }
         }
     }
-    return 0;
+    /* no place with two: NBT_C12341I (2012) has one derived feature (0x4f3f), it gates both proc units */
+    *id1_out = *id2_out = single;
+    return single != 0;
 }
 
 static int resolve_derived_ids(const Map *m, int n, unsigned *id1_out, unsigned *id2_out)

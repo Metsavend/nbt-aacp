@@ -355,6 +355,13 @@ inline int typeField(const unsigned char* c)
 {
     return matchCode(c, "5589e5 8b4508 8b40. 5dc3", 0) ? c[8] : -1;
 }
+// The code after iDrive's call for the active application in its two functions that change the page with the audio source
+// (CMainMenuAudioController): doModeSwitch, MODE on the steering wheel, and performApplicationChange, a new source
+inline bool asksForAudioPage(const unsigned char* c)
+{
+    unsigned int w[1];
+    return matchCode(c, "83c410 83f802 0f85? 8b45e4 f6401404", w) || matchCode(c, "83c410 83f801 751b .. 5356e8", 0);
+}
 
 }   // namespace lumprobe
 #endif

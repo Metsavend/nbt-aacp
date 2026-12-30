@@ -163,9 +163,11 @@ it was blocked at once. On that day Bitdefender blocked 22 of our 34 `.exe` rele
 No antivirus company has confirmed the false alarm so far, so here is what you can do and check yourself:
 
 - **Leave your antivirus on** and use the [Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer
-  as plain text you can read. We have no report of that one being removed.
+  as plain text you can read. We have no report of that one being removed, and Defender left 204's alone on the PC where it removes the
+  Windows zip.
 - **Check your download.** `Get-FileHash <file>` in PowerShell has to show the same SHA-256 as `SHA256SUMS.txt` of that release. Then it's the file GitHub
   built from the code in this repository, each release links its build with the full log.
 - **Since 2026.12.29.203** the Windows installer is a normal folder in a zip, no longer one `.exe` that unpacks itself. Bitdefender leaves it
-  alone, Defender still removed it on one PC. If yours does too, tell us the name and what Protection history lists under "Affected items"
-  in [discussion 391](https://github.com/valinet/nbt-aacp/discussions/391).
+  alone, Defender still removes the zip when you download it. It names no file inside it, and the same files unpacked pass its scan. A test
+  build without any `.exe` of ours was removed just the same, so that isn't what it is after
+  ([discussion 391](https://github.com/valinet/nbt-aacp/discussions/391)).

@@ -2809,8 +2809,9 @@ rtwn_init_seccfg(struct rtwn_softc *sc)
 		break;	/* nothing to do */
 	case RTWN_CRYPTO_PAIR:
 		/* NB: TXUCKEY_DEF / RXUCKEY_DEF are required for RTL8192C */
+		/* nbt_wifi: R92C_SECCFG_RXDEC_ENA with the key (rtwn_seccfg_pair()) */
 		seccfg = R92C_SECCFG_TXUCKEY_DEF | R92C_SECCFG_RXUCKEY_DEF |
-		    R92C_SECCFG_TXENC_ENA | R92C_SECCFG_RXDEC_ENA |
+		    R92C_SECCFG_TXENC_ENA |
 		    R92C_SECCFG_MC_SRCH_DIS;
 		break;
 	case RTWN_CRYPTO_FULL:
@@ -3280,7 +3281,10 @@ rtwn_r21au_rx_next(struct rtwn_softc *sc, const uint8_t *buf, int len, int *used
 		*c2h = 1;
 		return (NULL);
 	}
-	if (rxdw0 & (RTWN_RXDW0_CRCERR | RTWN_RXDW0_ICVERR))
+	if (rxdw0 & RTWN_RXDW0_CRCERR)
+		return (NULL);
+	/* nbt_wifi: with a key in the chip these come too (R92C_RCR_AICV): the caller tries and counts them */
+	if ((rxdw0 & RTWN_RXDW0_ICVERR) && sc->sc_hwcrypto == RTWN_CRYPTO_SW)
 		return (NULL);
 	if (infosz != 0 && (rxdw0 & RTWN_RXDW0_PHYST)) {
 		/* r88e_get_rssi_ofdm(): sig_qual, the PHY status' fifth byte */
@@ -3305,6 +3309,205 @@ rtwn_r21au_stop(struct rtwn_softc *sc)
 	sc->sc_flags &= ~(RTWN_STARTED | RTWN_RUNNING | RTWN_FW_LOADED);
 	sc->fwver = 0;
 	sc->cur_bcnq_id = RTWN_VAP_ID_INVALID;
+	if (!sc->gone && sc->hwkey != RTWN_HWKEY_NONE) {
+		/* nothing more goes out (as r21a_power_off() does it), so the key can go without waiting */
+		if (rtwn_write_1(sc, R92C_TXPAUSE, R92C_TX_QUEUE_ALL) == 0)
+			rtwn_r21au_key_del(sc, 1);
+	}
 	if (!sc->gone)
 		r21a_power_off(sc);
+}
+
+/* ---- the station's key in the chip ---- */
+
+/* The station's place in the key memory (CAM). FreeBSD's RTWN_CRYPTO_PAIR starts at 0 on this chip, Linux's rtw88 at 4
+ * (0 to 3 are for its group keys). 0 it is, with FreeBSD's flags for it: should the chip take the "default key" of the
+ * frame's key id (0) instead of the one with the station's address, it is the same entry. */
+#define RTWN_KEY_ENTRY	0
+
+/* rtwn_cam_write() */
+static int
+rtwn_cam_write(struct rtwn_softc *sc, uint32_t addr, uint32_t data)
+{
+	int error;
+
+	error = rtwn_write_4(sc, R92C_CAMWRITE, data);
+	if (error != 0)
+		return (error);
+	error = rtwn_write_4(sc, R92C_CAMCMD,
+	    R92C_CAMCMD_POLLING | R92C_CAMCMD_WRITE |
+	    SM(R92C_CAMCMD_ADDR, addr));
+
+	return (error);
+}
+
+/* The chip decrypts what it receives (rx) or leaves it as it came; it encrypts what is marked for it either way, so
+ * that nothing marked goes out in the clear. With rx also the frames whose MIC the chip finds wrong come up: neither
+ * FreeBSD nor Linux asks for them, but without them nobody would see that the chip's decryption does not work. */
+static int
+rtwn_seccfg_pair(struct rtwn_softc *sc, int rx)
+{
+	int error;
+
+	if (rx) {
+		sc->hwkey_rx = 1;
+		error = rtwn_write_4(sc, R92C_RCR, sc->rcr | R92C_RCR_AICV);
+		if (error != 0)
+			return (error);
+	}
+	error = rtwn_write_2(sc, R92C_SECCFG,
+	    R92C_SECCFG_TXUCKEY_DEF | R92C_SECCFG_RXUCKEY_DEF |
+	    R92C_SECCFG_TXENC_ENA | (rx ? R92C_SECCFG_RXDEC_ENA : 0) |
+	    R92C_SECCFG_MC_SRCH_DIS);
+	if (error != 0 || rx)
+		return (error);
+	error = rtwn_write_4(sc, R92C_RCR, sc->rcr);
+	if (error == 0)
+		sc->hwkey_rx = 0;
+	return (error);
+}
+
+/* Linux's __rtw_mac_flush_prio_queue(), one look: 1 while pages of the best-effort data's queue are in use, 0 when all
+ * are free, -1 on an error. The queue by r92cu_set_qmap(): low with three pipes or more, normal with two, else high. */
+static int
+rtwn_be_waiting(struct rtwn_softc *sc)
+{
+	const uint16_t rsvd = sc->ntx >= 3 ? R92C_RQPN + 1 :
+	    sc->ntx == 2 ? R92C_RQPN_NPQ : R92C_RQPN;
+	const uint16_t avail = sc->ntx >= 3 ? R92C_FIFOPAGE + 1 :
+	    sc->ntx == 2 ? R92C_RQPN_NPQ + 1 : R92C_FIFOPAGE;
+	uint8_t r, a;
+
+	if (rtwn_usb_read_region_1(sc, rsvd, &r, 1) != 0 ||
+	    rtwn_usb_read_region_1(sc, avail, &a, 1) != 0)
+		return (-1);
+	return (r != a);
+}
+
+/* rtwn_key_del_cb(), but not before the frames sent for the key are out: FreeBSD does not wait, Linux waits up to
+ * 100 ms and then goes on. A frame marked for encryption must not find the key gone. */
+int
+rtwn_r21au_key_del(struct rtwn_softc *sc, int now)
+{
+	const long long t = rtwn_now_ms();
+	int i, error;
+
+	if (sc->hwkey == RTWN_HWKEY_NONE)
+		return (0);
+	if (sc->hwkey == RTWN_HWKEY_READY) {
+		sc->hwkey = RTWN_HWKEY_LEAVING;
+		sc->hwkey_out_ms = t;
+	}
+	if (sc->hwkey_rx) {
+		error = rtwn_seccfg_pair(sc, 0);
+		if (error != 0)
+			return (error);
+	}
+	if (!now && sc->hwkey_tx_ms != 0) {
+		if (t - sc->hwkey_tx_ms < RTWN_KEY_REST_MS)
+			return (EBUSY);
+		if (t - sc->hwkey_out_ms < RTWN_KEY_DRAIN_MS) {
+			i = rtwn_be_waiting(sc);
+			if (i != 0)
+				return (i < 0 ? EIO : EBUSY);
+		}
+	}
+	/* CTL0 first: without its valid bit the entry is not used */
+	error = rtwn_cam_write(sc, R92C_CAM_CTL0(RTWN_KEY_ENTRY), 0);
+	if (error == 0)
+		error = rtwn_cam_write(sc, R92C_CAM_CTL1(RTWN_KEY_ENTRY), 0);
+	/* Clear key. */
+	for (i = 0; error == 0 && i < 4; i++)
+		error = rtwn_cam_write(sc, R92C_CAM_KEY(RTWN_KEY_ENTRY, i), 0);
+	if (error != 0)
+		return (error);
+	sc->hwkey = RTWN_HWKEY_NONE;
+	sc->hwkey_tx_ms = 0;
+	return (0);
+}
+
+/* rtwn_key_set_cb0() for a pairwise CCMP key; every error counts, and a slow bus ends it too (the caller holds its lock) */
+int
+rtwn_r21au_key_set(struct rtwn_softc *sc, const uint8_t mac[IEEE80211_ADDR_LEN],
+    const uint8_t tk[16])
+{
+	const long long t = rtwn_now_ms();
+	struct {
+		uint32_t addr, data;
+	} cam[8];
+	int i, error;
+
+	if (sc->sc_hwcrypto != RTWN_CRYPTO_PAIR || sc->gone)
+		return (ENXIO);
+	/* An old key goes without waiting: the handshake for the new one went out through the same queue, behind every
+	 * frame sent for the old one, and the station has answered it. */
+	error = rtwn_r21au_key_del(sc, 1);
+	if (error != 0)
+		return (error);
+
+	/* Clear high bits. */
+	cam[0].addr = R92C_CAM_CTL6(RTWN_KEY_ENTRY);
+	cam[0].data = 0;
+	cam[1].addr = R92C_CAM_CTL7(RTWN_KEY_ENTRY);
+	cam[1].data = 0;
+	/* Write key. */
+	for (i = 0; i < 4; i++) {
+		cam[2 + i].addr = R92C_CAM_KEY(RTWN_KEY_ENTRY, i);
+		cam[2 + i].data = le32dec(&tk[i * 4]);
+	}
+	/* Write CTL0 last since that will validate the CAM entry. */
+	cam[6].addr = R92C_CAM_CTL1(RTWN_KEY_ENTRY);
+	cam[6].data = le32dec(&mac[2]);
+	cam[7].addr = R92C_CAM_CTL0(RTWN_KEY_ENTRY);
+	cam[7].data = SM(R92C_CAM_ALGO, R92C_CAM_ALGO_AES) |
+	    SM(R92C_CAM_KEYID, 0) |
+	    SM(R92C_CAM_MACLO, (uint32_t)le16dec(&mac[0])) |
+	    R92C_CAM_VALID;
+
+	sc->hwkey = RTWN_HWKEY_LEAVING;	/* till all of it is in */
+	sc->hwkey_out_ms = t;
+	for (i = 0; error == 0 && i < 8; i++) {
+		error = rtwn_cam_write(sc, cam[i].addr, cam[i].data);
+		if (error == 0 && rtwn_now_ms() - t > RTWN_KEY_SET_MS)
+			error = ETIMEDOUT;
+	}
+	if (error == 0)
+		error = rtwn_seccfg_pair(sc, 1);
+	if (error != 0)
+		return (error);
+	sc->hwkey = RTWN_HWKEY_READY;
+	return (0);
+}
+
+/* r12a_fill_tx_desc(): the cipher bits of a frame whose key is in the chip; pktlen stays the length handed over
+ * (without the MIC, which the chip adds), as FreeBSD and Linux have it */
+int
+rtwn_r21au_tx_desc_ccmp(struct rtwn_softc *sc, uint8_t *desc)
+{
+	struct r12a_tx_desc *txd = (struct r12a_tx_desc *)desc;
+	struct rtwn_tx_desc_common *common = (struct rtwn_tx_desc_common *)desc;
+	uint16_t sum = 0;
+	int i;
+
+	if (sc->hwkey != RTWN_HWKEY_READY)
+		return (-1);
+	txd->txdw1 |= htole32(SM(R12A_TXDW1_CIPHER, R12A_TXDW1_CIPHER_AES));
+	common->txdw7.usb_checksum = 0;
+	for (i = 0; i < 32 / 2; i++)
+		sum ^= le16dec(desc + 2 * i);
+	common->txdw7.usb_checksum = htole16(sum);
+	sc->hwkey_tx_ms = rtwn_now_ms();
+	return (0);
+}
+
+/* FreeBSD takes a protected frame with a cipher in its descriptor for decrypted, Linux also wants "software decryption"
+ * (SWDEC) clear; here both, and the cipher has to be CCMP's */
+int
+rtwn_r21au_rx_decrypted(const uint8_t *desc)
+{
+	const uint32_t rxdw0 = le32dec(desc);
+
+	return ((rxdw0 & (RTWN_RXDW0_SWDEC | RTWN_RXDW0_ICVERR |
+	    RTWN_RXDW0_CRCERR)) == 0 &&
+	    MS(rxdw0, RTWN_RXDW0_CIPHER) == R92C_CAM_ALGO_AES);
 }
