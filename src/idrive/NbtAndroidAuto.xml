@@ -108,6 +108,7 @@
       <raAction id="906"/>
       <raAction id="909"/>
       <raAction id="3402"/>
+      <raAction id="3405"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
       <raAction id="4169"/>
@@ -187,6 +188,9 @@
       <!-- "Android Auto DPI": the gauge's text ("Android Auto DPI: 150", texts 164 .. 174, plugin) and its value -->
       <textIdModel id="1106" textId="169" preinst="false"/>
       <raGaugeModel id="1107" increment="10" max="200" min="100" value="150"/>
+      <!-- "Touchpad sensitivity": the gauge's text ("Touchpad sensitivity: 50 %", texts 310 .. 320, plugin) and its value -->
+      <textIdModel id="3406" textId="315" preinst="false"/>
+      <raGaugeModel id="3407" increment="10" max="100" min="0" value="50"/>
       <!-- About (2026-12-06): title, the grey header, the slot lines (raDataModel: free text from the plugin, as BMW's own
            pages fill "BT Name:"), the button and page 53's question (the plugin sets slot A's or B's text, 150 / 151
            and 152 / 153) -->
@@ -512,6 +516,8 @@
           <checkbox id="908" action="909" model="910" text="Use controller touchpad in CarPlay / Android Auto"/>
           <!-- touch-cursor: the same, over Android Auto / CarPlay instead of the gestures. CarPlay: from the next connection (nbt_carplay) -->
           <checkbox id="3401" action="3402" model="3403" text="Touchpad moves a cursor (iPhone: after reconnect)"/>
+          <!-- touch-sensitivity: how far the cursor and two fingers go, text by the value; greyed out without the cursor -->
+          <gauge action="3405" id="3404" model="3407" textModel="3406"/>
           <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>

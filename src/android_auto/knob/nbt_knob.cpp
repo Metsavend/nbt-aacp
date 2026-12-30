@@ -30,8 +30,9 @@
 //   fkt C30  0x80 = one step up, 0x7e = one step down, 0x7f = no step (also sent with every press)
 //   fkt C31  01 pressed, 00 released
 // Startup NEXT (user 2026-11-17: once per start, Android Auto skipped to the next song; knob.log of that boot showed one
-// WHEEL_UP ~30-60 s after start with nobody touching the roller): only 0x80 / 0x7e count as one step (before, any value
-// above / below 0x7f did). That status report is ff, 40-90 s after start, in every tester's knob.log we have (2026-12-15).
+// WHEEL_UP ~30-60 s after start with nobody touching the roller). That status report is ff, 40-90 s after start, in every
+// tester's knob.log we have (2026-12-15): no step. A quick turn is one message with its steps, 0x7f + up / - down: 7b..83 in
+// two knob.logs of 2026-12-29 (discussion 480, PR 313), thirty 81 in a row while scrolling up; at most 8 are taken.
 // The raw value is logged. The first C30 is no longer skipped as a baseline: in two logs it was a real turn (7e;
 // discussion 71, and jacksonattwood's in discussion 58, where the cluster then showed the HMI's empty list).
 // Phone list (user 2026-11-17: the roller also skipped songs while scrolling the contact list opened with the steering
@@ -294,6 +295,14 @@ bool cursorPage(bool shown) {
         }
     }
     int speed = 100;
+    const int sens = on ? open(CURSOR_PKG "touch-sensitivity", O_RDONLY) : -1;   // none: 50 %
+    if (sens >= 0) {
+        char b[8] = "";
+        const ssize_t n = read(sens, b, sizeof(b) - 1);
+        b[n > 0 ? n : 0] = 0;
+        close(sens);
+        if (*b >= '0' && *b <= '9') speed = nbt::PadCursor::speedOf(atoi(b));
+    }
     if (const char* p = strstr(set, "speed=")) speed = atoi(p + 6);
     const bool focus = !cp && strstr(set, "focus=1") != NULL;
     char side[8] = "";
@@ -626,11 +635,12 @@ void wheelValue(uint16_t fkt, uint8_t v) {
         printf("[Wheel] %s %02x: phone list open, not for the phone\n", fkt == 0xC30 ? "roller" : "push", v);
         return;
     }
-    // one step (up 0x80, down 0x7e) and the short push (on its release) go to the cluster's lists (kl, main thread),
+    // the steps (up above 0x7f, down below) and the short push (on its release) go to the cluster's lists (kl, main thread),
     // which also send the media keys
     if (fkt == 0xC30) {
-        if (v != 0x80 && v != 0x7e && v != 0x7f) printf("[Wheel] roller value %02x: not one step, ignored\n", v);
-        if (v == 0x80 || v == 0x7e) kl::event(kl::kTurn, v == 0x7e ? 1 : -1);
+        const int steps = 0x7f - v;
+        if (abs(steps) > 8) printf("[Wheel] roller value %02x: no steps, ignored\n", v);
+        else if (steps) kl::event(kl::kTurn, steps);
     } else {
         // roller push (car 2026-11-23: 01 pressed, 00 released, 3.4 s apart when held; the roller reports 7f once a
         // second meanwhile). Short: on the release, at once (user 2026-12-03: no double push any more, so no wait for
@@ -2542,7 +2552,7 @@ void voiceIfNeeded() {
 // Call end (user 2026-11-20: an incoming call paused the music, picking it up played it again; it must stay paused
 // until the call is over). Ringing and talking need not be one unbroken connection 090 in the table. So the call ends
 // only once the table has had no call connection and no other interrupting connection (not a main source, not our b8)
-// for 2 s; the [Source] table lines show what the car did.
+// for 2 s (one that was there before the call does not count); the [Source] table lines show what the car did.
 long long g_callGoneMs = 0;                    // under g_voiceMx: the call connection left the table (0 = still there)
 // CarPlay (user 2026-12-01): the iPhone's own calls are left to the iPhone (it pauses and resumes its music itself);
 // only another phone's call on the car's telephone pauses CarPlay's music. Which one it is: the iPhone's call state
@@ -2873,6 +2883,10 @@ void onSource(const nbt::most::View& m, void*) {
     // traffic announcement), 04 muted by an interrupting connection
     int s = -2, aux = -1, other = -1, call = -1;
     bool interrupting = false, micBusy = false, ring093 = false, call090 = false;
+    // the last table without a call: what is in it does not hold the call (samcastello-png's F11, discussion 480: 014, 08d, 013
+    // and 120 are always there, so its first call never ended and the roller stayed iDrive's)
+    static uint8_t noCall[2 + 3 * 8];
+    static size_t noCallLen = 0;
     unsigned foreign = 0;   // the CarPlay-only call mode's guard: a telephone connection not ours
     for (size_t i = 2; i + 2 < (size_t)m.len && i < 2 + 3 * 8; i += 3) {
         const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
@@ -2886,7 +2900,13 @@ void onSource(const nbt::most::View& m, void*) {
         if (call < 0 && isCallConnection(id) && !ours) call = (int)id;
         if (isBmwMicConnection(id)) micBusy = true;
         if (isBmwMicConnection(id) && !ours && !foreign) foreign = id;
-        if (!isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
+        bool before = false;
+        for (size_t k = 2; k + 2 < noCallLen; k += 3) before |= noCall[k] == m.data[i] && noCall[k + 1] == m.data[i + 1];
+        if (!before && !isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
+    }
+    if (call < 0 && !g_callActive) {
+        noCallLen = m.len < sizeof(noCall) ? m.len : sizeof(noCall);
+        memcpy(noCall, m.data, noCallLen);
     }
     g_telForeign = foreign;
     g_telRing.inTable = ring093;
@@ -4059,11 +4079,11 @@ void listFile(bool open) {
 void show(nbt::most::Client& most, const char* why) {
     List& c = g_cur;
     c.id = newId();
+    c.sentMs = nowMs();   // before it goes: a list of the HMI's that comes meanwhile is over it (step sends ours again)
     send(most, kombi::kContent, kombi::content(c.id, c.rows), 1);
     send(most, kombi::kPosition, kombi::position(c.id, (unsigned)c.rows.size(), c.active, c.focus), 0);
     send(most, kombi::kInfo, kombi::info(c.id, c.info), 0);
     listFile(true);
-    c.sentMs = nowMs();
     std::string t;
     if (c.kind == kSongs) {   // not the titles: testers post the log
         char b[64];
@@ -4430,15 +4450,18 @@ void callAgain(nbt::most::Client& most, const char* why) {
     show(most, why);
     if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;
 }
-// dir +1 a step down (0x7e: the focus one row down), -1 up. In a list (the track list too, user 2026-12-03) it moves
+// steps: down (each moves the focus one row down), negative up. In a list (the track list too, user 2026-12-03) it moves
 // the focus. With none open (or "Call ended"): the track list with the focus on the arrow of that direction (up:
 // next, the top row; down: previous, the bottom one), no skip (user 2026-12-04: a turn is a glance at the title; a
 // push on the arrow skips). CarPlay and Android Auto alike (user 2026-12-04); an Android Auto phone that has sent no
 // title yet: the skip at once, as before (trackList).
-void onTurn(nbt::most::Client& most, int dir) {
+void onTurn(nbt::most::Client& most, int steps) {
+    const int dir = steps > 0 ? 1 : -1;
     if (g_cur.kind != kNone && g_cur.kind != kEnded) {
-        if (g_cur.kind == kSongs) songMove(most, dir);
-        else if (moveFocus(dir)) position(most);
+        for (; steps; steps -= dir) {
+            if (g_cur.kind == kSongs) songMove(most, dir);
+            else if (moveFocus(dir)) position(most);
+        }
         extend();
         return;
     }
@@ -4554,6 +4577,9 @@ void step(nbt::most::Client& most) {
     hmiClosed = g_hmiClosed;
     pthread_mutex_unlock(&g_mx);
     const long long now = nowMs();
+    static long long hmiSeen = 0;
+    if (hmi != hmiSeen) printf("[Cluster] the HMI's own list %s, %lld ms ago\n", hmiClosed ? "closed" : "sent", now - hmi);
+    hmiSeen = hmi;
     // the HMI's notifications: asked for until it answers (it sends its lists' state at once), again every 10 s (car
     // 2026-12-03: asked once at start, right after boot, the HMI's "Connect telephone" stayed over ours)
     if (!heard && now >= g_subscribeAt) {

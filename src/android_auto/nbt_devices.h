@@ -32,7 +32,8 @@
  * its way to our Wi-Fi: native_service runs Android Auto instead of CarPlay; oneplus_native removes it when it came */
 #define NBT_AA_PHONE "/fs/ram3/nbt-aa-wireless-phone"
 /* there while nbt_btlink is allowed to accept AAW requests and poll/open iAP1 (native_service); absent = passive SDP mode
- * where AAW remains registered for Samsung/One UI pairing and reconnect discovery without opening iAP1 */
+ * where AAW is registered for Samsung/One UI pairing and reconnect discovery without opening iAP1. Passive only from its
+ * start on: native_service ends it when wireless stops, and starts it again */
 #define NBT_BTLINK_ACTIVE "/fs/ram3/nbt-btlink-active"
 #define NBT_USB_ID_MAX 64
 #define NBT_NAME_MAX 64

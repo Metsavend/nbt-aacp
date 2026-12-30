@@ -154,9 +154,9 @@ const int kHudElemCount=sizeof(kHudElements)/sizeof(kHudElements[0]);
 const unsigned kHudElemList=4510, kHudElemListModel=4511, kHudElemListAction=4512;
 // rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the
 // telephone is always kept (the CarPlay-only call mode only), "Show speed limit" while the directions are off, Dead
-// reckoning without the car's GPS
+// reckoning without the car's GPS, the touchpad's sensitivity without its cursor
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false}};
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false},{3404,kFlagTouchCursor,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
@@ -279,7 +279,7 @@ const int kGainMin=-24, kGainStep=3;
 const char* const kGainLive="/fs/ram3/nbt-aa-gain";
 // "Navigation gain" (Sound): separate relative gain for navigation/guidance prompts (-24 .. +24 dB, live via RAM)
 const Choice kNavGain={"nav-gain","Navigation gain",17,8,0,0,false,kGainValues,0,0,0};
-const unsigned kNavGainAction=4521, kNavGainChangeAction=4524, kNavGainModel=4523, kNavGainTextModel=4522, kNavGainText=320;
+const unsigned kNavGainAction=4521, kNavGainChangeAction=4524, kNavGainModel=4523, kNavGainTextModel=4522, kNavGainText=340;
 const char* const kNavGainLive="/fs/ram3/nbt-aa-nav-gain";
 // "Android Auto DPI" (Developer Options, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
 // Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
@@ -296,6 +296,13 @@ const unsigned kDpiAction=1105, kDpiModel=1107, kDpiTextModel=1106, kDpiText=164
 const int kDpiMin=100, kDpiStep=10;
 const char* const kDpiBoot="/fs/ram3/nbt-aa-dpi-boot";
 const char* const kReconnectFile="/fs/ram3/nbt-aa-reconnect";   // native_service: end the session, connect again
+// "Touchpad sensitivity" (Interaction, user 2026-12-30): a gauge (component 3404) as the DPI's, only with "Touchpad moves a
+// cursor". raGaugeModel 3407: 0 .. 100 %, increment 10; raAction 3405; text model 3406 (texts 310 .. 320). The package file
+// touch-sensitivity, none for 50; nbt_knob reads it each time the picture is shown (PadCursor::speedOf)
+const char* const kPadValues[]={"0","10","20","30","40","50","60","70","80","90","100"};
+const Choice kPad={"touch-sensitivity","Touchpad sensitivity",11,5,0,0,false,kPadValues,0,0,0};
+const unsigned kPadAction=3405, kPadModel=3407, kPadTextModel=3406, kPadText=310;
+const int kPadMin=0, kPadStep=10;
 // a gauge's value to its step: clamped to the gauge, then the nearest step
 static inline int gaugeStep(int v,int min,int step,int n) {
     const int max=min+(n-1)*step;
@@ -446,6 +453,7 @@ static inline bool resetAll() {
     ramFile(kGainLive,false);
     pkgPath(kNavGain.file,path,sizeof(path));unlink(path);
     ramFile(kNavGainLive,false);
+    pkgPath(kPad.file,path,sizeof(path));unlink(path);
     const Choice dpi=dpiChoice();
     const int before=choiceGet(dpi);
     pkgPath(kDpi.file,path,sizeof(path));unlink(path);

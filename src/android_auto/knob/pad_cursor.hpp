@@ -3,7 +3,7 @@
 // (test_pad_cursor_host.cpp).
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// CAR-INPUT(touch-cursor): two fingers not tried in a car yet; the letters (C45) are known from an i3 only.
+// CAR-INPUT(touch-cursor): CarPlay not tried in a car yet. The letters (C45) come from an NBT's controller too (F10, F31: discussions 207, 16).
 // The pad's messages: touchpad.hpp (C44: two samples of one finger every 80 ms; the lift comes late or not at all, so
 // kSilenceMs without a sample is one).
 //   finger moving           the cursor comes in the middle of the picture and moves by as much as the finger does
@@ -24,6 +24,9 @@
 // "focus" (a test, off): the cursor's place also goes to the phone as a finger on its touch pad (absolute positions), for
 // the phone's own highlight to follow it. Car 2026-12-29: it takes them as swipes, the highlight runs from button to
 // button, and Waze's keyboard went away.
+// The pad tells of two places every 80 ms, both at once. Sent on like that, the phone got one step in 80 ms (its session
+// keeps the last of two moves): every finger on the screen goes the way in four steps of 20 ms instead (part()).
+// On the screen all is 1:1: a finger dragged over half the picture's height takes the content along by as much.
 // The phone gets what was put down lifted again in every case: finish().
 #ifndef NBT_PAD_CURSOR_HPP
 #define NBT_PAD_CURSOR_HPP
@@ -54,15 +57,19 @@ public:
         focus_ = focus;
         barRight_ = barRight;
     }
+    // "Touchpad sensitivity" in Settings, 0 .. 100 %: half as far at 0, as it was at 50, twice as far at 100
+    static int speedOf(int percent) { return (int)(100 * pow(2.0, (clamp(percent, 0, 100) - 50) / 50) + 0.5); }
     bool visible() const { return visible_; }
     bool pressed() const { return push_ || pan_ || pinch_; }
-    int x() const { return (int)(cx_ + 0.5); }
-    int y() const { return (int)(cy_ + 0.5); }
+    // while it holds something: where the phone has the finger
+    int x() const { return (int)((push_ && !tapUntil_ ? sx_ : cx_) + 0.5); }
+    int y() const { return (int)((push_ && !tapUntil_ ? sy_ : cy_) + 0.5); }
 
     // one C44; what the phone gets is added to out, a line each ("T <surface> <action> <index> <n> <x> <y> [<x> <y>]")
     void feed(const uint8_t* d, size_t n, long long ms, std::string& out) {
         if (n < 13 || d[0] == seq_) return;    // the same message again
         seq_ = d[0];
+        now_ = ms;
         sample(d + 1, ms - 40, out);
         sample(d + 7, ms, out);
     }
@@ -70,6 +77,7 @@ public:
     // one C43
     void gesture(const uint8_t* d, size_t n, long long ms, std::string& out) {
         if (n < 11) return;
+        now_ = ms;
         const bool end = d[5] == 4;
         if (grab_ == kHeld) {                  // a drag is one until its finger is lifted
             if (d[10] < 2 && end && ms - start_ >= 200) { lift(ms, out); spent_ = true; }
@@ -77,18 +85,21 @@ public:
         }
         if (d[10] < 2) {                       // an end while there are two: the first finger's own drag, before the second
             if (d[5] != 1) return;
-            if (two_) endTwo(out);
+            if (two_) endTwo();
             if (tapAt_ && tapAt_ < ms + 120) tapAt_ = ms + 120;    // a finger again: its place comes in a moment
             return;
         }
         gestAt_ = ms;
-        if (end) { if (two_) endTwo(out); return; }
+        if (end) { if (two_) endTwo(); return; }
         if (!two_ || d[5] == 1) {              // a second finger is there, or both came anew
+            settle(out);
             if (!two_) {
                 padUp(out);
                 if (down_ && moving_ && !push_ && ms - start_ < kLateSecond) { cx_ = tx_; cy_ = ty_; }   // the first one's slip
             }
             two_ = true;
+            twoAt_ = ms;
+            told_ = 0;                         // this message is no news of the scale
             spent_ = tap_ = moving_ = false;
             tapAt_ = 0;
             grab_ = kNoGrab;
@@ -99,15 +110,16 @@ public:
         }
         if (d[0] != 5 && d[0] != 6) return;
         scale_ = (d[7] ? d[7] : 1) * 100 / base_;
+        if (ms > twoAt_ + 40) ++told_;         // each comes twice
         if (mode_ == kOpen && (scale_ >= kApart || scale_ <= kTogether)) {
             mode_ = kZoom;
             if (!visible_) show();
-            zoomed_ = 100;
+            endPan(out);
+            endPinch(out);
+            had_ = 1;
         }
-        if (mode_ == kZoom) {                  // 1.25 on the phone for each 1.17 on the small pad (1.12 was a little too much: car 2026-12-29)
-            for (; scale_ >= zoomed_ * 1.17; zoomed_ *= 1.17) zoom(true, 1, ms, out);
-            for (; scale_ <= zoomed_ / 1.17; zoomed_ /= 1.17) zoom(false, 1, ms, out);
-        }
+        else if (down_ && last_ >= twoAt_ && !spent_) slide(ms, out);
+        if (mode_ == kZoom) zoomTo(pow(scale_ / 100.0, 1.42), ms, out);   // 1.25 for each 1.17 on the small pad (car 2026-12-29)
     }
     bool twoFingers() const { return two_; }
 
@@ -117,6 +129,7 @@ public:
         tapAt_ = 0;
         mode_ = kNothing;
         knob_ = ms;
+        settle(out);
         if (tapUntil_) {                       // pushed while a tap is still down: the knob's from now on
             tapUntil_ = 0;
             cx_ = ax_; cy_ = ay_;
@@ -125,8 +138,7 @@ public:
         grab_ = kNoGrab;                       // a drag's finger is the knob's from now on
         if (!down) {
             if (!push_) return false;
-            push_ = false;
-            line(out, kScreen, kUp, 0, 1, x(), y());
+            pushUp(out);
             moved_ = ms;
             return true;
         }
@@ -135,8 +147,8 @@ public:
         endPinch(out);
         endPan(out);
         padUp(out);        // a finger on both at once is nothing a car sends
-        steps_ = 0;
         push_ = true;
+        sx_ = cx_; sy_ = cy_;
         slop_ = kDragFrom;
         bx_ = lx_; by_ = ly_;
         line(out, kScreen, kDown, 0, 1, x(), y());
@@ -147,6 +159,7 @@ public:
     // turned: the phone's turn, never a finger on the screen (it was the zoom, and clicked: car 2026-12-29); true = swallowed
     bool turn(int delta, long long ms, std::string& out) {
         tap_ = false;
+        settle(out);
         if (!delta || (push_ && !tapUntil_)) { knob_ = ms; tapAt_ = 0; mode_ = kNothing; return true; }   // turned while pushed
         otherKey(ms, out);
         return false;
@@ -164,10 +177,10 @@ public:
 
     // every ~20 ms: the zoom's fingers, a finger that left the pad, the 5 s
     void tick(long long ms, std::string& out) {
-        if (pinch_ && ms - pinchAt_ >= kPinchMs) {
-            pinchAt_ = ms;
-            stepPinch(ms, out);
-        }
+        now_ = ms;
+        if (pinch_ || again_) stepPinch(ms, out);
+        stepPan(ms, out);
+        stepPush(ms, out);
         if (tapUntil_ && ms >= tapUntil_) {
             pushUp(out);
         }
@@ -176,7 +189,7 @@ public:
             if (visible_ && !pinch_) tapDown(ms, out);
         }
         if (down_ && ms - last_ >= (grab_ == kHeld ? (int)kGrabSilenceMs : tap_ ? (int)kTapSilenceMs : (int)kSilenceMs)) lift(ms, out);
-        if (two_ && ms - (last_ > gestAt_ ? last_ : gestAt_) >= kTwoSilenceMs) endTwo(out);   // its end was lost
+        if (two_ && ms - (last_ > gestAt_ ? last_ : gestAt_) >= kTwoSilenceMs) endTwo();   // its end was lost
         if (visible_ && !push_ && !pinch_ && ms - moved_ >= kHideMs) hide(out);
     }
 
@@ -194,7 +207,6 @@ public:
         tap_ = false;
         tapAt_ = 0;
         grab_ = kNoGrab;
-        steps_ = 0;
     }
 
     // C45, the controller's own handwriting recognition: up to 6 letters, the best first, two in a message (as recorded
@@ -229,7 +241,7 @@ private:
            kRawMax = 4095,
            kQuietMs = 800 };     // so long after the knob was turned, tilted or pushed without a cursor, a finger that
                                  // slides over the pad while the hand works the knob brings none up
-    enum { kPinchMs = 20, kPinchHoldMs = 160, kMaxSteps = 12,
+    enum { kStepMs = 20, kGlideMs = 60, kPinchHoldMs = 60,
            kNear = 110, kFar = 235,   // each finger from the middle. Android zooms only while they are 25 to 27 mm apart
                                       // or more (ScaleGestureDetector), 150 px at 140 dpi: 80 px was a tap (car
                                       // 2026-12-29); a pinch that worked in a Supra began at 276 (NBT-AAD's test_touch)
@@ -237,24 +249,32 @@ private:
     // Two fingers that slide do not keep their distance: in the F10's recording it changed by 19 % over a slide of 450 units
     // and more, while a pinch had 24 % after 300 and 35 % after 530
     enum { kApart = 128, kTogether = 76,   // percent: zoom
-           kSlideFrom = 450,          // pad units, and 20 for each percent: a slide (F10 25 and more, its pinches 15 at most)
+           kSlideSoon = 280, kSlideFrom = 450,          // pad units, and 20 for each percent: a slide (F10 25 and more, its pinches 15 at most)
            kApartMs = 500,            // so soon after two fingers no tap: they are not lifted at once
-           kPanJump = 45,             // picture: a drag's first step. 24 and an end after 40 ms may be a tap to the phone
+           kPanJump = 45,             // picture: a drag is never shorter. 24 and an end after 40 ms may be a tap to the phone
+           // a click is what an app makes of a short way (car 2026-12-30, the app menu, mostly at the edges):
+           kPanLeast = 90,            // so far at least before it is lifted
+           kPanRoom = 200,            // so far it can go from where it comes down
+           kPanInX = 110, kPanInY = 100,   // it comes down so far off the edges, where the buttons are
+           kPanSide = 28,             // aside with the first step, more than Android's slop
+           kPanHoldMs = 60,           // still before it is lifted: Android takes 40 ms for a stop
+           kPanAgain = 50,            // so much is left to go, or it does not come down again from the other side
+           kPinchLeast = 37,          // each of the zoom's two; 22 px of it up or down
            kJump = 900,               // more in 40 ms is the other finger's place
            kLateSecond = 400, kTwoSilenceMs = 800 };
     enum Mode { kNothing, kOpen, kZoom, kSlide };   // two fingers: ignored, not settled, settled
     enum Grab { kNoGrab, kArmed, kHeld };           // the finger after a tap: there, dragging
 
     void clear() {
-        visible_ = down_ = moving_ = push_ = tap_ = pinch_ = fresh_ = zoomIn_ = padDown_ = false;
+        visible_ = down_ = moving_ = push_ = tap_ = pinch_ = again_ = padDown_ = false;
         two_ = spent_ = false;
-        mode_ = kNothing; scale_ = 100; zoomed_ = 100; gestAt_ = -kApartMs;
-        pan_ = wrap_ = false; fx_ = fy_ = 0; grab_ = kNoGrab; grabEnd_ = -kApartMs;
-        seq_ = -1;
-        lx_ = ly_ = bx_ = by_ = slop_ = steps_ = padX_ = padY_ = 0;
-        cx_ = tx_ = kW / 2; cy_ = ty_ = kH / 2; half_ = goal_ = px_ = py_ = 0;
+        mode_ = kNothing; scale_ = 100; had_ = ratio_ = 1; gestAt_ = -kApartMs;
+        pan_ = wrap_ = panEnd_ = letGo_ = panEdge_ = false; sideX_ = sideY_ = 0; now_ = panStill_ = sideEnd_ = 0; fx_ = fy_ = ox_ = oy_ = gx_ = gy_ = ux_ = uy_ = sx_ = sy_ = 0; grab_ = kNoGrab; grabEnd_ = -kApartMs;
+        seq_ = -1; told_ = 0;
+        lx_ = ly_ = bx_ = by_ = slop_ = padX_ = padY_ = 0;
+        cx_ = tx_ = kW / 2; cy_ = ty_ = kH / 2; half_ = goal_ = from_ = reach_ = px_ = py_ = 0;
         tapAt_ = 0; ax_ = ay_ = 0; base_ = 100;
-        last_ = moved_ = pinchAt_ = pinchStill_ = quiet_ = start_ = tapUntil_ = 0;
+        twoAt_ = glide_ = zoomGlide_ = last_ = moved_ = pinchStill_ = quiet_ = start_ = tapUntil_ = 0;
         knob_ = -kAfterKnobMs;
     }
     static double clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -280,6 +300,7 @@ private:
         }
         if (!down_ || s[5] || ms - last_ >= kSilenceMs) {   // a touch begins
             lift(ms, out);
+            settle(out);
             down_ = true;
             start_ = ms;
             tap_ = visible_ && (!push_ || tapUntil_) && !pinch_ && ms - knob_ >= kAfterKnobMs && ms - gestAt_ >= kApartMs;
@@ -308,8 +329,14 @@ private:
             tap_ = false;
             moving_ = push_ = true;
             slop_ = 0;
-            cx_ = ax_; cy_ = ay_;
-            jump(cx_, cy_, x - bx_, by_ - y, 4, kW - 5, 4, kH - 5, out);
+            {   // a first step of kPanJump, from further back where the edge is too near
+                const double ex = x - bx_, ey = by_ - y, n = sqrt(ex * ex + ey * ey), jx = ex / n * kPanJump, jy = ey / n * kPanJump;
+                cx_ = clamp(ax_ + jx, 4, kW - 5); cy_ = clamp(ay_ + jy, 4, kH - 5);
+                sx_ = clamp(cx_ - jx, 4, kW - 5); sy_ = clamp(cy_ - jy, 4, kH - 5);
+            }
+            line(out, kScreen, kDown, 0, 1, this->x(), this->y());
+            glide_ = ms + kGlideMs;
+            stepPush(ms, out);
             moved_ = ms;
             return;
         }
@@ -331,7 +358,7 @@ private:
         cx_ = clamp(cx_ + dx * gain, 0, kW - 1);
         cy_ = clamp(cy_ + dy * gain, 0, kH - 1);
         if (push_ && tapUntil_) return;        // a tap stays where it was
-        if (push_) line(out, kScreen, kMove, 0, 1, this->x(), this->y());
+        if (push_) { glide_ = ms + kGlideMs; stepPush(ms, out); }
         else if (focus_) padMove(out);
     }
     void show() {
@@ -352,85 +379,152 @@ private:
         lx_ = x; ly_ = y;
         last_ = ms;
         if (anew || spent_) return;
-        const double way = sqrt((double)(x - bx_) * (x - bx_) + (double)(y - by_) * (y - by_));
-        if (mode_ == kOpen && !push_ && way >= kSlideFrom && way > 20 * abs(scale_ - 100)) {
-            mode_ = kSlide;
-            wrap_ = false;
-            if (!visible_) show();
-            endPinch(out);                     // a zoom just before, not at its end yet
-            steps_ = 0;
-            panBegin(x - bx_, by_ - y, out);
-            moved_ = ms;
-            return;
-        }
+        if (slide(ms, out)) return;
         if (mode_ != kSlide || push_ || pinch_ || (abs(dx) < kNoise && abs(dy) < kNoise)) return;
         moved_ = ms;
-        if (!pan_) { panBegin(dx, dy, out); return; }
-        const double v = sqrt((double)dx * dx + (double)dy * dy) * 40 / dt;
-        const double gain = (0.12 + 0.12 * clamp((v - 60) / 300, 0, 1)) * speed_ / 100;
-        const double nx = fx_ + dx * gain, ny = fy_ + dy * gain;
-        if (nx < left() || nx > right() || ny < kTop || ny > kH - kTop) {   // at the picture's edge: lifted, with the next
-            endPan(out);                       // move on from the other side
-            wrap_ = true;
-            return;
-        }
-        fx_ = nx; fy_ = ny;
-        line(out, kScreen, kMove, 0, 1, (int)fx_, (int)fy_);
+        const double g = panGain(sqrt((double)dx * dx + (double)dy * dy) * 40 / dt);
+        ox_ += dx * g; oy_ += dy * g;
+        glide_ = ms + kGlideMs;
+        stepPan(ms, out);
     }
+    // is it one? The F10's and the F36's: 30 units and more for a percent, pinches 27 at most by then; a pinch may show in
+    // C44 first, so early only with news of the scale
+    bool slide(long long ms, std::string& out) {
+        const int x = lx_, y = ly_, off = abs(scale_ - 100);
+        const double way = sqrt((double)(x - bx_) * (x - bx_) + (double)(y - by_) * (y - by_));
+        if (mode_ != kOpen || push_ || !((way >= kSlideFrom && way > 20 * off) || (told_ > 0 && way >= kSlideSoon && way > 30 * off))) return false;
+        mode_ = kSlide;
+        wrap_ = false;
+        if (!visible_) show();
+        endPinch(out);                         // a zoom just before, not at its end yet
+        endPan(out);
+        const double g = panGain(way * 40 / (ms > twoAt_ + 40 ? (double)(ms - twoAt_) : 40));
+        ox_ = (x - bx_) * g; oy_ = (by_ - y) * g;          // the way so far counts
+        const double n = sqrt(ox_ * ox_ + oy_ * oy_);
+        if (n < kPanJump) { ox_ *= kPanJump / n; oy_ *= kPanJump / n; }
+        glide_ = ms + kGlideMs;
+        stepPan(ms, out);
+        moved_ = ms;
+        return true;
+    }
+    // picture pixels for a pad unit, by the units in 40 ms: half the pad's height, slowly, is half the picture's
+    double panGain(double v) const { return (0.12 + 0.20 * clamp((v - 60) / 300, 0, 1)) * speed_ / 100; }
     enum { kTop = 12 };
     double left() const { return 20 + (barRight_ ? 0 : bar_); }
     double right() const { return kW - 20 - (barRight_ ? bar_ : 0); }
-    // a finger down at x, y and at once kPanJump on in this direction (from further back where the edge is too near)
-    static void jump(double& x, double& y, double dx, double dy, double x0, double x1, double y0, double y1, std::string& out) {
-        const double n = sqrt(dx * dx + dy * dy), ux = dx / n * kPanJump, uy = dy / n * kPanJump;
-        const double tx = clamp(x + ux, x0, x1), ty = clamp(y + uy, y0, y1);
-        x = clamp(tx - ux, x0, x1); y = clamp(ty - uy, y0, y1);
-        line(out, kScreen, kDown, 0, 1, (int)(x + 0.5), (int)(y + 0.5));
-        x = tx; y = ty;
-        line(out, kScreen, kMove, 0, 1, (int)(x + 0.5), (int)(y + 0.5));
+    // how much of the way left to go now, so that all of it is gone at the glide's end
+    static double part(long long end, long long ms) { return end - ms < kStepMs / 2 ? 1 : (double)kStepMs / (end - ms + kStepMs); }
+
+    // the finger of two that slide: on by its part of ox_, oy_, the way still to go. At the picture's edge it is lifted and
+    // comes down where it began, nothing of the way is lost. Always there, by the cursor and off the edges: from the other
+    // edge it came down on Waze's buttons and the map stood still (car 2026-12-30). It is still for a moment before it is
+    // lifted: let go while it moves, a list runs on for more than a screen (the app menu, the same day)
+    void stepPan(long long ms, std::string& out) {
+        const double n = sqrt(ox_ * ox_ + oy_ * oy_);
+        const bool wide = fabs(ox_) > fabs(oy_);
+        bool first = false;
+        if (!pan_) {
+            if (n < (wrap_ ? kPanAgain : kPanJump - 1)) { if (panEnd_) endPan(out); return; }
+            ux_ = ox_ / n; uy_ = oy_ / n;
+            fx_ = clamp(cx_, left() + kPanInX, right() - kPanInX); fy_ = clamp(cy_, kPanInY, kH - kPanInY);
+            if (wide) fx_ = ox_ > 0 ? clamp(fx_, 0, right() - kPanRoom) : clamp(fx_, left() + kPanRoom, kW);
+            else fy_ = oy_ > 0 ? clamp(fy_, 0, kH - kTop - kPanRoom) : clamp(fy_, kTop + kPanRoom, kH);
+            gx_ = fx_; gy_ = fy_;
+            // the first step goes aside too, the next ones back: over a list that scrolls the other way only, a finger that
+            // stays in the row was a click on it, however far it went (car 2026-12-30)
+            sideX_ = wide ? 0 : fx_ < kW / 2 ? kPanSide : -kPanSide;
+            sideY_ = !wide ? 0 : fy_ < kH / 2 ? kPanSide : -kPanSide;
+            sideEnd_ = ms + kGlideMs + kStepMs;
+            pan_ = first = true;
+            panEdge_ = false;
+            if (wrap_) glide_ = ms + kGlideMs;
+            line(out, kScreen, kDown, 0, 1, (int)(fx_ + 0.5), (int)(fy_ + 0.5));
+        }
+        const int x0 = panX(), y0 = panY();
+        if (!first && (sideX_ || sideY_)) {
+            const double p = part(sideEnd_, ms);
+            sideX_ = p == 1 ? 0 : sideX_ * (1 - p);
+            sideY_ = p == 1 ? 0 : sideY_ * (1 - p);
+        }
+        if (!panEdge_ && n >= 0.5) {
+            double p = part(glide_, ms);
+            if (first && p * n < kPanJump) p = clamp(kPanJump / n, 0, 1);      // a drag at once, no finger that rests
+            const double mx = ox_ * p, my = oy_ * p;
+            const double tx = clamp(fx_ + mx, left(), right()), ty = clamp(fy_ + my, kTop, kH - kTop);
+            panEdge_ = wide ? tx != fx_ + mx : ty != fy_ + my;
+            if (wide) { ox_ -= tx - fx_; oy_ -= my; } else { oy_ -= ty - fy_; ox_ -= mx; }
+            fx_ = tx; fy_ = ty;
+        } else if (!panEdge_) {
+            ox_ = oy_ = 0;
+            if (panEnd_ && ms >= glide_) panLeast();
+        }
+        if (first || panX() != x0 || panY() != y0) {
+            line(out, kScreen, kMove, 0, 1, panX(), panY());
+            panStill_ = now_;                  // not ms: of the pad's two samples the first is 40 ms old
+            return;
+        }
+        if (sideX_ || sideY_ || ms - panStill_ < kPanHoldMs) return;
+        if (panEdge_) { panUp(out); wrap_ = true; }
+        else if (panEnd_ && ms >= glide_ && n < 0.5) endPan(out);
     }
-    void panBegin(int dx, int dy, std::string& out) {
-        fx_ = clamp(cx_, left(), right()); fy_ = clamp(cy_, kTop, kH - kTop);
-        if (wrap_ && abs(dx) > abs(dy)) fx_ = dx > 0 ? left() + 20 : right() - 20;
-        else if (wrap_) fy_ = dy > 0 ? kTop + 20 : kH - kTop - 20;
-        pan_ = true;
-        jump(fx_, fy_, dx, dy, left(), right(), kTop, kH - kTop, out);
+    int panX() const { return (int)(fx_ + sideX_ + 0.5); }
+    int panY() const { return (int)(fy_ + sideY_ + 0.5); }
+    bool panLeast() {
+        const double n = sqrt((fx_ - gx_) * (fx_ - gx_) + (fy_ - gy_) * (fy_ - gy_));
+        if (n >= kPanLeast - 1) return false;
+        fx_ = clamp(gx_ + ux_ * kPanLeast, left(), right()); fy_ = clamp(gy_ + uy_ * kPanLeast, kTop, kH - kTop);
+        return true;
+    }
+    void panUp(std::string& out) {
+        if (!pan_) return;
+        pan_ = false;
+        if (panLeast()) line(out, kScreen, kMove, 0, 1, panX(), panY());
+        line(out, kScreen, kUp, 0, 1, panX(), panY());
     }
     void endPan(std::string& out) {
-        if (pan_) line(out, kScreen, kUp, 0, 1, (int)fx_, (int)fy_);
-        pan_ = false;
+        panUp(out);
+        ox_ = oy_ = 0;
+        panEnd_ = false;
     }
+    // the finger that is held down (the knob pushed, a tap and drag): on to the cursor
+    void stepPush(long long ms, std::string& out) {
+        if (!push_ || tapUntil_) return;
+        if (sx_ != cx_ || sy_ != cy_) {
+            const int x0 = x(), y0 = y();
+            const double p = part(glide_, ms);
+            sx_ = p == 1 ? cx_ : sx_ + (cx_ - sx_) * p;
+            sy_ = p == 1 ? cy_ : sy_ + (cy_ - sy_) * p;
+            if (x() != x0 || y() != y0) line(out, kScreen, kMove, 0, 1, x(), y());
+        }
+        if (letGo_ && sx_ == cx_ && sy_ == cy_) pushUp(out);
+    }
+    void settle(std::string& out) { if (letGo_) pushUp(out); }   // something new: a drag's end does not wait any more
     void pushUp(std::string& out) {            // a tap's finger where it was put down, whatever the cursor did since
+        if (!tapUntil_ && ((int)(cx_ + 0.5) != x() || (int)(cy_ + 0.5) != y())) {
+            sx_ = cx_; sy_ = cy_;
+            line(out, kScreen, kMove, 0, 1, x(), y());
+        }
         line(out, kScreen, kUp, 0, 1, tapUntil_ ? (int)(ax_ + 0.5) : x(), tapUntil_ ? (int)(ay_ + 0.5) : y());
-        push_ = false;
+        push_ = letGo_ = false;
         tapUntil_ = 0;
     }
-    void endTwo(std::string& out) {
+    void endTwo() {
         two_ = false;
         mode_ = kNothing;
         spent_ = down_;                        // a finger left on the pad moves nothing until it is lifted
-        endPan(out);
-    }
-    void zoom(bool in, int steps, long long ms, std::string& out) {
-        moved_ = ms;
-        endPan(out);
-        if (pinch_ && in != zoomIn_) endPinch(out);
-        steps_ = steps_ * (zoomIn_ == in) + steps;
-        if (steps_ > kMaxSteps) steps_ = kMaxSteps;
-        zoomIn_ = in;
-        padUp(out);
-        if (!pinch_) beginPinch(ms, out);
+        panEnd_ = pan_ || ox_ || oy_;          // the last of the way first, then lifted: tick()
+        if (!panEnd_) wrap_ = false;
     }
     void lift(long long ms, std::string& out) {
         const bool tap = down_ && tap_;
         const Grab was = grab_;
         grab_ = kNoGrab;
         down_ = moving_ = tap_ = spent_ = false;
-        if (!two_) endPan(out);
         padUp(out);
         if (was == kHeld) {
             grabEnd_ = ms;
-            if (push_) pushUp(out);
+            letGo_ = push_;                    // at the end of its way: tick()
+            stepPush(ms, out);
             moved_ = ms;
             return;
         }
@@ -461,35 +555,62 @@ private:
         const int dx = (int)(half_ * 0.8), dy = (int)(half_ * 0.6), px = (int)(px_ + 0.5), py = (int)(py_ + 0.5);
         line(out, kScreen, action, index, n, px - dx, py + dy, px + dx, py - dy);
     }
+    // the zoom since the two fingers came: the phone's two follow it, as far apart as that makes them. had_: what earlier
+    // pairs of fingers did of it; one pair can do kFar / kNear
+    void zoomTo(double ratio, long long ms, std::string& out) {
+        if (ratio == ratio_ && (pinch_ || again_)) return;
+        ratio_ = ratio;
+        moved_ = ms;
+        padUp(out);
+        zoomGlide_ = ms + kGlideMs;
+        if (!pinch_) beginPinch(ms, out);
+        else aim();
+        stepPinch(ms, out);
+    }
+    void aim() {
+        const double w = from_ * ratio_ / had_;
+        goal_ = clamp(w > from_ ? w + kSlop : w < from_ ? w - kSlop : w, kNear, kFar);
+    }
     void beginPinch(long long ms, std::string& out) {
         const double w = kFar * 0.8 + 5, h = kFar * 0.6 + 5;
+        again_ = false;
         px_ = clamp(cx_, w + (barRight_ ? 0 : bar_), kW - w - (barRight_ ? bar_ : 0));
         py_ = clamp(cy_, h, kH - h);
-        half_ = goal_ = zoomIn_ ? kNear : kFar;
-        fresh_ = pinch_ = true;
+        half_ = from_ = ratio_ > had_ ? kNear : kFar;
+        pinch_ = true;
+        reach_ = 0;
         pinchLine(out, kDown, 0, 1);
         pinchLine(out, kDown2, 1, 2);
-        pinchAt_ = pinchStill_ = ms;
+        pinchStill_ = ms;
+        aim();
     }
     void stepPinch(long long ms, std::string& out) {
-        if (half_ == goal_) {
-            const double more = fresh_ ? kSlop : 0, next = zoomIn_ ? goal_ * 1.25 + more : goal_ / 1.25 - more;
-            const bool room = next >= kNear - 1 && next <= kFar + 1;
-            if (steps_ && room) { goal_ = next; --steps_; fresh_ = false; }
-            else if (ms - pinchStill_ >= kPinchHoldMs || (steps_ && ms - pinchStill_ >= 60)) {
-                endPinch(out);                 // still for a moment first: no fling
-                if (steps_) beginPinch(ms, out);
-                return;
-            } else { pinchLine(out, kMove, 0, 2); return; }
+        if (!pinch_) { beginPinch(ms, out); zoomGlide_ = ms + kGlideMs; return; }     // again_: the next pair
+        if (half_ != goal_) {
+            const double p = part(zoomGlide_, ms);
+            half_ = p == 1 ? goal_ : half_ + (goal_ - half_) * p;
+            if (fabs(half_ - from_) > reach_) reach_ = fabs(half_ - from_);
+            pinchStill_ = ms;
+            pinchLine(out, kMove, 0, 2);
+            return;
         }
-        const double by = goal_ > half_ ? 12 : -12;
-        half_ = fabs(goal_ - half_) <= 12 ? goal_ : half_ + by;
-        pinchStill_ = ms;
-        pinchLine(out, kMove, 0, 2);
+        if (ms - pinchStill_ < kPinchHoldMs) return;       // still for a moment first: no fling
+        const double did = had_ * (half_ > from_ ? (half_ - kSlop) / from_ : half_ < from_ ? (half_ + kSlop) / from_ : 1);
+        const double more = ratio_ / did;
+        const bool full = (more > 1.25 && half_ == kFar) || (more < 1 / 1.25 && half_ == kNear);
+        if (!full && two_ && mode_ == kZoom) return;       // the fingers are still there, they may go on
+        endPinch(out);
+        had_ = did;
+        again_ = full;
     }
     void endPinch(std::string& out) {
+        again_ = false;
         if (!pinch_) return;
         pinch_ = false;
+        if (reach_ < kPinchLeast) {
+            half_ = from_ + (from_ == kNear ? kPinchLeast : -kPinchLeast);
+            pinchLine(out, kMove, 0, 2);
+        }
         pinchLine(out, kUp2, 1, 2);
         pinchLine(out, kUp, 0, 1);
     }
@@ -510,21 +631,27 @@ private:
     int speed_;
     bool focus_, barRight_;
     int bar_;
-    bool visible_, down_, moving_, push_, tap_, pinch_, fresh_, zoomIn_, padDown_;   // tap_: the touch may still be a tap
+    bool visible_, down_, moving_, push_, tap_, pinch_, again_, padDown_;   // tap_: the touch may still be a tap
     bool two_, spent_;       // two fingers on the pad; one is left of them
     Mode mode_;
     int scale_, base_;       // the pinch now, as its two fingers came: percent
     long long tapAt_;        // when a tap that waits is one
     double ax_, ay_;         // and where
-    double zoomed_;          // the scale the zoom has followed so far
-    long long gestAt_;
+    double ratio_, had_, from_, reach_;    // zoomTo(); reach_: the farthest the two went
+    long long gestAt_, twoAt_, glide_, zoomGlide_;
     bool pan_, wrap_;        // the finger of two that slide is on the screen; it came to the edge
-    double fx_, fy_;
+    bool panEdge_;           // it is at the edge, still for a moment, then it is lifted
+    double sideX_, sideY_;   // aside of its way
+    long long now_, panStill_, sideEnd_;   // since when it is still; back on its way then
+    bool panEnd_, letGo_;    // both off the pad, the last of the way is still to go
+    double fx_, fy_, ox_, oy_, gx_, gy_, ux_, uy_;   // where it is, the way to go, where it came down and which way
+    double sx_, sy_;         // the held finger as the phone has it
     Grab grab_;
     long long grabEnd_;
-    int seq_, lx_, ly_, bx_, by_, slop_, steps_, padX_, padY_;   // l: the last sample, b: where the touch began
+    int told_;               // C43 since the two came
+    int seq_, lx_, ly_, bx_, by_, slop_, padX_, padY_;   // l: the last sample, b: where the touch began
     double cx_, cy_, tx_, ty_, half_, goal_, px_, py_;
-    long long last_, moved_, pinchAt_, pinchStill_, quiet_, start_, tapUntil_, knob_;
+    long long last_, moved_, pinchStill_, quiet_, start_, tapUntil_, knob_;
 };
 
 }   // namespace nbt

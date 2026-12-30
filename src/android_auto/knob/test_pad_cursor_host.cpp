@@ -10,7 +10,7 @@ using nbt::PadCursor;
 static int bad = 0, count = 0;
 static void check(const char* what, bool ok) { ++count; if (!ok) { ++bad; printf("FAIL %s\n", what); } }
 
-struct Ev { int surface, action, index, n, x[2], y[2]; };
+struct Ev { int surface, action, index, n, x[2], y[2]; long long at; };
 struct Car {
     PadCursor c;
     long long t;
@@ -25,6 +25,7 @@ struct Car {
             Ev v; memset(&v, 0, sizeof(v));
             const int k = sscanf(s.substr(at, e - at).c_str(), "T %d %d %d %d %d %d %d %d", &v.surface, &v.action, &v.index, &v.n, &v.x[0], &v.y[0], &v.x[1], &v.y[1]);
             check("a whole line", k == 4 + 2 * v.n);
+            v.at = t;
             ev.push_back(v);
             at = e + 1;
         }
@@ -89,6 +90,12 @@ struct Car {
 };
 
 static double span(const Ev& e) { return sqrt((double)(e.x[1] - e.x[0]) * (e.x[1] - e.x[0]) + (double)(e.y[1] - e.y[0]) * (e.y[1] - e.y[0])); }
+// what the phone's two fingers did in all
+static double zoomed(const Car& k) {
+    double by = 1;
+    for (size_t i = 0, a = 0; i < k.ev.size(); ++i) { if (k.ev[i].action == 5) a = i; if (k.ev[i].action == 6) by *= span(k.ev[i]) / span(k.ev[a]); }
+    return by;
+}
 // one step of the zoom, the cursor anywhere: always 27 mm at 200 dpi or more apart, 1.2 times or more, the first finger
 // more than a tap's way up or down
 static bool oneStep(int dir) {
@@ -157,7 +164,161 @@ static bool as(int what, int way, const Got& g) {
     }
 }
 
+// the strokes that an app could take for a click: one finger less than 85 px from where it came down (a drag of one finger on
+// the pad: 44), two fingers less than 20 px up or down. taps: those that are meant to be one
+static int ghosts(const Car& k, int taps, int least) {
+    int n = 0; double far = 0; int x = 0, y = 0, up = 0; bool two = false;
+    for (size_t i = 0; i < k.ev.size(); ++i) {
+        const Ev& e = k.ev[i];
+        if (e.surface != 3) continue;
+        if (e.action == 0) { x = e.x[0]; y = e.y[0]; far = 0; up = 0; two = false; }
+        if (e.action == 5) two = true;
+        const double d = sqrt((double)(e.x[0] - x) * (e.x[0] - x) + (double)(e.y[0] - y) * (e.y[0] - y));
+        if (d > far) far = d;
+        if (abs(e.y[0] - y) > up) up = abs(e.y[0] - y);
+        if (e.action == 1 && (two ? up < 20 : far < least)) ++n;
+    }
+    return n > taps ? n - taps : 0;
+}
+// the way the phone's finger went while it was down, all its touches added up, and its longest step in 20 ms
+struct Way { double x, y, step; int downs, moves; };
+static Way wayOf(const Car& k) {
+    Way w = { 0, 0, 0, 0, 0 };
+    for (size_t i = 0; i < k.ev.size(); ++i) {
+        if (k.ev[i].action == 0) { ++w.downs; continue; }
+        const double dx = k.ev[i].x[0] - k.ev[i - 1].x[0], dy = k.ev[i].y[0] - k.ev[i - 1].y[0], n = sqrt(dx * dx + dy * dy);
+        w.x += dx; w.y += dy; w.moves += k.ev[i].action == 2;
+        if (n > w.step) w.step = n;
+    }
+    return w;
+}
+
+// what an app makes of one finger's strokes: a map with buttons along all four edges (Waze), a list or a grid that scrolls
+// up and down, a row of tiles that goes sideways. As Android does it: a finger that comes down on something presses it; more
+// than the slop the way the view scrolls and it is the view's; leaving the thing lets go of it; lifted on it is a click.
+// Lifted while it moves, a list runs on (a fling)
+enum { kMap, kList, kGrid, kRow, kViews };
+struct App { double x, y, fling; int clicks, dead; };      // how far it went; the strokes that did nothing as they began on a button
+static App app(const Car& k, int view) {
+    App a = { 0, 0, 0, 0, 0 };
+    int x0 = 0, y0 = 0; bool taken = false, pressed = false, button = false;
+    size_t down = 0;
+    for (size_t i = 0; i < k.ev.size(); ++i) {
+        const Ev& e = k.ev[i]; const int x = e.x[0], y = e.y[0];
+        if (e.action == 0) {
+            x0 = x; y0 = y; down = i; taken = false; pressed = true;
+            button = view == kMap && (x < 215 || x >= 1180 || y < 90 || y >= 400);
+            a.dead += button; if (view == kMap && !button) pressed = false;
+            continue;
+        }
+        const int px = k.ev[i - 1].x[0], py = k.ev[i - 1].y[0], w = view == kList ? 1280 : 210, h = view == kList ? 90 : 210;
+        if (e.action == 2) {
+            if (pressed && view != kMap && (x / w != x0 / w || y / h != y0 / h)) pressed = false;
+            if (button) continue;
+            const bool was = taken;
+            if (abs(y - y0) > 16 && view != kRow) taken = true;
+            if (abs(x - x0) > 16 && (view == kRow || view == kMap)) taken = true;
+            if (taken) { pressed = false; if (view == kRow || view == kMap) a.x += x - (was ? px : x0); if (view != kRow) a.y += y - (was ? py : y0); }
+        }
+        if (e.action == 1) {
+            a.clicks += pressed;
+            size_t m = i - 1; while (m > down && k.ev[m].at > e.at - 100) --m;
+            if (taken && view != kMap && e.at - k.ev[i - 1].at < 40 && i - 1 > down) {
+                const double ms = (double)(e.at - k.ev[m].at) < 20 ? 20 : (double)(e.at - k.ev[m].at);
+                const double v = (view == kRow ? k.ev[i - 1].x[0] - k.ev[m].x[0] : k.ev[i - 1].y[0] - k.ev[m].y[0]) / ms;
+                if (fabs(v) > 0.05) a.fling += fabs(v) * 300;
+            }
+        }
+    }
+    return a;
+}
+
 int main() {
+    {   // two fingers in every direction, the cursor anywhere, slow to fast, short to the whole pad, over each of the views
+        static const char* const view[] = { "map", "list", "grid", "row" };
+        static const char* const dir[] = { "right", "left", "up", "down" };
+        for (int v = 0; v < kViews; ++v) for (int way = 0; way < 4; ++way) {
+            int all = 0, clicks = 0, dead = 0, little = 0, far = 0, across = 0; double fling = 0;
+            for (int at = 0; at < 25; ++at) for (int units = 600; units <= 3000; units += 600) for (int msgs = 3; msgs <= 12; msgs += 3) {
+                Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(300);
+                for (int i = 0; i < 4 && at != 12; ++i) { k.stroke(2000, 2000, 2000 + (at % 5 - 2) * (i < 2 ? 700 : 300), 2000 + (at / 5 - 2) * (i < 2 ? 350 : 150), 3); k.wait(300); }
+                k.wait(500); k.ev.clear(); k.gest(2, 1, 100);
+                const int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dy = way == 2 ? 1 : way == 3 ? -1 : 0, n = 2 * msgs - 1;
+                for (int i = 0; i < msgs; ++i) { const int a = units * 2 * i / n - units / 2, b = units * (2 * i + 1) / n - units / 2; k.msg(2000 + a * dx, 2000 + a * dy, 2000 + b * dx, 2000 + b * dy, i == 0); k.gest(2, 2, 101); }
+                k.gest(2, 4, 101); lifted(k, true); k.wait(1500);
+                const App g = app(k, v);
+                const double speed = units / (double)n, px = units * (0.12 + 0.20 * (speed < 60 ? 0 : speed > 360 ? 1 : (speed - 60) / 300)), want = px < 90 ? 90 : px;
+                const bool goes = v == kMap || (v == kRow ? way < 2 : way >= 2);
+                const double along = way < 2 ? g.x * dx : -g.y * dy, side = way < 2 ? g.y : g.x;
+                ++all; clicks += g.clicks > 0; dead += g.dead > 0; fling += g.fling;
+                if (goes) { little += along < want * 0.8 - 30; far += along + g.fling > want * 1.1 + 45; }
+                across += fabs(side) > 20 || (!goes && fabs(along) > 20);
+            }
+            char t[200]; snprintf(t, sizeof(t), "%s, two fingers %s: %d slides, clicked %d, on a button %d, too little %d, too far %d, sideways %d, runs on by %.0f px", view[v], dir[way], all, clicks, dead, little, far, across, fling / all);
+            check(t, !clicks && !dead && !little && !far && !across);
+            printf("%s\n", t);
+        }
+    }
+    {   // two fingers never click: the cursor in the middle, at the edges and in the corners, slides and pinches of all lengths
+        int bad1 = 0, bad2 = 0, bad3 = 0, all = 0;
+        for (int at = 0; at < 9; ++at) for (int way = 0; way < 4; ++way) for (int msgs = 2; msgs <= 9; ++msgs) for (int size = 1; size <= 8; ++size) for (int kind = 0; kind < 3; ++kind) {
+            Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(300);
+            for (int i = 0; i < 4 && at != 4; ++i) { k.stroke(2000, 2000, 2000 + (at % 3 - 1) * 1300, 2000 + (at / 3 - 1) * 1300, 3); k.wait(300); }
+            k.wait(500); k.ev.clear(); k.gest(2, 1, 100);
+            const int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dy = way == 2 ? 1 : way == 3 ? -1 : 0, n = 2 * msgs - 1, units = kind == 1 ? 100 : 350 * size;
+            for (int i = 0; i < msgs; ++i) {
+                const int a = units * 2 * i / n - units / 2, b = units * (2 * i + 1) / n - units / 2;
+                k.msg(2000 + a * dx, 2000 + a * dy, 2000 + b * dx, 2000 + b * dy, i == 0);
+                k.gest(2, 2, kind == 0 ? 101 : way % 2 ? 100 - 9 * size * (i + 1) / msgs : 100 + 20 * size * (i + 1) / msgs);   // kind 2: both at once
+            }
+            k.gest(2, 4, 101); lifted(k, true); k.wait(3000);
+            ++all; const int g = ghosts(k, 0, 85); (kind == 0 ? bad1 : kind == 1 ? bad2 : bad3) += g > 0;
+            if (!k.clean()) ++bad3;
+        }
+        printf("two fingers, %d gestures with a click of their own: slides %d, pinches %d, both at once %d\n", all, bad1, bad2, bad3);
+        check("two fingers slide: never a click", !bad1); check("two fingers pinch: never a click", !bad2); check("both at once: never a click", !bad3);
+    }
+    // tap and drag: the content goes exactly as far as the cursor, in steps as small as 80 ms of the pad allow
+    for (int way = 0; way < 4; ++way) for (int units = 700; units <= 2100; units += 700) {
+        const int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dy = way == 2 ? 1 : way == 3 ? -1 : 0, x0 = 2000 - dx * units / 2, y0 = 2000 - dy * units / 2;
+        Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(1000); k.stroke(2000, 2000, 2010, 2010, 1); lifted(k, true); k.wait(80);
+        const int x = k.c.x(), y = k.c.y(); k.ev.clear();
+        k.stroke(x0, y0, x0 + dx * units, y0 + dy * units, 6); lifted(k, true); k.wait(300);
+        const Way w = wayOf(k);
+        check("a drag: one finger, down at the cursor", w.downs == 1 && k.clean() && abs(k.ev[0].x[0] - x) <= 1 && abs(k.ev[0].y[0] - y) <= 1);
+        check("... as far as the cursor went", fabs(w.x - (k.c.x() - x)) <= 1 && fabs(w.y - (k.c.y() - y)) <= 1);
+        check("... smooth", w.moves >= 10 && w.step < 45); if (w.moves < 10 || w.step >= 45) printf("way %d units %d: %d moves, longest %.0f\n", way, units, w.moves, w.step);
+    }
+    check("sensitivity: half, as it was, twice", PadCursor::speedOf(0) == 50 && PadCursor::speedOf(50) == 100 && PadCursor::speedOf(100) == 200 && PadCursor::speedOf(-9) == 50 && PadCursor::speedOf(999) == 200);
+    for (int percent = 0; percent <= 100; percent += 10) {
+        Car a, b; b.c.setup(PadCursor::speedOf(percent), false, false);
+        a.stroke(1500, 2000, 2300, 2000, 6); b.stroke(1500, 2000, 2300, 2000, 6);
+        check("sensitivity: the cursor goes by as much", fabs((b.c.x() - 640) - (a.c.x() - 640) * PadCursor::speedOf(percent) / 100.0) <= 2);
+        for (int way = 0; way < 4; ++way) for (int v = 0; v < kViews; ++v) for (int msgs = 3; msgs <= 9; msgs += 3) {
+            Car k; k.c.setup(PadCursor::speedOf(percent), false, false); k.stroke(1500, 2000, 1900, 2000, 3); k.wait(800); k.ev.clear(); k.gest(2, 1, 100);
+            const int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dy = way == 2 ? 1 : way == 3 ? -1 : 0, n = 2 * msgs - 1;
+            for (int i = 0; i < msgs; ++i) { const int p = 4000 * i / n - 1000, q = 2000 * (2 * i + 1) / n - 1000; k.msg(2000 + p * dx, 2000 + p * dy, 2000 + q * dx, 2000 + q * dy, i == 0); k.gest(2, 2, 101); }
+            k.gest(2, 4, 101); lifted(k, true); k.wait(2000);
+            const App g = app(k, v);
+            check("sensitivity: no click, no button, no running on", !g.clicks && !g.dead && g.fling < 1 && k.clean());
+        }
+    }
+    {   // half the picture's height and width with the cursor = half of it on the phone
+        Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(1000); k.stroke(2000, 2000, 2010, 2010, 1); lifted(k, true); k.wait(80); k.ev.clear();
+        const int y = k.c.y(); int at = 1200; k.msg(2000, at, 2000, at + 60, true);
+        while (y - k.c.y() < 230 && at < 4000) { at += 60; k.msg(2000, at, 2000, at + 30, false); }
+        k.wait(100); const Way w = wayOf(k); check("half the height is half the height", fabs(-w.y - (y - k.c.y())) <= 1 && -w.y >= 225); }
+    // two fingers: the whole way of the fingers, over the picture's edges too, by the gain of their speed
+    for (int way = 0; way < 4; ++way) for (int msgs = 4; msgs <= 12; msgs += 4) {
+        const int dx = way == 0 ? 1 : way == 1 ? -1 : 0, dy = way == 2 ? 1 : way == 3 ? -1 : 0, units = 2400;
+        Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(1000); k.ev.clear(); k.gest(2, 1, 100);
+        for (int i = 0; i < msgs; ++i) { const int n = 2 * msgs - 1, a = units * 2 * i / n - units / 2, b = units * (2 * i + 1) / n - units / 2; k.msg(2000 + a * dx, 2000 + a * dy, 2000 + b * dx, 2000 + b * dy, i == 0); k.gest(2, 2, 101); }
+        k.gest(2, 4, 101); lifted(k, true); k.wait(400);
+        const Way w = wayOf(k); const double along = w.x * dx - w.y * dy, v = units / (2.0 * msgs - 1), g = 0.12 + 0.20 * (v < 60 ? 0 : v > 360 ? 1 : (v - 60) / 300);
+        char t[120]; snprintf(t, sizeof(t), "two fingers, way %d, %d messages: %.0f of %.0f px, %d touches, longest step %.0f", way, msgs, along, units * g, w.downs, w.step);
+        check(t, (along > units * g - 55 || along > units * g * 0.85) && along < units * g + 45 && w.step < 75 && k.clean());
+        if (way == 0 || way == 2) printf("%s\n", t);
+    }
     // every gesture, every direction, after every other one: each does its own and nothing else
     for (int told = 0; told < 2; ++told) for (int a = 0; a < kGestures; ++a) for (int b = 0; b < kGestures; ++b) for (int way = 0; way < 4; ++way) {
         Car k; k.stroke(1500, 2000, 1900, 2000, 3); k.wait(1000);
@@ -178,6 +339,7 @@ int main() {
         const int may = (a == kGTap || a == kGPush) + (b == kGTap || b == kGPush);
         char t[80]; snprintf(t, sizeof(t), "gesture %d, %d ms, gesture %d: no tap of its own", a, gap, b);
         check(t, got(k).taps <= may && k.clean());
+        check("... nor something short enough to be one", !ghosts(k, may, 44));
     }
     {   // the F36, 2026-12-29: the second finger later; the end of the first one's drag (03 .. 04) comes in the middle
         static const char* const rec[] = { "03 07 ff 07 ff 01 00 00 00 00 01", "05 00 00 00 00 02 00 6c 00 00 02", "06 03 70 08 f8 00 01 03 78 09 18 00 00", "07 03 58 09 a0 00 00 03 40 0a 10 00 00",
@@ -245,7 +407,7 @@ int main() {
         for (int i = 0; i < 10; ++i) { const int v = up ? 1000 + 200 * i : 3000 - 200 * i; k.msg(2000, v, 2010, v + (up ? 100 : -100), i == 0); k.gest(2, 2, 97 + i % 6); }
         k.gest(2, 4, 100); k.wait(300);
         bool one = !k.ev.empty(), way = true; int last = -1;
-        for (size_t i = 0; i < k.ev.size(); ++i) { one = one && k.ev[i].n == 1; if (k.ev[i].action == 2) { way = way && (last < 0 || (up ? k.ev[i].y[0] < last : k.ev[i].y[0] > last)); } last = k.ev[i].action == 1 ? -1 : k.ev[i].y[0]; }
+        for (size_t i = 0; i < k.ev.size(); ++i) { one = one && k.ev[i].n == 1; if (k.ev[i].action == 2) { way = way && (last < 0 || (up ? k.ev[i].y[0] <= last : k.ev[i].y[0] >= last)); } last = k.ev[i].action == 1 ? -1 : k.ev[i].y[0]; }
         check("both fingers slide: the list goes with them, no zoom, the cursor stays", one && way && k.ev.size() > 5 && k.clean() && k.c.x() == x && k.c.y() == y); }
     {   Car k; k.stroke(1500, 2000, 2000, 2300, 3); k.wait(400); const int x = k.c.x(), y = k.c.y(); k.ev.clear();
         k.stroke(1500, 2000, 1700, 2100, 2); check("the first finger alone moved it", k.c.x() != x);
@@ -291,8 +453,7 @@ int main() {
         const Ev &a = k.ev[1], &z = k.ev[k.ev.size() - 2];
         check("fingers apart: two fingers apart around the cursor", a.action == 5 && z.action == 6 && z.x[1] - z.x[0] > 1.2 * (a.x[1] - a.x[0]) && abs((z.x[0] + z.x[1]) / 2 - k.c.x()) <= 1 && k.clean());
         k.ev.clear(); k.zoom(-2); k.wait(1000);
-        const Ev &c = k.ev[1], &y = k.ev[k.ev.size() - 2];
-        check("fingers together: together", y.x[1] - y.x[0] < 0.75 * (c.x[1] - c.x[0]) && k.clean());
+        check("fingers together: together", zoomed(k) < 0.5 && zoomed(k) > 0.35 && k.clean());
         check("one step: far enough apart for Android from the start, and far enough moved", oneStep(1) && oneStep(-1));
         k.zoom(3); k.zoom(3); k.zoom(3); k.wait(4000); check("many steps: more than one pinch, all lifted", k.clean());
         k.zoom(1); k.wait(60); k.zoom(-1); k.wait(1000); check("turned back meanwhile", k.clean());

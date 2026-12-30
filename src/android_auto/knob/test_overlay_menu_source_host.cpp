@@ -100,6 +100,17 @@ static void reset(int source, bool session) {
     host::g_sent = 0;
 }
 
+// the car's table of sound connections (100E C03), as its messages come: id, state
+static void table(const char* hex) {
+    uint8_t d[64] = { 0, 0 };
+    unsigned n = 2, v;
+    for (int used; sscanf(hex, "%x%n", &v, &used) == 1; hex += used) d[n++] = (uint8_t)v;
+    nbt::most::View m = nbt::most::View();
+    m.fkt = 0xC03; m.data = d; m.len = n;
+    onSource(m, 0);
+}
+static void wait(int ms) { for (; ms > 0; ms -= 100) { loop(100); callIfNeeded(); } }
+
 int main() {
     const int ours = (int)g_auxSource, radio = 0x01;   // as in the cars' C03 tables
 
@@ -139,6 +150,38 @@ int main() {
     reset(ours, false);
     longPush();
     check(!menu(), "no session: opens nothing");
+
+    // a quick turn comes as one message with its steps (samcastello-png's F11, discussion 480: 7d, 81..83 in knob.log)
+    reset(ours, true);
+    longPush();
+    const unsigned top = kl::g_cur.focus;
+    wheelValue(0xC30, 0x7c);
+    loop(100);
+    check(menu() && kl::g_cur.focus == top + 3, "7c: three steps down");
+    wheelValue(0xC30, 0x81);
+    loop(100);
+    check(menu() && kl::g_cur.focus == top + 1, "81: two steps up");
+    wheelValue(0xC30, 0xff);
+    loop(100);
+    check(menu() && kl::g_cur.focus == top + 1, "ff (the status after start): no step");
+
+    // the same car's tables: 014, 08d, 013 and 120 are in it from the start and stay
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 00");
+    check(!g_callActive, "that car's table without a call: none");
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 01 01 c1 00 00 90 00");
+    wait(5000);
+    check(g_callActive, "090 in it: a call");
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 01 01 c1 00");
+    wait(5000);
+    check(g_callActive, "090 gone, 1c1 still there: not over yet");
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 00 01 c1 00");
+    wait(5000);
+    check(g_callActive, "... nor with our source at 00 (a call does not mute it in every car)");
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 00");
+    wait(1000);
+    check(g_callActive, "only what was there before it: over once that stays for 2 s");
+    wait(1500);
+    check(!g_callActive, "... and then it is over, the roller ours again");
 
     printf(g_bad ? "%d FAILED\n" : "all passed\n", g_bad);
     return g_bad ? 1 : 0;

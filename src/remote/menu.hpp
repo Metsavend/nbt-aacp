@@ -81,9 +81,11 @@ inline Str json(char running) {
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
     values += item(values, kNavGainAction, web::num((long long)(kGainMin + choiceGet(kNavGain) * kGainStep)));
     values += item(values, kDpiAction, web::num((long long)(kDpiMin + choiceGet(dpiChoice()) * kDpiStep)));
+    values += item(values, kPadAction, web::num((long long)(kPadMin + choiceGet(kPad) * kPadStep)));
     gauges += item(gauges, kGainAction, "[" + web::Json::quote(kGain.name) + ",\" dB\"]");
     gauges += item(gauges, kNavGainAction, "[" + web::Json::quote(kNavGain.name) + ",\" dB\"]");
     gauges += item(gauges, kDpiAction, "[" + web::Json::quote(kDpi.name) + ",\"\"]");
+    gauges += item(gauges, kPadAction, "[" + web::Json::quote(kPad.name) + ",\" %\"]");
     for (size_t i = 0; i < sizeof(kButtons) / sizeof(kButtons[0]); ++i) buttons += item(buttons, kButtons[i].action, web::Json::quote(kButtons[i].does));
     for (size_t i = 0; i < sizeof(kNotHere) / sizeof(kNotHere[0]); ++i) grey += (grey.empty() ? "" : ",") + web::num((long long)kNotHere[i]);
     for (int i = 0; i < kGreyedCount; ++i) if (greyed(kGreyed[i].checkbox)) grey += "," + web::num((long long)kGreyed[i].checkbox);
@@ -148,6 +150,11 @@ inline Did act(unsigned action, int value, bool live, char running) {
         if (live) return kDone;
         choiceSet(c, i);
         if (i != before && androidSession()) ramFile(kReconnectFile, true);
+        return kDone;
+    }
+    if (action == kPadAction) {
+        if (greyed(3404)) return kUnknown;
+        if (!live) choiceSet(kPad, gaugeStep(value, kPadMin, kPadStep, kPad.n));
         return kDone;
     }
     if (action == kResetYes) {

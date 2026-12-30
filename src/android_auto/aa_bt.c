@@ -135,11 +135,11 @@ static struct prep {
 } g_prep;
 static char g_said_iap[48] = "-", g_said_aa[48] = "-";   /* the last answer to a renewal that was logged */
 static long long g_iap_call_at, g_aa_call_at, g_aa_ok_at;
-static int g_was_active;
+static volatile int g_was_active;
 static long long g_no_req_since;          /* when active && up && waits first saw a ticked connected phone */
 static int g_no_req_logged;
 static volatile int g_iap_due;            /* active now: bt_thread registers the iPhone's service */
-static int g_aa_again;                    /* a phone asked while passive and was let down: the service renewed at once */
+static int g_aa_again;                    /* active now: the service renewed at once, a connected phone asks then */
 static long long g_run_at;                /* bt_run() opened its connection */
 static int g_aa_req_seen;                 /* a ticked phone asked for AAW while connected */
 static char g_iap_address[64];            /* the phone g_iap_call is for */
@@ -156,6 +156,7 @@ static struct ask {
 } g_asks[16];
 
 static void gcf_wake(void);
+static void service_request(const char* buf);
 static struct ask* ask_of(const char* address);
 
 #define AA_BT_END_MS 3500   /* for the whole end; native_service kills nbt_btlink 5 s after its SIGTERM */
@@ -608,6 +609,8 @@ static int gcf_wait_reply(int scp_fd, const char* match, char* out, size_t cap, 
             return -1;
         if (strstr(out, match))
             return 1;
+        if (strstr(out, "BSS_GAP_SERVICE_REQUEST"))   /* Android Auto's service may be there already */
+            service_request(out);
     }
     return 0;
 }
@@ -828,7 +831,8 @@ static void service_request(const char* buf)
     pthread_mutex_lock(&g_m);
     g_aa_req_seen = 1;
     pthread_mutex_unlock(&g_m);
-    if (btlink_active() && (carplay_waits() || aa_on_its_way())) {
+    /* not while bt_thread registers the iPhone's service, or is about to: it would read the connect's answer away */
+    if (btlink_active() && g_was_active && !g_iap_due && (carplay_waits() || aa_on_its_way())) {
         const long long now = now_ms();
         const int coming = aa_on_its_way();
         int ignore;
@@ -1046,7 +1050,7 @@ void aa_bt_tick(void)
     const int active = btlink_active();
     const int waits = carplay_waits(), coming = aa_on_its_way();
     char request[64] = "";
-    int ours, up, idle, iap_h = -1, unticked, drop = -1, passive_drop = 0, no_req_hint = 0;
+    int ours, up, idle, iap_h = -1, unticked, drop = -1, no_req_hint = 0;
     int do_list = 0, do_ticked = 0, do_reg = 0, renew = 0;
     const int node = access(IAP_DEV_PATH, F_OK) == 0;
 
@@ -1064,15 +1068,11 @@ void aa_bt_tick(void)
         g_reg_next = now + AA_BT_FIRST_RENEW_MS;
         memset(g_asks, 0, sizeof(g_asks));   /* the asks that failed before the cable don't count */
         g_list_next = g_list_sent = g_list_bad = 0;
-        g_aa_again = g_aa_req_seen && !g_request[0];
+        g_aa_again = !g_request[0];
+        g_request_at = now;   /* its 12 s from here: the program that answers starts now */
         g_iap_due = !g_iap_ours;
         g_no_req_since = 0;
         g_no_req_logged = 0;
-    } else if (!active && g_was_active) {
-        g_no_req_since = 0;
-        g_no_req_logged = 0;
-        g_aa_req_seen = 0;
-        g_aa_again = 0;
     }
     g_was_active = active;
     if (g_request[0]) {
@@ -1091,17 +1091,13 @@ void aa_bt_tick(void)
         ask_of(g_iap_address)->next = now + 15000;
         puts("IAP_BT_NO_ANSWER to the connect within 45 s");
     }
-    if (!active && g_iap_handle >= 0) {   /* leaving active mode: close /dev/IAP1 before nbt_iapgate stops */
-        drop = g_iap_handle;
-        g_iap_handle = -1;
-        passive_drop = 1;
-    } else if (g_iap_handle >= 0 && !node && now - g_iap_up_at > 3000) {   /* the iPhone went */
+    if (g_iap_handle >= 0 && !node && now - g_iap_up_at > 3000) {   /* the iPhone went */
         drop = g_iap_handle;
         g_iap_handle = -1;
         puts("IAP_BT_GONE");
     }
     iap_h = g_iap_handle;
-    unticked = active && iap_h >= 0 && !aa_bt_allowed(g_iap_address, 0, 0);
+    unticked = iap_h >= 0 && !aa_bt_allowed(g_iap_address, 0, 0);
     if (active && ours && up && waits && !coming && !request[0] && !node && g_iap_call < 0 && g_iap_handle < 0 &&
         now >= g_list_next) {
         if (g_list_sent) {   /* the last one was not answered */
@@ -1131,7 +1127,7 @@ void aa_bt_tick(void)
         prep_drop(kind, "no answer to its service's registration within 10 s");
     }
     /* not while bt_thread registers the iPhone's service: it would read the answers away */
-    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !g_prep.kind && !g_iap_due;
+    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !g_request[0] && !g_prep.kind && !g_iap_due;
     renew = active && (g_aa_again || (up && (waits || coming)));   /* on its way, but not there yet: it may have failed to join */
     /* not along with the list: its answer comes before theirs, and prep_start() turns the iPhone down till they are in */
     if (idle && !do_list && (renew || !coming) && (g_aa_again || now >= g_reg_next)) {
@@ -1147,11 +1143,8 @@ void aa_bt_tick(void)
         puts("AA_BT_NO_PHONE_REQUEST waited=60s (a ticked phone is connected and has not asked for AAW; an iPhone never does, an Android phone: re-pair Bluetooth or connect once via USB)");
     if (request[0])
         aa_accept(request);
-    if (drop >= 0) {
-        if (passive_drop)
-            puts("IAP_BT_DISCONNECTED passive");
+    if (drop >= 0)
         gcf_call("BSS_USPP_Disconnect handle=%d", drop);
-    }
     if (unticked && now >= g_reclaim_next) {   /* its CarPlay starts went on over it (car 2026-12-25) */
         puts("IAP_BT_UNTICKED the iPhone is not ticked for wireless any more: disconnected");
         gcf_call("BSS_USPP_Disconnect handle=%d", iap_h);
@@ -1324,6 +1317,8 @@ static int bt_run(int say)
     printf("AA_BT_REGISTERED service=%s: %s; the iPhone's iAP: %s\n", AA_BT_SERVICE, registered ? "yes" : "NO",
            active ? iap_whose(iap) : "not yet (passive)");
     pthread_mutex_lock(&g_m);
+    if (!registered)
+        g_request[0] = '\0';   /* asked meanwhile: a connect for a UUID that is not there ends scp */
     g_iap_ours = iap;
     g_iap_due = g_aa_again = 0;
     g_reg_next = now_ms() + AA_BT_FIRST_RENEW_MS;

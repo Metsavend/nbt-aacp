@@ -152,11 +152,20 @@ If the same error keeps coming back, click **Save diagnostic logs** and attach t
 
 ## Your antivirus says the installer is a trojan
 
-Up to 2026.12.29.199 the Windows installer was a single `.exe` that unpacks the car's programs out of itself when it starts, and it isn't
-signed. Malware often looks like that from the outside, so Microsoft Defender and Bitdefender remove it. Newer versions come as a
-normal folder in a zip, with nothing packed into the `.exe`.
+Microsoft Defender and Bitdefender remove the Windows installer, with names like `Trojan:Win32/Wacatac.B!ml`,
+`Trojan:Script/Wacatac.H!ml` or `Gen:Variant.Yogi`. We take it for a false alarm. `!ml`, `Gen` and `Heur` stand for a guess from how a
+file looks, not for a virus somebody found, and ours looks suspicious: it isn't signed and it carries all the programs for the car.
 
-You don't have to take our word for it. All the code is in this repository, GitHub builds every release from it (each release links its
-build, with the full log), and `SHA256SUMS.txt` shows whether your download is that file. If you don't want an `.exe` at all, use the
-[Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer as plain text you can read.
-If a version after 2026.12.29.199 is still removed, tell us the name your antivirus gives it.
+It didn't come in with a new version either. The first report is from 22 December 2026, and older releases that used to be fine are
+blocked now too. The one from 12 December sat on a PC with Bitdefender for over two weeks. Downloaded again on 29 December,
+it was blocked at once. On that day Bitdefender blocked 22 of our 34 `.exe` releases, every one since 11 December and one before.
+
+No antivirus company has confirmed the false alarm so far, so here is what you can do and check yourself:
+
+- **Leave your antivirus on** and use the [Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer
+  as plain text you can read. We have no report of that one being removed.
+- **Check your download.** `Get-FileHash <file>` in PowerShell has to show the same SHA-256 as `SHA256SUMS.txt` of that release. Then it's the file GitHub
+  built from the code in this repository, each release links its build with the full log.
+- **Since 2026.12.29.203** the Windows installer is a normal folder in a zip, no longer one `.exe` that unpacks itself. Bitdefender leaves it
+  alone, Defender still removed it on one PC. If yours does too, tell us the name and what Protection history lists under "Affected items"
+  in [discussion 391](https://github.com/valinet/nbt-aacp/discussions/391).
