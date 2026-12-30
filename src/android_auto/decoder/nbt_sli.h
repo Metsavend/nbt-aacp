@@ -677,24 +677,24 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
     if (mx - mr < 6 || mx + mr >= w - 6 || my - mr < 4 || cam_y + (sign_ry / 2) >= h - 4)
         return 0;
 
-    /* Verify a 2GIS speedometer disc exists at (mx, my): sample 8 interior points around radius 0.62*mr;
-     * in day mode they are bright white (Y >= 190), in night mode dark charcoal (Y <= 60). */
+    /* Verify a 2GIS speedometer disc exists at (mx, my): sample 8 perimeter points around radius 0.70*mr (avoiding
+     * the center where 2-digit speeds sit); day mode is bright white (Y >= 185), night mode dark charcoal (Y <= 65). */
     int bright = 0, dark = 0;
-    static const int off8[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {0, 0}};
+    static const int off8[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {0, 1}};
     for (int i = 0; i < 8; ++i) {
-        const int sx = mx + (off8[i][0] * mr * 62) / 100;
-        const int sy = my + (off8[i][1] * mr * 62) / 100;
+        const int sx = mx + (off8[i][0] * mr * 70) / 100;
+        const int sy = my + (off8[i][1] * mr * 70) / 100;
         const int yv = yp[sy * ystride + sx];
-        if (yv >= 190) ++bright;
-        else if (yv <= 60) ++dark;
+        if (yv >= 185) ++bright;
+        else if (yv <= 65) ++dark;
     }
-    if (bright < 6 && dark < 6)
+    if (bright < 5 && dark < 5)
         return 0;
-    const int is_dark_ui = (dark >= 6);
+    const int is_dark_ui = (dark >= 5);
 
-    /* Confirm the speedometer's circular boundary exists (at least 2 of 3 non-camera cardinal sides have a contrasting
-     * rim or drop-shadow around radius mr-3..mr+5: fullscreen 2GIS has a dark grey ring, CarPlay Dashboard has a
-     * softer light-grey shadow Y <= 232 around a pure white disc). */
+    /* Confirm the speedometer's circular boundary exists around radius mr-3..mr+5:
+     * day mode needs >= 2 of 3 non-camera sides with a rim/drop-shadow (Y <= 232); night mode on a dark map has a
+     * subtle charcoal border (Y >= 40) so >= 1 side suffices to confirm 2GIS and suppress Waze's orange pin alerts. */
     int rim_sides = 0;
     static const int rim3[3][2] = {{-1, 0}, {1, 0}, {0, -1}};
     for (int i = 0; i < 3; ++i) {
@@ -704,18 +704,19 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
             const int sy = my + rim3[i][1] * (mr + dr);
             if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
             const int yv = yp[sy * ystride + sx];
-            if (is_dark_ui ? (yv >= 75) : (yv <= 232))
+            if (is_dark_ui ? (yv >= 40) : (yv <= 232))
                 found = 1;
         }
         rim_sides += found;
     }
-    if (rim_sides < 2)
+    if (rim_sides < (is_dark_ui ? 1 : 2))
         return 0;
     if (out_is_2gis) *out_is_2gis = 1;
 
     /* Inspect the camera badge box on the bottom rim of the speedometer: (mx +- 0.38*rx, cam_y +- 0.48*ry).
-     * Without a camera, the rim is clean (1-2 vertical luminance transitions, ink ~2%); with the 2GIS camera icon +
-     * lens + radar arcs, there is strong contrast (hi - lo >= 115), ink >= 13%, and >= 4 vertical + >= 4 horizontal edges. */
+     * Without a camera, the rim is clean (0-1% ink, 0-1 edges); with the 2GIS camera icon + lens + radar arcs,
+     * contrast is strong (hi - lo >= 110), ink >= 6% (CarPlay Dashboard day/night icons are ~10-20%), and >= 4
+     * vertical + >= 3 horizontal transitions across the icon band. */
     const int bw = (rx * 38) / 100 > 6 ? (rx * 38) / 100 : 6;
     const int bh = (sign_ry * 48) / 100 > 7 ? (sign_ry * 48) / 100 : 7;
     int ymin = 255, ymax = 0, ink = 0, total = 0;
@@ -724,16 +725,16 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
             const int yv = yp[y * ystride + x];
             if (yv < ymin) ymin = yv;
             if (yv > ymax) ymax = yv;
-            if (is_dark_ui ? (yv >= 155) : (yv <= 85))
+            if (is_dark_ui ? (yv >= 145) : (yv <= 95))
                 ++ink;
             ++total;
         }
     }
-    if (ymax - ymin < 115 || total <= 0 || ink * 100 < total * 13 || ink * 100 > total * 68)
+    if (ymax - ymin < 110 || total <= 0 || ink * 100 < total * 6 || ink * 100 > total * 68)
         return 0;
     const int mid = (ymin + ymax) / 2;
     int v_edges = 0, h_edges = 0;
-    for (int dx = -2; dx <= 2; dx += 2) {
+    for (int dx = -4; dx <= 4; dx += 2) {
         int prev = yp[(cam_y - bh) * ystride + (mx + dx)] > mid;
         int e = 0;
         for (int y = cam_y - bh + 1; y <= cam_y + bh; ++y) {
@@ -742,7 +743,7 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
         }
         if (e > v_edges) v_edges = e;
     }
-    for (int dy = -2; dy <= 2; dy += 2) {
+    for (int dy = -(bh / 2); dy <= (bh / 2); dy += 2) {
         int prev = yp[(cam_y + dy) * ystride + (mx - bw)] > mid;
         int e = 0;
         for (int x = mx - bw + 1; x <= mx + bw; ++x) {
@@ -751,7 +752,7 @@ static int sli_detect_2gis_camera(const uint8_t* yp, int ystride, int w, int h,
         }
         if (e > h_edges) h_edges = e;
     }
-    return (v_edges >= 4 && h_edges >= 4) ? 1 : 0;
+    return (v_edges >= 4 && h_edges >= 3) ? 1 : 0;
 }
 
 /* Waze's speeding pulse (CarPlay, car 2026-12-18): for 2..3 s after the limit drops under the speed, the sign grows over
