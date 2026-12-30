@@ -6,6 +6,7 @@ const cluster_sliders = [   // the layout's values: key, label, min, max
     ["dx", "[[Drawing: left / right]]", -80, 80], ["dy", "[[Drawing: up / down]]", -60, 60], ["scale", "[[Drawing: size %]]", 40, 130],
     ["sx", "[[Speed sign: x]]", 0, 227], ["sy", "[[Speed sign: y]]", 0, 161], ["sr", "[[Speed sign: radius (0 hides it)]]", 0, 45],
     ["ax", "[[Alert: x]]", 0, 227], ["ay", "[[Alert: y]]", 0, 161], ["ar", "[[Alert: radius (0 hides it)]]", 0, 40],
+    ["ldx", "[[Lanes: left / right]]", -120, 120], ["ldy", "[[Lanes: up / down]]", -120, 80], ["lscale", "[[Lanes: size %]]", 30, 150],
 ];
 const cluster_shapes = [   // nav.state's lane shapes
     [1, "[[straight]]"], [2, "[[slight left]]"], [3, "[[slight right]]"], [4, "[[left]]"], [5, "[[right]]"],
@@ -142,8 +143,8 @@ function Cluster_Show() {
     const st = cluster_state;
     if (!st) return;
     const L = st.layout || {};
-    const sign = (L.sign || "").split(","), alert = (L.alert || "").split(",");
-    const v = { dx: L.dx, dy: L.dy, scale: L.scale, sx: sign[0], sy: sign[1], sr: sign[2], ax: alert[0], ay: alert[1], ar: alert[2] };
+    const sign = (L.sign || "").split(","), alert = (L.alert || "").split(","), lane = (L.lane || "0,0,100").split(",");
+    const v = { dx: L.dx, dy: L.dy, scale: L.scale, sx: sign[0], sy: sign[1], sr: sign[2], ax: alert[0], ay: alert[1], ar: alert[2], ldx: lane[0], ldy: lane[1], lscale: lane[2] };
     if (!cluster_dragging)
         for (const s of cluster_sliders)
             if (v[s[0]] !== undefined && v[s[0]] !== "") {

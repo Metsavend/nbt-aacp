@@ -2022,12 +2022,14 @@ void clusterDemo(const Map& a) {
     if (!writeFile(file, out)) say("cluster: the demo NOT written");
 }
 void clusterLayout(const Map& a) {
-    Str v[9];
-    const Str key[] = { "dx", "dy", "scale", "sx", "sy", "sr", "ax", "ay", "ar" };
-    for (int i = 0; i < 9; ++i) v[i] = a.count(key[i]) ? a.find(key[i])->second : Str("0");
+    Str v[12];
+    const Str key[] = { "dx", "dy", "scale", "sx", "sy", "sr", "ax", "ay", "ar", "ldx", "ldy", "lscale" };
+    const char* def[] = { "0", "0", "80", "0", "0", "0", "0", "0", "0", "0", "0", "100" };
+    for (int i = 0; i < 12; ++i) v[i] = a.count(key[i]) ? a.find(key[i])->second : Str(def[i]);
     const Str out = "dx=" + clamped(v[0], -150, 150) + " dy=" + clamped(v[1], -100, 100) + " scale=" + clamped(v[2], 30, 150) +
                     " sign=" + clamped(v[3], -50, 300) + "," + clamped(v[4], -50, 250) + "," + clamped(v[5], 0, 60) +
-                    " alert=" + clamped(v[6], -50, 300) + "," + clamped(v[7], -50, 250) + "," + clamped(v[8], 0, 60) + "\n";
+                    " alert=" + clamped(v[6], -50, 300) + "," + clamped(v[7], -50, 250) + "," + clamped(v[8], 0, 60) +
+                    " lane-dx=" + clamped(v[9], -120, 120) + " lane-dy=" + clamped(v[10], -120, 80) + " lane-scale=" + clamped(v[11], 30, 150) + "\n";
     if (!writeFile(settings::g_top + Str(CLUSTER_TUNE), out)) say("cluster: the layout NOT written");
     else say("cluster: layout %s", out.substr(0, out.size() - 1).c_str());
 }
