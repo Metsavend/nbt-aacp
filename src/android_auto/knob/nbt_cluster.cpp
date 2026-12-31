@@ -191,6 +191,11 @@ struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, aler
 // owner 2026-12-21 (tuned on the Cluster page): the picture 13 right and 80 %, the sign under the alert, both radius 28
 const Tune6wa kTuneDefault = { 13, 0, 0.8, 168, 96, 28, 168, 49, 28, 0, 0, 1.0, 0, "" };
 Tune6wa g_tune = kTuneDefault;
+// the colour HUD's own badges (kOnColourHud): their own defaults and their own keys, "chud-sign-pos=X,Y,R" and
+// "chud-alert-pos=X,Y,R" in cluster-6wa-hud-tune (or cluster-6wa-tune), because the wide 6WA's tune (168,96,28)
+// does not fit its 34 px column (x 14..48). Without the keys: the built-in values below (r 14 at x 33 touched the arrow).
+double g_cHudSignX = 33, g_cHudSignY = 103, g_cHudSignR = 14;
+double g_cHudAlertX = 33, g_cHudAlertY = 74, g_cHudAlertR = 12.2;
 bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
 double g_tuneExtra = 1;  // ... times this: a sharp turn's near view at 95 % (owner 2026-12-19: a little big)
 void writeLayout(bool saved) {
@@ -215,6 +220,8 @@ void readTune() {
     if (written && lastHud == hudActive && g_tune.text == b) return;
     lastHud = hudActive;
     Tune6wa t = kTuneDefault;
+    g_cHudSignX = 33; g_cHudSignY = 103; g_cHudSignR = 14;   // the colour HUD's badges: back to the built-in values, then the file's keys
+    g_cHudAlertX = 33; g_cHudAlertY = 74; g_cHudAlertR = 12.2;
     t.version = g_tune.version + 1;
     t.text = b;
     double v1, v2, v3;
@@ -224,6 +231,8 @@ void readTune() {
     if ((p = strstr(b, "scale=")) != 0 && atof(p + 6) >= 30 && atof(p + 6) <= 150) t.scale = atof(p + 6) / 100.0;
     if ((p = strstr(b, "sign=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.signX = v1; t.signY = v2; t.signR = v3; }
     if ((p = strstr(b, "alert=")) != 0 && sscanf(p + 6, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.alertX = v1; t.alertY = v2; t.alertR = v3; }
+    if ((p = strstr(b, "chud-sign-pos=")) != 0 && sscanf(p + 14, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudSignX = v1; g_cHudSignY = v2; g_cHudSignR = v3; }
+    if ((p = strstr(b, "chud-alert-pos=")) != 0 && sscanf(p + 15, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudAlertX = v1; g_cHudAlertY = v2; g_cHudAlertR = v3; }
     if ((p = strstr(b, "lane=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.laneDx = v1; t.laneDy = v2; if (v3 >= 30 && v3 <= 150) t.laneScale = v3 / 100.0; }
     if ((p = strstr(b, "lane-dx=")) != 0) t.laneDx = atof(p + 8);
     else if ((p = strstr(b, "lane_dx=")) != 0) t.laneDx = atof(p + 8);
@@ -1681,9 +1690,9 @@ void badges(BadgePlace at, int limit, bool alert) {
     } else if (at == kOnMirror) {
         if (limit > 0) vectorSign(18, 49, 16, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
         if (alert) vectorAlert(102, 49, 12, false, k6waRed, k6waBlack, k6waWhite);
-    } else {   // y: above a lane row
-        if (limit > 0) vectorSign(33, 103, 14, limit, true);
-        if (alert) vectorAlert(33, limit > 0 ? 74 : 103, 12.2, true);
+    } else {   // y: above a lane row; the colour HUD's own position (chud-sign-pos / chud-alert-pos), r 0 hides it
+        if (limit > 0 && g_cHudSignR > 0) vectorSign(g_cHudSignX, g_cHudSignY, g_cHudSignR, limit, true);
+        if (alert && g_cHudAlertR > 0) vectorAlert(g_cHudAlertX, limit > 0 ? g_cHudAlertY : g_cHudSignY, g_cHudAlertR, true);
     }
 }
 // ImageAddBitmap, layout found on the car 2026-11-08 (ResultAck [inst][bitmapId][p5]; a wrong 4th byte = ErrorAck 06 04):
