@@ -3547,7 +3547,9 @@ static int session_running(long long now)
         g_win.state_read = now;
         int running = 0;
         struct stat st;
-        if (stat(STATE_FILE, &st) == 0 && time(0) - st.st_mtime <= 5) {
+        if (stat("/fs/ram3/nbt-mirror-active", &st) == 0 && time(0) - st.st_mtime <= 5) {
+            running = 1;
+        } else if (stat(STATE_FILE, &st) == 0 && time(0) - st.st_mtime <= 5) {
             char text[200] = "";
             const int fd = open(STATE_FILE, O_RDONLY);
             if (fd >= 0) {

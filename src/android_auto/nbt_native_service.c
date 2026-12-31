@@ -54,6 +54,8 @@
 #define NBT_CP_BT_WAIT "/fs/ram3/nbt-cp-bt-wait"   /* BT_WAIT_FLAG (cp.h): there while nbt_carplay waits for a phone */
 #define NBT_CP_SESSION "/fs/ram3/nbt-cp-session"   /* SESSION_FLAG (cp.h): there once the iPhone's session has opened */
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
+#define NBT_MIRROR_ACTIVE "/fs/ram3/nbt-mirror-active"
+#define NBT_MIRROR_READY "/fs/ram3/nbt-mirror-ready"
 #define CINEMO_LIBRARY_PATH "/opt/mm/lib/cinemo:/opt/mm/lib:/lib:/usr/lib"
 #define SYSTEM_LIBRARY_PATH "/opt/sys/lib:/lib:/usr/lib"
 #define DECODER_LIBRARY_PATH "/proc/boot:/lib:/usr/lib:/opt/sys/lib"
@@ -71,6 +73,12 @@ static long long ms(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static int mirror_active(void)
+{
+    struct stat st;
+    return stat(NBT_MIRROR_ACTIVE, &st) == 0 && time(0) - st.st_mtime <= 5;
 }
 
 /* a native.log line with the uptime in front: the clock of nbt_carplay's and the AA capture's logs */
@@ -1985,6 +1993,25 @@ int main(int argc, char** argv)
     /* ---- one Android Auto session per loop pass ---- */
     while (!stopping && alive(&lease)) {
         const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
+        if (mirror_active()) {
+            if (held)
+                end(&carplay);
+            btlink_passive();
+            if (alive(&wifi) || (g_local_wifi && local_source(find_phone(&bus, &device))))
+                nbt_wifi_up(&wifi);
+            if (dmode && decoder_ready(&ndec, ndargv, session)) {
+                const int rfd = open(NBT_MIRROR_READY, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                if (rfd >= 0)
+                    close(rfd);
+            }
+            g_phone_present = 1;
+            g_phone_kind = 1;
+            report("running", session);
+            step("ready");
+            usleep(250000);
+            continue;
+        }
+        unlink(NBT_MIRROR_READY);
         btlink_up();
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
@@ -2050,6 +2077,10 @@ int main(int argc, char** argv)
                 next_poll = ms() + 2000;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
+                    if (mirror_active()) {
+                        printf("[native] screen mirror started: yielding local wireless AA session %u\n", session);
+                        break;
+                    }
                     if (sess_bt[0] && !nbt_bt_on(NBT_BT_DIR, sess_bt)) {
                         printf("[native] the phone was unticked for wireless: session %u ended\n", session);
                         break;
@@ -2099,6 +2130,10 @@ int main(int argc, char** argv)
             next_poll = ms() + 2000;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                if (mirror_active()) {
+                    printf("[native] screen mirror started: yielding local wireless CarPlay wait %u\n", session);
+                    break;
+                }
                 if (access(NBT_AA_PHONE, F_OK) == 0) {   /* nbt_btlink makes it only while nbt_carplay waits */
                     printf("[native] local wireless: a phone asked for Android Auto: it instead of CarPlay\n");
                     aa_came = 1;
@@ -2204,6 +2239,10 @@ int main(int argc, char** argv)
             unticked = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                if (mirror_active()) {
+                    printf("[native] screen mirror started: yielding CarPlay session %u\n", session);
+                    break;
+                }
                 btlink_up();
                 if (type == PHONE_BRIDGE)
                     keep_wireless(session);
@@ -2442,6 +2481,10 @@ int main(int argc, char** argv)
                 while (!stopping && alive(&capture) && (dmode ? alive(&ndec) : alive(&http)) &&
                        (live || dmode || (alive(&decoder) && (hw || alive(&frames))))) {
                     usleep(200000);
+                    if (mirror_active()) {
+                        printf("[native] screen mirror started: yielding wired AA session %u\n", session);
+                        break;
+                    }
                     btlink_up();
                     keep_reported(session);
                     if (sess_usb[0] && !nbt_usb_on(NBT_USB_DIR, sess_usb)) {

@@ -1043,6 +1043,7 @@ struct Conn {
     term::Terminal* shell;    // ws /terminal: its shell
     bool sound;               // ws /sound: it only listens
     bool mic;                 // ws /mic: its page sends its microphone
+    bool mirror;              // Upgrade: nbt-mirror (/mirror): raw Annex-B H.264 screen mirror stream
     bool sniffed;             // its first byte has been looked at: 0x16 is TLS
     tls::Session* tls;        // https: its TLS
     unsigned statsMs;         // ws: how often it wants the statistics; 0: not
@@ -1052,7 +1053,7 @@ struct Conn {
     long long fileLeft;
     Str drive;                // ws: the Route Simulation's drive as its parts come (routeDrive)
     unsigned clusterSeen[2];  // ws: the simulated cluster's scene and list versions its page has (clusterWork)
-    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
+    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), mirror(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
     ~Conn() { delete shell; delete upload; delete tls; if (file >= 0) close(file); }
 };
 std::vector<Conn*> g_conns;
@@ -1744,6 +1745,10 @@ void post(Conn* c, const web::Request& r) {
         say("web: %s removed add-on %s (plugin=%d rt=%d)", c->peer.c_str(), name.c_str(), ok1 ? 1 : 0, ok2 ? 1 : 0);
         if (!ok1 && !ok2) { respondError(c, 500, "Failed to remove add-on"); return; }
         respond(c, 200, "OK", "application/json", "{\"ok\":true}", "Cache-Control: no-store\r\n");
+    } else if (r.path == "/mirror/show") {
+        bool ok = false;
+        if (FILE* fShow = fopen(RAM3 "nbt-aa-show", "w")) { fputs("back", fShow); ok = fclose(fShow) == 0; }
+        respond(c, 200, "OK", "application/json", Str("{\"ok\":") + (ok ? "true" : "false") + "}", "Cache-Control: no-store\r\n");
     } else if (r.path == "/menu") {              // a control of the plugin's menu: its action, its value
         const menu::Did did = menu::act((unsigned)strtoul(f["action"].c_str(), 0, 10), atoi(f["value"].c_str()), f["live"] == "1", slotInUse());
         if (f["live"] != "1") say("web: %s: menu, action %s, value %s%s", c->peer.c_str(), f["action"].c_str(), f["value"].c_str(), did == menu::kUnknown ? ": unknown" : "");
@@ -1770,6 +1775,198 @@ void post(Conn* c, const web::Request& r) {
     } else respondError(c, 404, "Not Found");
 }
 
+// ---- Screen Mirroring (BMW NBT Manager /mirror raw Annex-B H.264 -> nbt_decoder annexb.fifo) --------------------------
+#define MIRROR_ACTIVE_FILE RAM3 "nbt-mirror-active"
+#define MIRROR_READY_FILE  RAM3 "nbt-mirror-ready"
+#define MIRROR_FIFO_FILE   RAM3 "nbt-aa-native/annexb.fifo"
+pthread_mutex_t g_mirrorMx = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t  g_mirrorCv = PTHREAD_COND_INITIALIZER;
+Conn*           g_mirrorConn = 0;
+unsigned        g_mirrorGen = 0;
+Str             g_mirrorBuf;
+bool            g_mirrorThreadStarted = false;
+unsigned long long g_mirrorBytes = 0;
+
+void touchMirrorActive() {
+    const int fd = open(MIRROR_ACTIVE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        if (write(fd, "1\n", 2) != 2) {}
+        close(fd);
+    }
+}
+
+void* mirrorThread(void*) {
+    for (;;) {
+        pthread_mutex_lock(&g_mirrorMx);
+        while (!g_mirrorConn) pthread_cond_wait(&g_mirrorCv, &g_mirrorMx);
+        const unsigned myGen = g_mirrorGen;
+        pthread_mutex_unlock(&g_mirrorMx);
+
+        const long long t0 = nowMs();
+        long long lastBeat = 0;
+        int fifo = -1;
+        bool shown = false;
+
+        for (;;) {
+            const long long now = nowMs();
+            if (now - lastBeat >= 1000) {
+                touchMirrorActive();
+                lastBeat = now;
+            }
+            pthread_mutex_lock(&g_mirrorMx);
+            const bool alive = g_mirrorConn != 0 && g_mirrorGen == myGen;
+            pthread_mutex_unlock(&g_mirrorMx);
+            if (!alive) break;
+
+            // Wait up to 1.5 s for native_service to release any active AA/CP writer on annexb.fifo
+            if (fifo < 0 && now - t0 < 1500 && access(MIRROR_READY_FILE, F_OK) != 0) {
+                usleep(40000);
+                continue;
+            }
+            if (fifo < 0) {
+                fifo = open(MIRROR_FIFO_FILE, O_WRONLY | O_NONBLOCK);
+                if (fifo < 0) {
+                    usleep(40000);
+                    continue;
+                }
+                fcntl(fifo, F_SETFL, fcntl(fifo, F_GETFL) & ~O_NONBLOCK);
+                say("mirror: writing H.264 stream into %s", MIRROR_FIFO_FILE);
+            }
+
+            Str chunk;
+            pthread_mutex_lock(&g_mirrorMx);
+            if (g_mirrorConn && g_mirrorGen == myGen && g_mirrorBuf.empty()) {
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_nsec += 250000000L;
+                if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
+                pthread_cond_timedwait(&g_mirrorCv, &g_mirrorMx, &ts);
+            }
+            if (!g_mirrorConn || g_mirrorGen != myGen) {
+                pthread_mutex_unlock(&g_mirrorMx);
+                break;
+            }
+            chunk.swap(g_mirrorBuf);
+            pthread_mutex_unlock(&g_mirrorMx);
+
+            if (chunk.empty()) continue;
+
+            size_t off = 0;
+            bool writeErr = false;
+            while (off < chunk.size()) {
+                const ssize_t w = write(fifo, chunk.data() + off, chunk.size() - off);
+                if (w > 0) {
+                    off += (size_t)w;
+                    continue;
+                }
+                if (w < 0 && errno == EINTR) continue;
+                writeErr = true;
+                break;
+            }
+            if (writeErr) {
+                close(fifo);
+                fifo = -1;
+                usleep(40000);
+                continue;
+            }
+            if (!shown) {
+                shown = true;
+                if (FILE* fShow = fopen(RAM3 "nbt-aa-show", "w")) { fputs("back", fShow); fclose(fShow); }
+            }
+        }
+
+        if (fifo >= 0) {
+            close(fifo);
+            fifo = -1;
+        }
+        pthread_mutex_lock(&g_mirrorMx);
+        const bool noneLeft = (g_mirrorConn == 0);
+        pthread_mutex_unlock(&g_mirrorMx);
+        if (noneLeft) unlink(MIRROR_ACTIVE_FILE);
+    }
+    return 0;
+}
+
+void mirrorBegin(Conn* c) {
+    touchMirrorActive();
+    pthread_mutex_lock(&g_mirrorMx);
+    if (g_mirrorConn && g_mirrorConn != c) {
+        g_mirrorConn->mirror = false;
+        g_mirrorConn->closing = true;
+    }
+    g_mirrorConn = c;
+    c->mirror = true;
+    ++g_mirrorGen;
+    g_mirrorBuf.clear();
+    g_mirrorBytes = 0;
+    if (!g_mirrorThreadStarted) {
+        pthread_t t;
+        g_mirrorThreadStarted = pthread_create(&t, NULL, mirrorThread, NULL) == 0;
+    }
+    pthread_cond_broadcast(&g_mirrorCv);
+    pthread_mutex_unlock(&g_mirrorMx);
+    c->out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: nbt-mirror\r\nConnection: Upgrade\r\n\r\n";
+    say("mirror: %s started H.264 screen mirror", c->peer.c_str());
+}
+
+void mirrorPush(const Str& data) {
+    if (data.empty()) return;
+    pthread_mutex_lock(&g_mirrorMx);
+    // Prevent unbounded latency buildup on momentary Wi-Fi hiccups; next 1s IDR+SPS/PPS recovers cleanly
+    if (g_mirrorBuf.size() + data.size() > 1024 * 1024) g_mirrorBuf.clear();
+    g_mirrorBuf.append(data);
+    g_mirrorBytes += (unsigned long long)data.size();
+    pthread_cond_signal(&g_mirrorCv);
+    pthread_mutex_unlock(&g_mirrorMx);
+}
+
+void mirrorEnd(Conn* c) {
+    bool ended = false;
+    unsigned long long totalBytes = 0;
+    pthread_mutex_lock(&g_mirrorMx);
+    if (g_mirrorConn == c) {
+        g_mirrorConn = 0;
+        ++g_mirrorGen;
+        g_mirrorBuf.clear();
+        totalBytes = g_mirrorBytes;
+        ended = true;
+        pthread_cond_broadcast(&g_mirrorCv);
+    }
+    pthread_mutex_unlock(&g_mirrorMx);
+    c->mirror = false;
+    if (ended) {
+        unlink(MIRROR_ACTIVE_FILE);
+        say("mirror: %s stopped screen mirror (%llu KB streamed)", c->peer.c_str(), totalBytes / 1024ULL);
+    }
+}
+
+Str mirrorStatusJson() {
+    bool active = false;
+    unsigned long long bytes = 0;
+    pthread_mutex_lock(&g_mirrorMx);
+    active = g_mirrorConn != 0;
+    bytes = g_mirrorBytes;
+    pthread_mutex_unlock(&g_mirrorMx);
+    Str ap, ssid, pass, chan;
+    if (!readFile(RAM3 "nbt-wifi-ap", &ap))
+        readFile(settings::g_top + Str(RT_DIR "/wifi.ap"), &ap);
+    for (size_t i = 0; i < ap.size();) {
+        size_t e = ap.find('\n', i);
+        if (e == Str::npos) e = ap.size();
+        Str line = ap.substr(i, e - i);
+        while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == '\n')) line.resize(line.size() - 1);
+        i = e + 1;
+        if (line.compare(0, 5, "ssid ") == 0) ssid = line.substr(5);
+        else if (line.compare(0, 11, "passphrase ") == 0) pass = line.substr(11);
+        else if (line.compare(0, 8, "channel ") == 0) chan = line.substr(8);
+    }
+    return Str("{\"ok\":true,\"active\":") + (active ? "true" : "false") +
+           ",\"kb\":" + num((long long)(bytes / 1024ULL)) +
+           ",\"ssid\":" + web::Json::quote(ssid) +
+           ",\"passphrase\":" + web::Json::quote(pass) +
+           ",\"channel\":" + web::Json::quote(chan) + "}";
+}
+
 void request(Conn* c, const web::Request& r) {
     c->keep = web::lower(r.header("connection")).find("close") == Str::npos;
     if (!allowed(c, r)) {
@@ -1778,10 +1975,16 @@ void request(Conn* c, const web::Request& r) {
         return;
     }
     if (r.method == "POST") {
-        if (web::sameOrigin(r)) post(c, r);
+        if (web::sameOrigin(r) || r.header("origin").empty()) post(c, r);
         else respondError(c, 403, "Forbidden");
     } else if (r.method != "GET") respondError(c, 405, "Method Not Allowed");
-    else if (web::lower(r.header("upgrade")) == "websocket") {
+    else if (web::lower(r.header("upgrade")) == "nbt-mirror" && r.path == "/mirror") {
+        if (!r.header("origin").empty() && !web::sameOrigin(r)) { respondError(c, 403, "Forbidden"); return; }
+        mirrorBegin(c);
+        return;
+    } else if (r.path == "/mirror/status") {
+        respond(c, 200, "OK", "application/json", mirrorStatusJson(), "Cache-Control: no-store\r\n");
+    } else if (web::lower(r.header("upgrade")) == "websocket") {
         const Str key = r.header("sec-websocket-key");
         if (key.empty() || !web::sameOrigin(r)) { respondError(c, 403, "Forbidden"); return; }
         c->out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
@@ -2182,7 +2385,12 @@ void message(Conn* c, const Str& text) {
     }
 }
 void received(Conn* c) {
-    while (!c->closing && !c->waits && !c->job) {   // one request after the other
+    if (c->mirror) {
+        mirrorPush(c->in);
+        c->in.clear();
+        return;
+    }
+    while (!c->closing && !c->waits && !c->job && !c->mirror) {   // one request after the other
         if (c->upload) {
             uploadData(c);
             if (c->upload) return;
@@ -2208,12 +2416,18 @@ void received(Conn* c) {
             if (n < 0) { c->keep = false; respondError(c, 400, "Bad Request"); return; }
             c->in.erase(0, (size_t)n);
             request(c, r);
+            if (c->mirror && !c->in.empty()) {
+                mirrorPush(c->in);
+                c->in.clear();
+                return;
+            }
         }
     }
 }
 void drop(size_t i) {
     Conn* c = g_conns[i];
     g_conns.erase(g_conns.begin() + (long)i);
+    if (c->mirror) mirrorEnd(c);
     while (!c->held.empty()) releaseKey(c, c->held.begin()->first, " up (its page is gone)");
     if (c->job) jobLeave(c);
     if (c->ws && !c->shell && !c->sound) say("web: %s gone", c->peer.c_str());
@@ -2624,7 +2838,8 @@ int main(int argc, char** argv) {
                 sshGive(c->fd, c->peer.c_str());
                 over[i] = true;
             }
-            if (nowMs() - c->last > kIdleMs && !c->waits && !c->job) {
+            if (c->mirror && nowMs() - c->last > 8000) over[i] = true;
+            if (nowMs() - c->last > kIdleMs && !c->waits && !c->job && !c->mirror) {
                 if (!c->ws) over[i] = true;
                 else if (c->out.empty()) c->out += web::wsFrame(web::kWsPing, "");   // a page that is gone: the send fails
                 else over[i] = true;                                                 // nothing got through for a minute
