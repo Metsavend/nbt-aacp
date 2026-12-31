@@ -186,6 +186,22 @@ const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-o
 const char* const kTuneFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-tune";
 const char* const kTuneHudFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-hud-tune";
 const char* const kLayoutFile = "/fs/ram3/nbt-cluster-layout";
+// A plain 6WA's speed sign in areas of its own, over the wide pair, white and red with the lights on too: the cluster keeps
+// a shape in the colour it had when it was drawn, so the plate (disc and ring) is drawn while the lights are off and stays;
+// only the number is drawn again. The plate in 0x0E (inside 0x0B), the number in 0x07, which lies over it with a clear
+// ground; both start 24 right of and 2 below the wide pair's corner (owner's F31, 2026-12-31, photos). With 0x07 on, the
+// picture fades out from x 187 on. The place is the one tried there: the top right corner; the alert goes under it.
+// 0x0F lies in the same place as 0x0E, under 0x07, and hides 0x0E while it is on (owner's F31, 2026-12-31, photos): it
+// holds the plate and the alert together, drawn with the lights off too, and is on only while there is an alert. An alert
+// without a limit stays in the picture.
+// A start with the lights on has an orange plate until they were off for 3 s. cluster-sign-old: the sign in the picture, as before
+const char* const kSignOldFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-sign-old";
+const unsigned kSignFrame = 0x0B, kSignPlate = 0x0E, kSignBoth = 0x0F, kSignNumber = 0x07;
+const uint8_t kSignInk = 0x03;   // dark grey: black (k6waBlack) is clear over the plate, this shows by day and night (owner's F31, 2026-12-31, bars)
+const double kSignDx = 24, kSignDy = 2, kSignX = 154, kSignY = 42, kSignR = 22, kSignAlertX = 160, kSignAlertY = 90;
+struct OwnSign { bool there, clean, shown, alert; int limit; long long at; };   // clean: drawn with the lights off; alert: 0x0F is on; limit: 0x07's
+OwnSign g_sign = { false, false, false, false, -1, 0 };
+bool g_signOwn = false;
 const char* const kDemoFile = "/fs/ram3/nbt-cluster-demo";
 struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR, laneDx, laneDy, laneScale; unsigned version; std::string text; };
 // owner 2026-12-21 (tuned on the Cluster page): the picture 13 right and 80 %, the sign under the alert, both radius 28
@@ -854,6 +870,13 @@ void distText(unsigned inst, const std::string& s, const std::string& was, bool 
     if (was.empty()) visible(inst, true);
 }
 
+// a light's state from the plug-in's file ('{"headlights":0}'): 0 off, 1 on, -1 not known
+int lightOf(const char* file, const char* key) {
+    char b[160] = "";
+    if (FILE* f = fopen(file, "r")) { const size_t k = fread(b, 1, sizeof(b) - 1, f); b[k] = 0; fclose(f); }
+    const char* p = strstr(b, key);
+    return p ? atoi(p + strlen(key)) != 0 : -1;
+}
 // a 6WA layout's drawings emptied: its guiding pair and, where known, its arrow and lane pairs
 void clear6wa(const ClusterLayout& layout) {
     clearInst(layout.drawA); clearInst(layout.drawB);
@@ -1527,6 +1550,11 @@ void vectorNumber(const char* num, double cx, double cy, double h, double gapPar
             else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
     }
 }
+void signNumber(double cx, double cy, double r, int limit) {
+    char num[8]; snprintf(num, sizeof(num), "%d", limit);
+    const size_t len = strlen(num);
+    vectorNumber(num, cx, cy, r * (len >= 3 ? 0.58 : 0.78), len >= 3 ? 1.9 : 2.1);
+}
 void vectorSign(double cx, double cy, double r, int limit, bool colours, int ring = -1, int ink = -1, int disc = -1,
                 int steps = 12, double rimPart = 0.13) {
     if (disc >= 0) {   // two half discs, each a convex fill of the arc's points and the centre
@@ -1551,9 +1579,7 @@ void vectorSign(double cx, double cy, double r, int limit, bool colours, int rin
     }
     if (ink >= 0) colour(g_inst, (uint8_t)ink);
     else if (colours) colour(g_inst, kHudWhite);
-    char num[8]; snprintf(num, sizeof(num), "%d", limit);
-    const size_t len = strlen(num);
-    vectorNumber(num, cx, cy, r * (len >= 3 ? 0.58 : 0.78), len >= 3 ? 1.9 : 2.1);
+    if (limit >= 0) signNumber(cx, cy, r, limit);   // -1: the plate alone (signPlate)
 }
 void vectorAlert(double cx, double cy, double r, bool colours, int rim = -1, int mark = -1, int fill = -1) {
     if (fill >= 0) {
@@ -1674,6 +1700,51 @@ const int kColourTest = -2;   // nav.type for the colour test: no manoeuvre, pal
 // kOn6waWide: a plain 6WA drawing into 0x09 / 0x0A (g_wide6wa): right of BMW's pictures (they never pass x 142) and
 // left of BMW's bar 0x16 (about x 200..215): x 150..200, in the 6WA's colours: a white disc, a red ring and black digits; the alert
 // under it, white with a red rim and a black mark
+// the sign's own areas (kSignPlate ...): drawn into with none of the picture's moves
+struct SignInto {
+    bool xf, tuneXf; double lower; unsigned was;
+    explicit SignInto(unsigned inst) : xf(g_xf), tuneXf(g_tuneXf), lower(g_lower), was(g_inst) {
+        g_xf = g_tuneXf = false; g_lower = 0; g_inst = inst; g_item = 0;
+        clearInst(inst); lineWidth(inst, 0);
+    }
+    ~SignInto() { g_xf = xf; g_tuneXf = tuneXf; g_lower = lower; g_inst = was; }
+};
+void signShow(bool on) {
+    if (on == g_sign.shown) return;
+    if (on) { visible(kSignFrame, true); visible(kSignPlate, true); visible(kSignNumber, true); }
+    else {
+        visible(kSignNumber, false);
+        if (g_sign.alert) visible(kSignBoth, false);
+        visible(kSignPlate, false); visible(kSignFrame, false);
+        g_sign.alert = false;
+    }
+    g_sign.shown = on;
+}
+void signForget() { g_sign.there = g_sign.clean = false; g_sign.limit = -1; }   // the areas may hold anything
+void signPlate(bool off) {   // off: the lights are off, so its colours are the day's
+    for (int both = 0; both < 2; ++both) {
+        SignInto into(both ? kSignBoth : kSignPlate);
+        vectorSign(kSignX - kSignDx, kSignY - kSignDy, kSignR, -1, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);
+        if (both) vectorAlert(kSignAlertX - kSignDx, kSignAlertY - kSignDy, kSignR, false, k6waRed, kSignInk, k6waWhite);
+    }
+    g_sign.there = true; g_sign.clean = off; g_sign.at = nowMs();
+}
+void signSet(int limit, bool alert, bool off) {
+    if (limit <= 0) { signShow(false); return; }
+    if (!g_sign.there || (off && !g_sign.clean)) signPlate(off);
+    if (limit != g_sign.limit) {
+        if (g_sign.shown) visible(kSignNumber, false);
+        {
+            SignInto into(kSignNumber);
+            colour(kSignNumber, kSignInk);
+            signNumber(kSignX - kSignDx, kSignY - kSignDy, kSignR, limit);
+        }
+        if (g_sign.shown) visible(kSignNumber, true);
+        g_sign.limit = limit;
+    }
+    signShow(true);
+    if (alert != g_sign.alert) { visible(kSignBoth, alert); g_sign.alert = alert; }
+}
 enum BadgePlace { kOn6waWide, kOnMirror, kOnColourHud };
 void badges(BadgePlace at, int limit, bool alert) {
     if (at == kOn6waWide) {
@@ -2297,6 +2368,7 @@ int main(int argc, char** argv) {
 
     const long long t0 = nowMs();
     bool shown = false, barShown = false, barRanged = false;
+    bool signDay = false;                      // the lights are off (g_signOwn)
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0, drawnHudLayout = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
     bool drawnAlert = false, hudAlert = false, drawnModern3d = false, drawnBigLanes3d = false, drawnHideArrows = false;
@@ -2341,6 +2413,25 @@ int main(int argc, char** argv) {
                     shown = false;
                 }
                 last = now;
+                {   // the sign's plate, in the day's colours as soon as the lights were off for 3 s
+                    static long long offSince = 0;
+                    const bool own = access(kSignOldFlag, F_OK) != 0;
+                    if (own != g_signOwn) {
+                        printf("%9.3f [cluster] the speed sign: %s\n", t / 1000.0, own ? "in its own areas" : "in the picture");
+                        if (!own) signShow(false);
+                        g_signOwn = own; drawn = -1000;
+                    }
+                    if (lightOf("/fs/ram3/nbt-aa-headlights", "\"headlights\":") || lightOf("/fs/ram3/nbt-aa-parkinglights", "\"parking\":")) {
+                        if (offSince && g_sign.there) printf("%9.3f [cluster] sign: lights on, plate %s\n", t / 1000.0, g_sign.clean ? "white and red" : "orange");
+                        if (offSince && t - g_sign.at < 2500) g_sign.clean = false;   // they may have come on while it was drawn
+                        offSince = 0;
+                    } else if (!offSince) offSince = t;
+                    signDay = offSince && t - offSince >= 3000;
+                    if (signDay && !g_sign.clean && g_signOwn && shown && g_wide6wa && !g_slowOnly && t >= g_bmwUntil) {
+                        signPlate(true);
+                        printf("%9.3f [cluster] sign: plate drawn with the lights off\n", t / 1000.0);
+                    }
+                }
                 // a 6WB in a car coded for a 6WA (a retrofit, discussions 156 and 301): from here on as with cluster-6wa. A
                 // head-up display that answers (asked for 10 s) with a size of its own shows our guidance already: left as it
                 // is, and so is one set in hud.on (never asked for: g_hudFound)
@@ -2393,7 +2484,7 @@ int main(int argc, char** argv) {
         } else haveNav = readNav(n);
         const bool fresh = haveNav && time(0) - n.mtime < 15;   // the phone updates the position about every second while it guides
         const bool bmw = t < g_bmwUntil;
-        if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
+        if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; signForget(); }
         const bool navWant = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || liveDemo || aaRunning()) &&
                              access(kNavOff, F_OK) != 0;
         bool speedOnly = false;
@@ -2430,7 +2521,7 @@ int main(int argc, char** argv) {
         }
         if (want && linkAt && t - linkAt >= 3000) {
             printf("%9.3f [cluster] the MOST network was away: everything drawn again\n", t / 1000.0);
-            linkAt = 0; shown = false;
+            linkAt = 0; shown = false; signForget();
         }
         // The same cluster refused area 0x15 with an ErrorAck at one start and answered 286 x 150 at the next (denisvmedia's
         // F10, two starts 10 minutes apart, discussion 102): asked again while a phone session runs, every 5 s for a minute,
@@ -2625,6 +2716,7 @@ int main(int argc, char** argv) {
                         if (a == k6waWideA || a == k6waWideB) continue;
                         visible(a, false);
                     }
+                if (g_wide6wa) g_sign.shown = g_sign.alert = false; else signShow(false);
                 if (!layout.street) { text(k6waStreet, ""); visible(k6waStreet, true); }
                 shown6waStreet = "\x01";
                 cur6waBuf = g_wide6wa ? k6waWideB : layout.drawB; curLane = layout.lane + 1;
@@ -2850,7 +2942,9 @@ int main(int argc, char** argv) {
                         // the exit number, the sign and the alert into the same buffer after the frame: BMW's white and line
                         // width 0 first (the frame leaves its last colour set); colour() and lineWidth() make the next
                         // gvDraw send BMW's setters again
-                        if ((here && (limit || alert)) || numberHere) {
+                        const bool ownSign = g_signOwn && g_wide6wa && !g_slowOnly;
+                        const bool ownAlert = ownSign && limit > 0 && g_tune.signR > 0;   // in 0x0F with the plate (signSet)
+                        if ((here && ((limit && !ownSign) || (alert && !ownAlert))) || numberHere) {
                             colour(nextBuf, gv::fillIndex(0xFFFFFFFFu));
                             lineWidth(nextBuf, 0);
                             g_inst = nextBuf;
@@ -2863,8 +2957,8 @@ int main(int argc, char** argv) {
                             }
                             g_lower = 0;
                             g_xf = false;   // the badges' places are the HUD's own with hud-6wa-05 (kOnMirror)
-                            badges((g_hud05 || g_small6wa || useStdHud) ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0,
-                                   here && alert);
+                            badges((g_hud05 || g_small6wa || useStdHud) ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here && !ownSign ? limit : 0,
+                                   here && alert && !ownAlert);
                             g_inst = kDraw;
                         }
                         g_xf = false; g_lower = 0;
@@ -2872,6 +2966,7 @@ int main(int argc, char** argv) {
                     swapInst(cur6waBuf, nextBuf);
                     if (g_wide6wa) { visible(nextBuf, true); visible(cur6waBuf, false); }   // the swap alone not tried on this pair
                     clearInst(cur6waBuf);
+                    if (g_wide6wa) signSet(g_signOwn && !g_slowOnly && here && big != kColourTest && g_tune.signR > 0 ? limit : 0, alert && g_tune.alertR > 0, signDay);
                     cur6waBuf = nextBuf;
                     g_inst = kDraw;
                     g_tuneXf = false;
@@ -3126,6 +3221,7 @@ int main(int argc, char** argv) {
             }
         }
         if (!want && shown) {
+            signShow(false);   // for the iDrive navigation too: it does not know these areas are on
             if (!bmw) {
                 if (!haveNav) printf("%9.3f [cluster] hide: no nav.state\n", nowMs() / 1000.0);
                 else printf("%9.3f [cluster] hide: nav.state %ld s old, status %d, from the %s%s\n", nowMs() / 1000.0,
@@ -3151,6 +3247,8 @@ int main(int argc, char** argv) {
         usleep(100000);   // 100 ms poll: ~75 ms less average lag between nav.state / speedlimit and cluster update
     }
     if (shown && !(nowMs() < g_bmwUntil)) {
+        signShow(false);
+        if (g_sign.there) { clearInst(kSignPlate); clearInst(kSignBoth); clearInst(kSignNumber); }
         if (g_6wa) {
             hide6wa(layout);
             visible(layout.area, false);

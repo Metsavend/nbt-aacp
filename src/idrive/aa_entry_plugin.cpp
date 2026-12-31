@@ -698,6 +698,21 @@ bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){
     if(strstr(text,"\"headlights\":")){g_lights=carNumber(text);g_lightsMs=now_ms();nightPoll();}
     return true;
 }
+// the parking lights, for nbt_cluster alone: the cluster turns orange with them, while controls.headlights stays 0 on some
+// cars (zikson's F10, PR 153). '{"lights":{"brights":0,"parking":1,...}}' also comes with the high beam and the fog lights:
+// written only when "parking" changes. The phones' day / night stays the headlights'
+bool onLights(void*,const bmw::BasicString<unsigned short>& v){
+    static int last=-1;
+    char text[160];cdsText(v,text,sizeof(text));
+    const char* p=strstr(text,"\"parking\":");
+    if(!p)return true;
+    const int on=atoi(p+10)!=0;
+    if(on==last)return true;
+    last=on;
+    plog("CDS controls.lights: the parking lights",on);
+    if(FILE* f=fopen("/fs/ram3/nbt-aa-parkinglights","w")){fprintf(f,"{\"parking\":%d}\n",on);fclose(f);}
+    return true;
+}
 bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
     static char last[160]="";powerValue("hmi.display","/fs/ram3/nbt-aa-hmidisplay",v,last,sizeof(last));return true;}
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
@@ -990,6 +1005,8 @@ public:
         bmw::CdsDelegate dv={app,&onVin};
         bmw::BasicString<char> dm("driving.mode");
         bmw::CdsDelegate ddm={app,&onDriveMode};
+        bmw::BasicString<char> li("controls.lights");
+        bmw::CdsDelegate dli={app,&onLights};
         g_gpsOn=flagSet(kFlagCarGps);   // before the handlers: the first values may come at once
         app->cdsAddPropertyChangedEventHandler(g,0,dg);
         app->cdsAddPropertyChangedEventHandler(p,0,dp);
@@ -999,6 +1016,7 @@ public:
         app->cdsAddPropertyChangedEventHandler(hd,0,dh);
         app->cdsAddPropertyChangedEventHandler(vn,0,dv);
         app->cdsAddPropertyChangedEventHandler(dm,0,ddm);
+        app->cdsAddPropertyChangedEventHandler(li,0,dli);
         for(int i=0;i<kTrips;++i){
             bmw::BasicString<char> t(kTripNames[i]);
             bmw::CdsDelegate dt={app,kTripFns[i]};
@@ -1026,6 +1044,7 @@ public:
         app->cdsRemovePropertyChangedEventHandler(kp);
         app->cdsRemovePropertyChangedEventHandler(hd);
         bmw::BasicString<char> vn("vehicle.VIN");app->cdsRemovePropertyChangedEventHandler(vn);
+        bmw::BasicString<char> li("controls.lights");app->cdsRemovePropertyChangedEventHandler(li);
         for(int i=0;i<kTrips;++i){
             bmw::BasicString<char> t(kTripNames[i]);
             app->cdsRemovePropertyChangedEventHandler(t);

@@ -108,6 +108,13 @@ const Setup kSetups[] = {
     { "6wa-moves", { "--6wa", 0 }, { 0 }, false, false, 0, kMoves },
     { "6wa-navsays", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kNavSays },
 };
+// by their names alone: the speed sign that keeps its colours, and the same script without its file
+const Setup kKeep[] = {
+    { "keep", { "--6wa", 0 }, { 0 }, false, false, 0 },
+    { "keep-off", { "--6wa", 0 }, { "cluster-sign-old=", 0 }, false, false, 0 },
+    { "keep-dark", { "--6wa", 0 }, { 0 }, false, false, 0 },
+    { "keep-dark-off", { "--6wa", 0 }, { "cluster-sign-old=", 0 }, false, false, 0 },
+};
 const size_t kSetupCount = sizeof(kSetups) / sizeof(kSetups[0]);
 const Setup* g_setup = 0;
 std::string g_root;                 // stands for "/"
@@ -141,7 +148,7 @@ void drop(const std::string& path) { unlink(real(path.c_str()).c_str()); g_mtime
 const char* const kPkg = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kNavFile = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
-struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, foreign, lights, stale; };
+struct Step { long at; std::string label, nav, speed, speedWord, head, park; bool keepNav, foreign, lights, stale; };
 std::vector<Step> g_script;
 size_t g_next = 0;
 long g_end = 0;
@@ -160,6 +167,8 @@ void runScript() {
         if (s.speed == "-") drop(kSpeedFile);
         else if (!s.speed.empty()) put(kSpeedFile, s.speed);
         if (s.lights) put("/fs/ram3/nbt-aa-headlights", "on\n");
+        if (!s.head.empty()) put("/fs/ram3/nbt-aa-headlights", s.head);
+        if (!s.park.empty()) put("/fs/ram3/nbt-aa-parkinglights", s.park);
         if (s.stale) g_mtime[kNavFile] = -1;   // an hour old from here on
         if (s.foreign && g_foreign) g_foreign();
     }
@@ -250,6 +259,38 @@ void buildScript(bool brief) {
     step(8, "written again", nav(8, 90));
     { step(230, "the iDrive navigation draws", nav(8, 80)); g_script.back().foreign = true; }
     step(8, "the end", nav(11, 500));
+}
+
+// the speed sign in its own areas through a drive, the lights going on and off ("light" in a label: 1 on, 0 off)
+void lights(int head, int park) {
+    char b[64];
+    snprintf(b, sizeof(b), "{\"headlights\":%d}\n", head); g_script.back().head = b;
+    snprintf(b, sizeof(b), "{\"parking\":%d}\n", park); g_script.back().park = b;
+}
+void buildKeepScript(bool darkStart) {
+    static const char* const kAt[] = { "src=screen\n", "src=screen\nlanes=1o,1h\n", "src=screen\nlanes=1o,1o,1o,1h,1o,1o,1o\n" };
+    step(60, darkStart ? "start light1" : "start light0", "-", "", "both\n"); lights(darkStart, darkStart);
+    for (int round = 0; round < 3; ++round) {   // by day, by night, by day again
+        const int on = round == 1;
+        const bool plain = darkStart && !round;
+        if (round) { step(60, on ? "lights light1" : "lights light0", nav(8, 900, kAt[0]), "limit=80\nalert=0\n"); lights(on && round != 1, on); }
+        (void)plain;
+        static const int kTypes[] = { 7, 8, 13, 34, 39, 11, 17, 45 };
+        static const int kLimits[] = { 50, 50, 120, 0, 30, 0, 100, 5 };
+        for (int k = 0; k < 8; ++k)
+            for (int far = 0; far < 2; ++far) {
+                char l[80], sp[60];
+                snprintf(l, sizeof(l), "r%d type %d %s limit %d alert %d", round, kTypes[k], far ? "far" : "near", kLimits[k], (k + far) % 3 == 0);
+                snprintf(sp, sizeof(sp), "limit=%d\nalert=%d\n", kLimits[k], (k + far) % 3 == 0);
+                step(8, l, nav(kTypes[k], far ? 900 : 60, (std::string(kAt[k % 3]) + (kTypes[k] == 34 || kTypes[k] == 45 ? "exitno=2\n" : "")).c_str()), sp);
+            }
+        step(12, "guidance ended (status 0)", "status=0\ntype=0\n", "limit=0\nalert=0\n");
+        step(8, "again limit 70 alert 0", nav(8, 300, kAt[1]), "limit=70\nalert=0\n");
+    }
+    { step(230, "the iDrive navigation draws", nav(8, 80)); g_script.back().foreign = true; }
+    step(8, "after it limit 60 alert 0", nav(11, 500, kAt[0]), "limit=60\nalert=0\n");
+    step(80, "lights light1", nav(11, 480, kAt[0]), "limit=60\nalert=0\n"); lights(1, 1);
+    step(8, "the end", nav(11, 400, kAt[0]), "limit=90\nalert=0\n");
 }
 
 // ---- the clock, the files -------------------------------------------------------------------------------------------
@@ -471,7 +512,8 @@ static int runSetup(const host::Setup& s, const std::string& shapes, const std::
     }
     host::g_out = fopen(out.c_str(), "w");
     if (!host::g_out) { perror(out.c_str()); return 2; }
-    host::buildScript(brief);
+    if (!strncmp(s.name, "keep", 4)) host::buildKeepScript(strstr(s.name, "dark") != 0);
+    else { host::buildScript(brief); host::put(std::string(host::kPkg) + "cluster-sign-old", ""); }   // these check the sign in the picture
     std::vector<char*> argv;
     argv.push_back((char*)"nbt_cluster");
     for (size_t i = 0; s.args[i]; ++i) argv.push_back((char*)s.args[i]);
@@ -748,6 +790,8 @@ static std::string noPictures(const std::string& s) {
 
 int main(int argc, char** argv) {
     if (argc == 4 || argc == 5) {
+        for (size_t i = 0; i < sizeof(host::kKeep) / sizeof(host::kKeep[0]); ++i)
+            if (!strcmp(argv[1], host::kKeep[i].name)) return runSetup(host::kKeep[i], argv[2], argv[3], false);
         for (size_t i = 0; i < host::kSetupCount; ++i)
             if (!strcmp(argv[1], host::kSetups[i].name)) return runSetup(host::kSetups[i], argv[2], argv[3], argc == 5);
         fprintf(stderr, "no setup %s\n", argv[1]);
