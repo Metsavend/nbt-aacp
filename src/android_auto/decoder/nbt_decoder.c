@@ -2780,8 +2780,9 @@ static void* sn_thread(void* arg)
         if (pic && got_chroma && g_sn.uv) {
             int alert = 0;
             const int x_aspect_q8 = (!g_carplay && g_opt.width > g_sn.w && g_sn.w > 0) ? (g_opt.width * 256) / g_sn.w : 256;
-            /* CarPlay Waze puts its sign in the top half; Android Auto Waze & Google Maps put it in the bottom half */
-            sli_y1_pct = g_carplay ? 50 : 96;
+            /* Scan full height (up to 96%) on both Android Auto and CarPlay so bottom-placed signs
+             * (Android Auto Waze/Google Maps and CarPlay AMap/Gaode Maps) are detected too. */
+            sli_y1_pct = 96;
             const int speed = sli_analyze_yuv_aspect(g_sn.y, g_sn.w, g_sn.uv,
                                                      g_sn.uv + (size_t)(g_sn.w / 2) * (size_t)(g_sn.h / 2), g_sn.w / 2,
                                                      g_sn.w & ~1, g_sn.h & ~1, x_aspect_q8, &alert);

@@ -260,7 +260,7 @@ static void* screen_thread(void* arg)
             const int sign = need_base && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit", F_OK) == 0;
             const int rb_on = need_base && sn_readback_on();
             const int rb_fail = rb_on && access(SN_READBACK_FAIL_FILE, F_OK) == 0;
-            const int need = sn_cp_need_reader_keyframe(need_base, 0, sign, sign && sn_waze_guiding(), need_base, 0,
+            const int need = sn_cp_need_reader_keyframe(need_base, 0, sign, sign, need_base, 0,
                                                         rb_on, rb_fail);
             hidden_read = g_paused && need && !rb_on;
             if (g_paused) {

@@ -780,7 +780,10 @@ static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, con
     static uint8_t patch[WX * WY], seen[WX * WY];
     static int q[WX * WY];   /* positions up to 57 024: an int (a short wrapped past 32 767) */
     int done[32][4], ndone = 0;
-    const int py1 = h * sli_y1_pct / 100 < h - 40 ? h * sli_y1_pct / 100 : h - 40, px0 = w * sli_x0_pct / 100 > 8 ? w * sli_x0_pct / 100 : 8;
+    /* Keep Waze's filled-red overspeed pulse scan capped to the top half (<= 50%) so bottom-half red traffic
+     * banners/pills (e.g. CarPlay AMap) cannot false-trigger it while standard red-ring signs scan down to 96%. */
+    const int pulse_y1_pct = sli_y1_pct < 50 ? sli_y1_pct : 50;
+    const int py1 = h * pulse_y1_pct / 100 < h - 40 ? h * pulse_y1_pct / 100 : h - 40, px0 = w * sli_x0_pct / 100 > 8 ? w * sli_x0_pct / 100 : 8;
     for (int y = 6; y < py1; y += 3)
         for (int x = px0; x < w - 8; x += 4) {
             if (!SLI_RED(x, y) || SLI_RED(x, y - 3))
