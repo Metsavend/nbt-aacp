@@ -1039,7 +1039,8 @@ def save_logs(nbt, log, target_zip, root=''):
             {s: texts.get(RT_DIR + '/slot-%s/version' % s, '') for s in 'ab'})
         if not root and not pending and texts.get(UPDATE_DIR + '/request', '').startswith('install '):
             staged_ver = texts.get(UPDATE_DIR + '/slot/version', '').strip().split('\n')[0].strip()
-            if staged_ver:
+            # a stick left in is unpacked again at every start: the version this one runs, dropped at the next
+            if staged_ver and 'version %s ' % staged_ver not in texts.get('/fs/ram3/nbt-aa-boot.log', ''):
                 pending = staged_ver
         _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s /var/dump /var/dump/save; pidin 2>&1 | '
                              'grep -e native_service -e nbt_ -e NmeCmdLine; pidin ttimes; '   # CPU time per thread

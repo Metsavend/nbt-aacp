@@ -124,7 +124,7 @@ inline bool decodeSaveFn(const unsigned char* fn, size_t fnLen, size_t keyPushOf
     // 2. Between keyPushOff and homePushOff, find the range/table check entering the not-storable branch:
     //    `lea -base(%reg), %eax` (8d 40..47 <neg_imm8>), followed within 16 bytes by `cmp $maxOff, %ax/%eax`
     //    (66 83 f8 <imm8> or 83 f8 <imm8>) and `ja` (77 / 0f 87), optionally followed by `cmpb $0, table(%eax)`
-    //    (80 b8 <u32> 00) and `je` (74 / 0f 84).
+    //    (80 b8 <u32> 00) and `je` (74 / 0f 84). NBT_A12201I (2012) has it in %edx: any register, the same one in all three.
     for (size_t i = keyPushOff; i + 8 <= homePushOff; ++i) {
         if (fn[i] != 0x8d)
             continue;
@@ -132,7 +132,7 @@ inline bool decodeSaveFn(const unsigned char* fn, size_t fnLen, size_t keyPushOf
         const unsigned char mod = (unsigned char)((modrm >> 6) & 3);
         const unsigned char reg = (unsigned char)((modrm >> 3) & 7);
         const unsigned char rm  = (unsigned char)(modrm & 7);
-        if (mod != 1 || reg != 0 || rm == 4)   // lea disp8(%reg), %eax
+        if (mod != 1 || reg == 4 || rm == 4)   // lea disp8(%reg), %reg
             continue;
         const int disp = (int)(signed char)fn[i + 2];
         if (disp >= 0 || disp < -63)
@@ -143,10 +143,10 @@ inline bool decodeSaveFn(const unsigned char* fn, size_t fnLen, size_t keyPushOf
         for (size_t j = i + 3; j + 4 <= homePushOff && j <= i + 19; ++j) {
             int maxOff = -1;
             size_t afterCmp = 0;
-            if (j + 5 <= homePushOff && fn[j] == 0x66 && fn[j + 1] == 0x83 && fn[j + 2] == 0xf8) {
+            if (j + 5 <= homePushOff && fn[j] == 0x66 && fn[j + 1] == 0x83 && fn[j + 2] == (0xf8 | reg)) {
                 maxOff = (int)fn[j + 3];
                 afterCmp = j + 4;
-            } else if (fn[j] == 0x83 && fn[j + 1] == 0xf8) {
+            } else if (fn[j] == 0x83 && fn[j + 1] == (0xf8 | reg)) {
                 maxOff = (int)fn[j + 2];
                 afterCmp = j + 3;
             } else {
@@ -165,7 +165,7 @@ inline bool decodeSaveFn(const unsigned char* fn, size_t fnLen, size_t keyPushOf
 
             // Optional byte table check: `80 b8 <u32> 00` (`cmpb $0x0, tableVa(%eax)`)
             for (size_t k = afterCmp; k + 7 <= homePushOff && k <= afterCmp + 20; ++k) {
-                if (fn[k] == 0x80 && fn[k + 1] == 0xb8 && fn[k + 6] == 0x00) {
+                if (fn[k] == 0x80 && fn[k + 1] == (0xb8 | reg) && fn[k + 6] == 0x00) {
                     info.tableVa = readU32LE(fn + k + 2);
                     break;
                 }

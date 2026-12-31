@@ -79,9 +79,12 @@ inline bool parkOpenCounts(bool inMacro, bool ourPageFocused)
 // after the parking display's off: iDrive shows our page but leaves it without the focus, so the picture does not come. 2012
 // software (MrMobbss's F10, NBT_A12201I, issue 348): visible 0.04 s before the off and no focus for 54 s, until a show request;
 // with one after 0.5 s it was there 0.16 s later. On the 2014 F10 the two come 2 to 4 ms apart.
-inline bool parkReturnWithoutFocus(bool ourPageVisible, bool ourPageFocused, long long msSinceOff)
+// Or iDrive shows its own menu and our page not at all (the same F10 on 210; NBT_D12505I, discussion 479). With a camera that may be
+// the camera still up in R. onlyDisplay: the car has none and the driver pressed no key of iDrive's while the display was up. Then
+// at once, as in that F10 (3 of 3, the picture back after 0.2 to 0.3 s).
+inline bool parkReturnWithoutFocus(bool ourPageVisible, bool ourPageFocused, long long msSinceOff, bool onlyDisplay)
 {
-    return ourPageVisible && !ourPageFocused && msSinceOff >= 500;
+    return !ourPageFocused && (onlyDisplay || (ourPageVisible && msSinceOff >= 500));
 }
 
 // a button asks for our page (nbt_knob's show request: a redirected MEDIA / TEL / NAV, a long BACK) while the side view or

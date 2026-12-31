@@ -41,6 +41,7 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (test) { printf("no reset sent (-n)\n"); return 0; }
     if (unlink("/fs/ram3/nbt-aa-slot/unproven") == 0) printf("the running slot's mark removed\n");
+    sync();                                                      /* the reset does not wait for the flash */
 
     r = hsfz_request(s, req, sizeof(req), resp, sizeof(resp), 5000, stdout);
     if (r >= 2 && resp[0] == 0x51 && resp[1] == 0x01) { printf("reset accepted (51 01), rebooting\n"); return 0; }

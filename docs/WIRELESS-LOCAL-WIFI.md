@@ -206,6 +206,12 @@ taken for an Android phone (no accessory-mode switch is tried on it). nbt_wifi r
 native_service after stopping it, boot.sh at every service start, together with any nbt_wifi / nbt_iapgate left by a
 killed service.
 
+The car switched off (CDS `driving.keyPosition`, running 0 and accessory 0, for 4 s; `car_off`) ends a local wireless
+session and the access point too; either of them back at 1 starts both again. The key has to have been on since the head
+unit's start: a phone may connect after unlocking, before START. nbt_btlink runs on, passive. The session after it counts as
+the first of a start for "Bring session to front". Not known: whether the volume knob, pressed with the car off, makes
+accessory 1.
+
 ## Settings
 
 `/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf` (none: the defaults). The package installs the example

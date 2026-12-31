@@ -228,6 +228,7 @@ static int aa_svc_read_trimmed(const char *path, char *buf, size_t size)
 /* Guard against BMW SWIP automatically re-extracting UPD12345.BIN from a USB stick left plugged in:
  *  - If target_slot (or either slot for `auto`) already has `unproven` for the exact same staged `version`,
  *    refuse to overwrite it so the unproven guard stays intact instead of looping the stability check forever.
+ *    With no other slot to start, once per version not: the first start may only have been cut short (discussion 545).
  *  - For `install auto`, if the selected slot is already valid with the exact same `version` (and we are not
  *    upgrading from non-SRM to SRM), skip redundant re-installation into the other slot.
  * Returns 1 if the staged update should be discarded without installing. */
@@ -252,7 +253,10 @@ static int aa_svc_skip_redundant_install(char target_slot, int is_auto)
                 snprintf(path, sizeof(path), "%s/slot-%c/version", AA_SVC_RT, s) < (int)sizeof(path) &&
                 aa_svc_read_trimmed(path, slot_ver, sizeof(slot_ver)) &&
                 strcmp(slot_ver, staged_ver) == 0) {
-                return 1;
+                char again[512];
+                (void)snprintf(again, sizeof(again), "%s/slot-%c/again", AA_SVC_RT, s);
+                return aa_svc_valid_slot(s == 'a' ? 'b' : 'a') || aa_svc_exists(again) ||   /* into the slot with the rest */
+                       close(open(AA_SVC_DIR "/slot/again", O_WRONLY | O_CREAT, 0644)) != 0;
             }
         }
     }

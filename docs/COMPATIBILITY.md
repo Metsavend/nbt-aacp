@@ -78,6 +78,7 @@ Cars built in 2012 that run newer software:
 |---|---|---|---|
 | F31 320d | July 2012 | L15184A | CarPlay and Android Auto with music, cluster and controller. It is the NBT the car was built with ([Ainertas, discussion 255](https://github.com/valinet/nbt-aacp/discussions/255)) |
 | F31 320d | 2012 | L15184A | CarPlay with music, cable and wireless ([smartfridgee, discussion 400](https://github.com/valinet/nbt-aacp/discussions/400)) |
+| F30 320d | 2012 | L15184A | CarPlay with music and the MODE button. Updated from D12505I with E-Sys ([frillhouse, discussion 465](https://github.com/valinet/nbt-aacp/discussions/465)) |
 | F10 | September 2012 | G14024I | CarPlay and Android Auto with music ([bartekbilin, discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) |
 | F10 520d | 2012 | O16255A | Android Auto, cable and wireless ([zikson, discussion 141](https://github.com/valinet/nbt-aacp/discussions/141)) |
 | F10 528i xDrive | late 2012 | O16255A | Android Auto, controller, cluster and head-up display ([peterpoleshchuk-tech, JayJay #264](https://github.com/JayJay3071/nbt-android-auto/issues/264)) |

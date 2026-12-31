@@ -112,9 +112,11 @@ struct Car {
 
 int main()
 {
-    check(parkReturnWithoutFocus(true, false, 500) && !parkReturnWithoutFocus(true, false, 250) &&
-          !parkReturnWithoutFocus(true, true, 500) && !parkReturnWithoutFocus(false, false, 5000),
+    check(parkReturnWithoutFocus(true, false, 500, false) && !parkReturnWithoutFocus(true, false, 250, false) &&
+          !parkReturnWithoutFocus(true, true, 500, false) && !parkReturnWithoutFocus(false, false, 5000, false),
           "our page back without the focus: asked for after 0.5 s, not when it has it or is not there");
+    check(parkReturnWithoutFocus(false, false, 0, true) && !parkReturnWithoutFocus(true, true, 0, true),
+          "a car without a camera: asked for at once, not when it has the focus");
     check(carNumber("{\"gear\":2}") == 2 && carNumber("{\"PDCStatus\":1}") == 1 && carNumber("{\"gear\":15}") == 15,
           "carNumber reads the CDS values");
     check(carNumber("") == -1 && carNumber("{\"error\":}") == -1 && carNumber(0) == -1, "carNumber: no number = -1");

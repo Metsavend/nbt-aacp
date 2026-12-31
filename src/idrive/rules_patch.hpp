@@ -33,8 +33,10 @@
 //     panel ends.
 //   BMW's own page of this type (its MirrorLink plugin's, TerminalUIApp) keeps the car's rule.
 // And one for our menu entry on 2012 software (entryOf): there is no Online Entertainment row in Multimedia to take over there and no
-//   rule for our applicationType, so the entry went to the end of Settings. The car's Settings rule once more, with Multimedia's
-//   list in it: the entry stays an application of Settings, so iDrive's way back after parking stays as it was.
+//   rule for our applicationType, so the entry went to the end of Settings. The car's Multimedia rule once more, with Settings'
+//   application (3) in it: iDrive's way back after parking stays as it was. The row goes where 1 and 2 say (Settings 22004, 22005,
+//   Multimedia 27014, 27015): with only the list (7) changed it stayed in Settings (NBT_D12505I, discussion 479; NBT_A12201I, issue
+//   348, where this rule then put it into Multimedia).
 // The lists' go right after the HeaderAndDetail rule, the page's after the car's, every byte of the file as it was. Without the rules the same lists
 // draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
@@ -378,28 +380,28 @@ inline bool derive(const Field& from,const char* hint,const char* name,Buf& entr
     return ok&&!entry.bad;
 }
 
-// a <pluginApp> rule, which puts a plug-in's entry in a menu: 6 = the applicationType, 1 { 1 { 7 = the list, 9 = the row it goes before } }
-struct Entry { bool plugin; Field type; unsigned long long list, before; };
+// a <pluginApp> rule, which puts a plug-in's entry in a menu: 6 = the applicationType, 1 { 1 { 3 = the application, 7 = the list, 9 = the row it goes before } }
+struct Entry { bool plugin; Field type; unsigned long long app, list, before; };
 inline void entryOf(const unsigned char* p,size_t n,int level,Entry& e) {
     const unsigned char* end=p+n;Field f;
     while(p<end&&next(p,end,f)){
         if(level==0&&is(f,4,"pluginApp"))e.plugin=true;
         if(level==0&&f.field==6)e.type=f;
         if(level<2&&f.field==1&&f.wire==2)entryOf(f.data,f.len,level+1,e);
-        if(level==2&&f.wire==0&&(f.field==7||f.field==9)){const unsigned char* v=f.raw+1;varint(v,p,f.field==7?e.list:e.before);}
+        if(level==2&&f.wire==0&&(f.field==3||f.field==7||f.field==9)){const unsigned char* v=f.raw+1;varint(v,p,f.field==3?e.app:f.field==7?e.list:e.before);}
     }
 }
-inline void entryIn(const unsigned char* p,size_t n,int level,unsigned long long list,Buf& out) {
+inline void entryIn(const unsigned char* p,size_t n,int level,unsigned long long app,Buf& out) {
     const unsigned char* end=p+n;Field f;
     while(p<end&&next(p,end,f)){
         if(level<2&&f.field==1&&f.wire==2){
             Buf b;bufInit(b);
-            entryIn(f.data,f.len,level+1,list,b);
+            entryIn(f.data,f.len,level+1,app,b);
             putBytes(out,1,b.d,b.n);
             if(b.bad)out.bad=true;
             bufFree(b);
         }else if(level==0&&f.field==6)putBytes(out,6,kEntryType,strlen(kEntryType));
-        else if(level==2&&f.field==7)putNum(out,7,list);
+        else if(level==2&&f.field==3)putNum(out,3,app);
         else put(out,f.raw,f.rawLen);
     }
 }
@@ -417,7 +419,7 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
     *made=0;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field main=Field(),rule=Field(),base=Field(),plain=Field(),page=Field(),settings=Field();unsigned long long multimedia=0,mine=0;bool haveBase=false,havePlain=false,havePage=false,understood=true;
+    Field main=Field(),rule=Field(),base=Field(),plain=Field(),page=Field(),multimedia=Field();unsigned long long list=0,app=0,mine=0;bool haveBase=false,havePlain=false,havePage=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kChoiceHint,&understood))*made|=kMadeChoice;
@@ -429,12 +431,12 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
         if(!understood)return kNotUnderstood;
         Entry e=Entry();entryOf(rule.data,rule.len,0,e);
         if(!e.plugin)continue;
-        if(is(e.type,6,"Multimedia")&&e.before==8)multimedia=e.list;   // 2013 and later: 100, their row
-        if(is(e.type,6,"Settings"))settings=rule;
+        if(is(e.type,6,"Multimedia")&&e.before==8){multimedia=rule;list=e.list;}   // 2013 and later: 100, their row
+        if(is(e.type,6,"Settings"))app=e.app;
         if(is(e.type,6,kEntryType))mine=e.list;
     }
     if(hasSeeThrough(in,n,unblocked))*made|=kMadeSeeThrough;
-    if(multimedia&&mine==multimedia)*made|=kMadeEntry;
+    if(list&&mine==list)*made|=kMadeEntry;
     if(*made)return kAlready;
     if(!haveBase)return kNotUnderstood;
     Buf ours,rules;bufInit(ours);bufInit(rules);
@@ -444,15 +446,15 @@ inline Result patch(const unsigned char* in,size_t n,const unsigned char* views,
     // the ticked row only when the car's plain list is that widget and has its values as expected
     const bool tick=havePlain&&tickProps(views,viewsLen,&t)&&derive(plain,kTickHint,0,ticked,&t);
     const bool see=unblocked&&havePage&&phonePage(page.data,page.len,ours,0,0,&boxes,unblocked,&main)&&boxes==kPageBoxes&&!ours.bad;
-    const bool entry=multimedia&&settings.data&&!mine;
+    const bool entry=list&&app&&!mine;
     bool ok=true;
     for(q=top.data;q<qe;){
         next(q,qe,rule);
         put(rules,rule.raw,rule.rawLen);
         if(see&&rule.raw==page.raw)putBytes(rules,1,ours.d,ours.n);
-        if(entry&&rule.raw==settings.raw){
+        if(entry&&rule.raw==multimedia.raw){
             Buf b;bufInit(b);
-            entryIn(rule.data,rule.len,0,multimedia,b);
+            entryIn(rule.data,rule.len,0,app,b);
             putBytes(rules,1,b.d,b.n);
             ok=ok&&!b.bad;
             bufFree(b);

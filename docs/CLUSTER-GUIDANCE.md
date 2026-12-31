@@ -123,7 +123,7 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
 
   | Ends in | Cluster | Head-up display | Seen on |
   |---|---|---|---|
-  | no answer | Basic | - | a MINI F56 and one more car. The log says 6WB then, which is wrong |
+  | no answer | Basic | - | a MINI F56, an i3 and one more car. `nbt-cluster.log` says 6WB then, which is wrong; `knob.log` says `base cluster (KOMBI low)` |
   | `03 C0 A0` | 6WA-extended | no | an F31 and one more car |
   | `00 C0 70` | 6WA-full | the list doesn't tell | F10, F11, F15, F25 |
   | `01 C0 A0` | 6WB | the list doesn't tell | every one that answered. Area 0x17 tells it apart from a 6WA-extended |

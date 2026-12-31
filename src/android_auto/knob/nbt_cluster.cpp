@@ -376,6 +376,7 @@ int g_hudPct = -1, g_hudDx = 0, g_hudDy = 0;         // -1 = auto
 volatile int g_hudPlaneW = 0, g_hudPlaneH = 0;       // the HUD's 0x1F size (ImageGetSize), 0 = not known yet
 volatile int g_hudLaneW = 208, g_hudLaneH = 32;     // the HUD's 0x23 size; until it answers the owner's F10's (2026-12-13):
                                                      // a lane row drawn before the answer stuck out of it (simulator)
+volatile int g_iconW = 305, g_iconH = 44;           // the 6WB's 0x18 size (topPicture), until it answers the owner's F10's
 volatile int g_hudIconW = 286, g_hudIconH = 42;     // the HUD's 0x18 size (its top-line picture with bitmaps); until it
                                                      // answers the owner's F10's (2026-12-13)
 // where an arrow lies in the cluster's plane 0x1F, x 50..182, y 8..148: what the HUD's copy is fitted by (hudXf)
@@ -593,6 +594,13 @@ struct OneTerminal {
 // the last 8 s = the iDrive navigation draws.
 // --bench: time from sending an ImageAddBitmap to its answer
 volatile unsigned g_benchInst = 0; volatile int g_benchOp = -1; volatile long long g_benchT = 0;
+// ImageGetSize's answer: [area u16][w u16][h u16] (the cluster's 0x17 answered 309 x 330 that way); 7 bytes: one byte more first
+bool areaSize(const nbt::most::View& m, int& w, int& h) {
+    if (m.len < 6) return false;
+    const uint8_t* d = m.data + (m.len == 6 ? 2 : 3);
+    w = (d[0] << 8) | d[1]; h = (d[2] << 8) | d[3];
+    return w >= 8 && w <= 1000 && h >= 8 && h <= 1000;
+}
 void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
     if (m.fblock == kFb && m.inst == 0 && (m.src & 0xFF00u) == 0x0100u && !g_kombiSure &&
         (m.op == 0xC || m.op == 0xD || m.op == 0x9 || m.op == 0xF)) {
@@ -620,6 +628,10 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         g_probe15 = cdetect::colourLayout(m.op, m.data, m.len);
     }
     if (g_hudProbe && m.fblock == kFb && m.src == g_kombi && m.inst == 2 && m.op == 0xD) g_hudFound = 1;
+    if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 && m.op == 0xD && m.len >= 2 && m.data[1] == kIconA) {
+        int w = 0, h = 0;
+        if (areaSize(m, w, h)) { printf("[cluster] top line 0x18: %d x %d\n", w, h); g_iconW = w; g_iconH = h; }
+    }
     if (m.fblock == kFb && m.src == g_kombi && m.fkt == 0xC04 && cdetect::has17(m.op, m.data, m.len)) {
         static std::string size;   // the cluster's own, asked first
         const std::string now((const char*)m.data, m.len);
@@ -684,11 +696,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
                 for (size_t i = 0; i < m.len && i < 16; ++i) o += snprintf(hex + o, sizeof(hex) - o, "%02X ", m.data[i]);
                 printf("[hud] area 0x%02X size answer (len %u): %s\n", area, (unsigned)m.len, hex);
             }
-            // [inst u16][w u16][h u16] (the cluster's 0x17 answered 309 x 330 that way); 7 bytes: one byte more first
             int w = 0, h = 0;
-            if (m.len == 6) { w = (m.data[2] << 8) | m.data[3]; h = (m.data[4] << 8) | m.data[5]; }
-            else if (m.len >= 7) { w = (m.data[3] << 8) | m.data[4]; h = (m.data[5] << 8) | m.data[6]; }
-            if (w >= 8 && w <= 1000 && h >= 8 && h <= 1000) {
+            if (areaSize(m, w, h)) {
                 if (area == kDraw && (w != g_hudPlaneW || h != g_hudPlaneH)) {
                     g_hudPlaneW = w; g_hudPlaneH = h;
                     printf("[hud] HUD plane 0x1F: %d x %d\n", w, h);
@@ -2493,6 +2502,10 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (g_has17 && !g_6wa) {   // a 6WB: how large the top line's picture must be (alexwafer's showed it in stripes, issue 249)
+            static bool asked = false;
+            if (!asked) { asked = true; std::vector<uint8_t> q; put16(q, kIconA); q.push_back(1); sendTo(g_kombi, 0, 0xC04, q, 4, true); }
+        }
         if (g_hudProbe) {   // asked at the start, 3 s and 10 s later; an answer: the mirror on, everything drawn again
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {
@@ -3077,7 +3090,7 @@ int main(int argc, char** argv) {
                 const int limit = cl ? n.speedLimit : 0; const bool alert = cl && n.alert;
                 {   // with bitmaps (hud.on) the HUD gets its own picture, at its own size (below)
                     const bool hud = g_outHud; g_outHud = hud && !g_hudBitmaps;
-                    topPicture("cluster", shownShield, sh, limit, alert, kIconW, kIconH);
+                    topPicture("cluster", shownShield, sh, limit, alert, g_iconW, g_iconH);
                     g_outHud = hud;
                 }
                 if (g_hudBitmaps) { OneTerminal hud(true); topPicture("hud", shownHudShield, sh, hl, ha, g_hudIconW, g_hudIconH); }

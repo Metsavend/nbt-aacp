@@ -28,10 +28,18 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   call never counted as over, and the roller stayed with iDrive until a restart (samcastello-png, 480): car.
 - **A quick turn of the roller moves as many rows as you turned.** Anything faster than one step at a time was thrown away
   (480, #313): host.
+- **Wireless CarPlay that came back very quickly is CarPlay for the roller too.** With the iPhone's Bluetooth connected already,
+  our service missed that it had arrived: a turn of the roller changed the song at once with nothing in the cluster, and the
+  CarPlay-only parts of calls and play / pause stayed off, for that whole session (samcastello-png, 480): host.
 - **iDrive's empty list no longer stays over ours** when it comes in the moment ours is being sent (tofandao-stack, #313): host.
 - **Waze's arrows with Bold Text on.** With that setting (Accessibility > Display & Text Size on the iPhone) the letters on Waze's
   card are thicker than the ones our reader knew, so it threw the whole card away. It reads both now (lukkrudog and
   bogdann16, discussions 443 and 454): host, with the cards of both phones.
+- **The basic cluster (KOMBI low, no 6WA/6WB; e.g. an F30 316d with NBT) shows the steering wheel's lists.** Track, phone
+  list, call screens and overlay menu put their focused row on the cluster's one line in place of "Not available".
+  nbt_knob finds the cluster type by itself at start, also when the cluster sits at 0102 (stanislavnastasiu-dev, #251,
+  docs/CLUSTER-LISTS.md, "Base cluster"): car (F30, MINI F56 by kaiserdj). After next / previous the line stays there for
+  2 s or till the new song, also when the music was paused, so a second push skips again: host.
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
@@ -90,6 +98,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Cluster and head-up display: a street with "ć" no longer shows "c?".** Google Maps on Android Auto sends that letter as two
   characters, a c and its accent, and the cluster drew the accent alone as `?`. They now go as the one letter they make: car (F10,
   6WB, streets with č, ć, š, ž and đ). The same in the cluster's lists (song titles, names): host.
+- **6WB: the speed sign and road number in the size the cluster asks for.** They came out in stripes in alexwafer's (#249), which is
+  what a 6WB does with a picture that isn't exactly the size of its field. We took the F10's for every car, now we ask: simulator.
+  Whether that is what's wrong in alexwafer's isn't known yet, the log now says the size.
 - **One name for each cluster, everywhere: basic, 6WA-extended, 6WA-full and 6WB.** The README shows a photo of each, so you can
   see which one you have.
 
@@ -105,10 +116,16 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): car (the controller, F02 with D12473I).
 - **The CarPlay / Android Auto entry is in Multimedia with 2012 software too.** It was at the end of Settings, where iDrive puts a
-  plug-in whose type it doesn't know (rules files from MrMobbss and alexwafer, #348): host.
+  plug-in whose type it doesn't know (rules files from MrMobbss and alexwafer, #348), and up to 2026.12.30.210 our first try left it
+  there, because iDrive goes by the page and not by the list we had changed (frillhouse, discussion 479): host, with that car's own
+  file. MrMobbss's own edit of it, the same rule: car (F10 with A12201I).
 - **CarPlay comes back after parking with 2012 software.** iDrive showed our page again but left it without the focus, so the picture
   stayed away until you pressed something. We ask for it ourselves after half a second now (found with MrMobbss's logs, #348): car
-  (F10 with A12201I).
+  (F10 with A12201I). A car without a camera got iDrive's menu instead of our page (MrMobbss, and frillhouse, discussion 479), there
+  we ask at once: host. The same change made by MrMobbss: car (F10 with A12201I, 3 of 3).
+- **Switched off in CarPlay, 2012 software starts on iDrive's main menu.** It came up on "External devices" first and went to the
+  main menu after that: we have iDrive store the main menu at switch-off, and the code we find that place by is a little different in
+  A12201I (MrMobbss, #348): host, with that car's own code. MrMobbss's own change with the same effect: car (F10 with A12201I).
 - **No crash when the car is slow to set up the picture.** With 2012 software that took longer than we waited, we took the picture
   buffers away while the car still used them, and the decoder crashed (MrMobbss's eight core dumps, #348): host.
 - **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
@@ -150,6 +167,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Phone and Wi-Fi
 
+- **Wireless CarPlay and Android Auto end when you switch the car off.** They went on till the head unit slept, over 5 minutes in
+  one log, with the phone on our Wi-Fi and its sound going to a car that is muted. Now they end about 5 s after ignition and radio
+  are both off, and come back with either; pressing START twice doesn't count. After that it is like a start: "Bring session to
+  front" and resuming the music do what they do then. Connecting while you unlock the car stays as it is, and so does the cable
+  (jordan-trahanov, discussion 453): host.
 - **Two iPhones on the cable are two entries in Settings > Connections.** They shared one, so ticking yours also ticked every
   other iPhone you plugged in: the car's USB tool never gave us their serial numbers the way we asked it. The entry you have now,
   tick included, goes to the first iPhone you plug in after the update; tick any other one once. The same goes for two Android
@@ -279,6 +301,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   With CarPlay it is a bar that fills up like the iPhone's own, with the percentage in it, easy to see on a light and on a dark
   map (ghreyy59, after mecombat's photos and ideas, discussion 386): host. The big imitation of BMW's bar is gone, and so is Sound >
   "Show volume changes": there is nothing left to choose, so a car that had it on "Disabled" gets the bar too.
+- **The picture takes 7 to 11 MB less of the car's video memory.** We always asked for 20 pictures' worth and use 4 to 8. In
+  CamelotActual's X3 (discussion 537) there wasn't enough left once: the car refused to decode, the picture stuttered and a few
+  seconds later the head unit restarted. Now it's as many as the phone's video needs: host.
 
 ### Australian and Hong Kong cars
 
@@ -288,6 +313,13 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Installer and web page
 
+- **A first install that was cut off goes on again from the same stick.** If the car went to sleep or the head unit was reset before
+  the new version had run its 2 minutes, it counted as broken, and with nothing in the other slot the stick was turned down every
+  time after that, without a word. The same version now gets one more try (found by 445990772, discussion 545): host.
+- **Our own restart within those 2 minutes can't make the version look broken.** The note that it was no crash is on the flash
+  before the head unit resets, not only in memory (445990772, 545): host.
+- **Save Logs no longer says the running version is "not running yet"** after an installation from a USB stick that was left
+  in: iDrive unpacks the stick again at the next start, and that copy is dropped (BainHAMMER, #408): host.
 - **The Windows installer is a zip with a folder now, not one `.exe`.** Defender and Bitdefender took the single file, which unpacked
   the car's programs out of itself, for a trojan and deleted it (p-splichal, squidbust, Brickerl1, MrRovers530, 5yjd48s9v2-commits and
   others, discussions 366 and 391). Unpack it and start the `.exe` in it. The web page's update takes the zip, the Windows or the

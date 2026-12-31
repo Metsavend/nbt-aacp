@@ -44,7 +44,8 @@ The shared service:
   files into place, writes the slot file, removes `disabled`/`gateway`, deletes the staging directory, and `sync()`s.
   To guard against BMW's SWIP daemon automatically re-extracting `UPD12345.BIN` from a USB stick left plugged in, the
   service refuses to overwrite a slot marked `unproven` with the exact same staged `version` (keeping `unproven`
-  intact), and `install auto` skips re-installing the same version over an already valid selected slot (unless
+  intact; when no other slot can start it goes on once more, the file `again` in the slot says so: the first start may
+  only have been cut short), and `install auto` skips re-installing the same version over an already valid selected slot (unless
   upgrading from non-SRM to SRM).
 - `uninstall`: removes `/var/opt/sys/srm.cfg` first if it names our guard (so a later boot never preloads a missing
   guard; any other `srm.cfg`, e.g. HU Tool's for SSH on port 31, stays), then the guard and legacy hook, then

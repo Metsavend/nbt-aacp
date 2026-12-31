@@ -17,7 +17,7 @@ typedef void (*Handler)(const View& m, void* user);
 
 class Router {
 public:
-    enum { kMaxRoutes = 16 };
+    enum { kMaxRoutes = 24 };   // nbt_knob adds 17 with every option on
 
     Router() : n_(0) {}
 

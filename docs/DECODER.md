@@ -192,7 +192,8 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   the library's layout: the offsets are those `h264BSP2NVVA` (libnmsdk 0x34d90) reads, checked by running that
   function in an emulator on what `hw_bsp_fill()` writes (every field and reference came out as VDPAU's).
 - The stream is configured for decoder type 3 (H.264, `NVVADecoderCreate` with 16 references) at the coded size with
-  20 surfaces. FFmpeg's frames carry handles 1-20; the first picture decoded into a handle takes a surface from the
+  as many surfaces as its reference count asks for, 12 to 20 (`hw_surfaces()`; always 20 until 2026-12-31, 28 MB of video memory at
+  1280x720). FFmpeg's frames carry a handle for each; the first picture decoded into a handle takes a surface from the
   library (surface `-1`: taken and kept), later ones reuse it. References are rows of a table (8 bytes per row, the
   surface first) indexed by handle. The three pictures between decoder and display hold their frames, so FFmpeg does
   not decode into a surface that may still be shown.
@@ -205,7 +206,7 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   from the already-open hardware stream, `nbt_decoder` pauses the display thread, releases held frame references, aborts
   the subpicture, saves `CVideo + 0x15c` (the 8-bit KD frame sequence counter), calls `VideoConfigure` again on the
   existing `g_car.stream` (`CNvVideoKDWM::OnVideoConfigure` runs `CVideo::Destroy()` to replace the `NVVADecoder`,
-  20 NV24 surfaces, mixer and subpicture without touching the `kdCreateStreamNV` stream or the 1280x480 output buffers),
+  NV24 surfaces, mixer and subpicture without touching the `kdCreateStreamNV` stream or the 1280x480 output buffers),
   restores `CVideo + 0x15c`, replaces the 1-layer mixer, re-applies `SetVideoSource`/`SetVideoDestination`, and reopens
   the subpicture overlay. No head-unit reboot is needed.
 - If the car refuses the decoder at the start, the CPU path takes over in the same run. If decoding never works

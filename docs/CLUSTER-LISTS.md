@@ -178,6 +178,71 @@ The formats seen in the traces (2026-12-03):
 e5 02 / 03 picks the symbol top left (telephone / entertainment). The steering wheel: FBlock 15 instance 02, C30
 roller (`80` up, `7e` down, further from `7f` more steps in one, `7f` none), C31 push (`01` / `00`), 400 PHONE.
 
+## Base cluster (KOMBI low)
+
+The base instrument cluster (BKOMBI: K-CAN only, no 6WA/6WB) has no device at MOST `0101`, so the FBlock CA lists
+above go "not delivered" and the cluster shows "Not available" when the roller turns (F30 316d 2014, original NBT).
+iDrive's HMI has a second path for it: FBlock `E0` (KombiInterface) instance `02` at the ZGW (`3002`), which passes it
+on over K-CAN. The cluster shows one line: the list's focused row.
+
+nbt_knob picks the path itself at each MOST link up. It sends one FktIDs Get each to `0101 E0/00`, `0102 E0/00` and `3002 E0/02`,
+and all again after 1.5 s while the cluster has not answered. Any FBlock `E0` message from `0101`, or an `E0/00` Status from `0102` (the cluster's address in some F25 / F26, discussion 287, where `0101` refuses with an error), means CA lists to the address that answered, also a late one (the trip poll's answers count too). `3002` alone after 3 s means the base cluster, and knob.log
+says `[Cluster] base cluster (KOMBI low): lists as one line to 3002 E0/02`. With no answer, the lists go to `0101` as
+before. Code: `kombi_basic.hpp`, host test `test_kombi_basic_host.cpp`.
+
+| `C04`, a Set (op 0) to `3002 E0/02` (write only) | Bytes |
+|---|---|
+| The line | `[list id][flags] 01 00 ff ff`, then the text: `00`, UTF-16BE, `00 00`; the list id is the icon (below) |
+| Flags | `10` when the row is selectable, plus `2` first row, `1` last row, `3` a row in between (more than one row) |
+| Clear | `00 00 00 00 ff ff 00 00 00` |
+| `C05` | one byte of state (Get: `00`) |
+
+Car 2026-12-23: `02 13 01 00 ff ff` + "NBT TEST" from our own MOST device showed on the cluster; list ids `01` and
+`03` did nothing.
+
+The list id is the icon left of the line. Car 2026-12-26, MINI F56 with the base cluster (kaiserdj, #251), with flags `00`:
+
+| List id | Icon | nbt_knob uses it for |
+|---|---|---|
+| `01`, `02`, `05` | Radio, red-orange | `02`: the overlay menu (BMW's own) |
+| `03`, `04`, `06`, `07` | Media player, red-orange | `04`: the track list |
+| `08`, `09` | Speech bubble and handset, blue | `08`: recent calls, favourites |
+| `0A` | Speaking person, blue, in a blue frame | an incoming call |
+| `0B` | Contact, blue, in a blue frame | dialling, a call, call ended |
+| `0C`..`0F` | Nothing, the trip computer stays | - |
+
+The F30 (2026-12-28) shows the same icons for `01`..`0B`, also `01` and `03`, which showed nothing on 2026-12-23.
+`0C`..`0F` show nothing in the F30 either.
+
+F30, 2026-12-28, more: the row flags `12` / `13` / `11` (first, middle, last row) show the text as it is, with no
+mark of their own; flags `00` give no check mark. The arrows `↑ ↓ ← → ↗ ↖ ↻ ↺` show as `?` in the F30 (sent as
+they are, past our filter, so it is the cluster's font), while the MINI F56 draws them: a navigation line with these
+arrows does not work in every base cluster. `›` and `‹` (the track list's rows) show in both.
+
+Probed in the same MINI: the base cluster answers only at `3002 E0/02`. Its function list (FktIDs `00 1c 04 c0 60`) is
+`000`, `001` and `C04`..`C06`; `C05` reads `00`, `C06` refuses a Get (`op F`, `03 00`). `3002 E0/00`, `E0/03` and `82/00`
+do not answer, and `3002 E0/01` carries only the car's data (date and time, consumption, Check Control). So `C04` is
+the only text this cluster shows, and it has no image channel. Unicode arrows (`↑ ↓ ← → ↗ ↖ ↻ ↺`) in `C04` show as they
+are, and with flags `00` the line has no check mark: the check mark is the cluster's sign for "selectable" (`10`).
+
+Limits:
+
+- One line, at most 25 characters (the cluster shows no more: F30 and MINI F56), through the same symbol filter. The track list's arrow rows read "Next track ›"
+  and "‹ Previous track". The arrows are written past the filter; if they show as `?`, they become `>` and `<`
+  (`kbasic::kArrowNext` / `kArrowPrev`).
+- The HMI writes its own line at every roller turn, and the last line sent stays. nbt_knob sends its line once more
+  250 ms after each turn, push, long push or PHONE.
+- The songs coming up (CarPlay's queue) go the same way, one song a step of the roller. Not car-tested on this cluster.
+- After a push on next or previous the line goes back to the title: when the new one comes, or 2 s after the push if it
+  stays the same. Until then another push skips again; a turn keeps the row it moved to. Car-tested in the F30
+  (2026-12-30, Android Auto). The pause mark ("|| ") going away after a skip while paused is no new title: not
+  car-tested yet.
+- The HMI's close is never heard, so only nbt_knob's timeouts close a list (5 s, the track list 10 s).
+- Navigation, the HUD and the trip computer: not on this cluster. It has no image channel, only this text line.
+- Car-tested in the MINI F56: the flags as drawn (a selectable row has a check mark), "›" / "‹", the icons. In the F30
+  (2026-12-28) and the MINI: 25 characters, and the icons `01`..`0B`. In the F30 also the check mark on a
+  selectable row and non-ASCII text (`Grüße – Café ñ` shows as it is); not the arrows `↑ ↓ ← →` (`?`), see above.
+
 ## The data (nbt_carplay, `cp_iap2.c`)
 
 | RAM file | Content |

@@ -58,8 +58,8 @@ static bool pageIsOurs(const std::string& rules,const char* type) {
     return best.data&&hasSeeThrough(best.data,best.len,2072);
 }
 // a menu entry's rule as the car's file has them
-static std::string entry(const char* type,unsigned app,unsigned list,unsigned before) {
-    return field(1,field(1,field(1,num(1,22004)+num(2,22005)+num(3,app)+num(7,list)+num(8,112)+num(9,before)+num(10,0)))+field(4,"pluginApp")+field(5,"")+field(6,type)+field(7,"")+field(8,"")+num(9,0));
+static std::string entry(const char* type,unsigned app,unsigned list,unsigned before,unsigned page) {
+    return field(1,field(1,field(1,num(1,page)+num(2,page+1)+num(3,app)+num(7,list)+num(8,112)+num(9,before)+num(10,0)))+field(4,"pluginApp")+field(5,"")+field(6,type)+field(7,"")+field(8,"")+num(9,0));
 }
 static std::string file(const std::string& rules) { return field(1,rules); }
 static bool readFile(const char* path,std::string& out) {
@@ -126,11 +126,11 @@ int main(int argc,char** argv) {
     }
     {   // our menu entry: 2012 software has no rule for our type, and Multimedia's entries go before row 8 there
         std::string o;
-        const std::string any=entry("",0,1145,0),settings=entry("Settings",9,1145,0),old=entry("Multimedia",1,617,8),later=entry("Multimedia",1,617,100);
-        const std::string own=entry(kEntryType,9,617,0),bmws=entry(kEntryType,16,4887,0),lists=base+plain,ours=base+choice+plain;
-        check("2012: Settings' rule once more, ours, with Multimedia's list",run(file(any+settings+old+lists),o)==kPatched&&g_made==10&&o==file(any+settings+own+old+ours));
+        const std::string any=entry("",0,1145,0,22004),settings=entry("Settings",9,1145,0,22004),old=entry("Multimedia",1,617,8,27014),later=entry("Multimedia",1,617,100,27014);
+        const std::string own=entry(kEntryType,9,617,8,27014),bmws=entry(kEntryType,16,4887,0,22004),lists=base+plain,ours=base+choice+plain;
+        check("2012: Multimedia's rule once more, ours, with Settings' application",run(file(any+settings+old+lists),o)==kPatched&&g_made==10&&o==file(any+settings+old+own+ours));
         check("2012, read back: already there",run(o,again)==kAlready&&g_made==10);
-        check("Multimedia before Settings: the same",run(file(any+old+settings+lists),o)==kPatched&&o==file(any+old+settings+own+ours));
+        check("Multimedia before Settings: the same",run(file(any+old+settings+lists),o)==kPatched&&o==file(any+old+own+settings+ours));
         check("2013: its own row, no rule",run(file(any+settings+later+lists),o)==kPatched&&g_made==2&&o==file(any+settings+later+ours));
         check("2014: BMW has a rule for the type, no other",run(file(any+settings+later+bmws+lists),o)==kPatched&&g_made==2&&o==file(any+settings+later+bmws+ours));
         check("no Settings rule: none",run(file(any+old+lists),o)==kPatched&&g_made==2&&o==file(any+old+ours));

@@ -19,7 +19,7 @@ typedef struct AVFrame {
 } AVFrame;
 typedef struct AVPacket { uint8_t* data; int size; } AVPacket;
 typedef struct AVCodecContext {
-    int width, height, coded_width, coded_height, profile, level, thread_count, flags, refcounted_frames;
+    int width, height, coded_width, coded_height, profile, level, refs, thread_count, flags, refcounted_frames;
     void* hwaccel_context;
     enum AVPixelFormat (*get_format)(struct AVCodecContext*, const enum AVPixelFormat*);
     int (*get_buffer2)(struct AVCodecContext*, AVFrame*, int);
