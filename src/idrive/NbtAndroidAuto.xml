@@ -112,6 +112,7 @@
       <raAction id="909"/>
       <raAction id="3402"/>
       <raAction id="3405"/>
+      <raAction id="3409"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
       <raAction id="4169"/>
@@ -289,6 +290,7 @@
       <raBoolModel id="907"/>
       <raBoolModel id="910"/>
       <raBoolModel id="3403"/>
+      <raBoolModel id="3410"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
@@ -524,6 +526,8 @@
           <checkbox id="3401" action="3402" model="3403" text="Touchpad moves a cursor (iPhone: after reconnect)"/>
           <!-- touch-sensitivity: how far the cursor and two fingers go, text by the value; greyed out without the cursor -->
           <gauge action="3405" id="3404" model="3407" textModel="3406"/>
+          <!-- touch-two-fingers (a trial): a zoom goes where the two fingers go too -->
+          <checkbox id="3408" action="3409" model="3410" text="Two fingers: move the map while zooming (test)"/>
           <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>

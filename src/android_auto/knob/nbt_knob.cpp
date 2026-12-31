@@ -319,11 +319,12 @@ bool cursorPage(bool shown) {
         g_cur.hide(out);
         cursorOut(out);
     }
-    if (on) g_cur.setup(speed, focus, !strncmp(side, "right", 5), cp ? nbt::PadCursor::kBarCarPlay : nbt::PadCursor::kBar);
+    const bool both = on && access(CURSOR_PKG "touch-two-fingers", F_OK) == 0;   // a zoom moves the map too
+    if (on) g_cur.setup(speed, focus, !strncmp(side, "right", 5), cp ? nbt::PadCursor::kBarCarPlay : nbt::PadCursor::kBar, both);
     if (on && !g_curWord && !(g_curWord = nbt_cursor_open(1))) printf("[Cursor] no shared memory (%s): not drawn\n", strerror(errno));
     g_curOn = on;
     pthread_mutex_unlock(&g_curMx);
-    if (on) printf("[Cursor] the pad moves a cursor over %s (speed %d %%, focus follows: %s)\n", cp ? "CarPlay" : "Android Auto", speed, focus ? "yes" : "no");
+    if (on) printf("[Cursor] the pad moves a cursor over %s (speed %d %%, focus follows: %s, two fingers: %s)\n", cp ? "CarPlay" : "Android Auto", speed, focus ? "yes" : "no", both ? "zoom moves too" : "zoom or scroll");
     return on;
 }
 // the first messages of the pad each time the page is shown, as they are: what this controller sends is not known yet

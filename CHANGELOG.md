@@ -12,7 +12,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 ### Controller
 
 - **The touchpad on the controller can move a cursor in Android Auto and CarPlay** (test, off by default, Settings > Interaction): a tap
-  on the pad or a push taps at the cursor, two fingers zoom there or scroll, a tap and at once a slide drags. "Touchpad sensitivity" sets how far they go. Either this or the swipes, not
+  on the pad or a push taps at the cursor, two fingers zoom there or scroll, a tap and at once a slide drags. "Touchpad sensitivity" sets how far they go. A pinch taken for a scroll at first still zooms; "move the
+  map while zooming" lets a zoom go with the fingers too (for comparison). Either this or the swipes, not
   both ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): Android Auto car (F36), CarPlay host.
 
 ### Cluster and head-up display

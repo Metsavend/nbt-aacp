@@ -205,7 +205,8 @@ const char* const kStepFile="/fs/ram3/nbt-aa-step";
 //       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
 //       (prompts-mute; also on Navigation)
 //     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Use controller touchpad (touchpad:
-//       nbt_knob), Touchpad moves a cursor (touch-cursor: nbt_knob, native_service), Forward controller buttons (50, kForwards:
+//       nbt_knob), Touchpad moves a cursor (touch-cursor: nbt_knob, native_service), its
+//       sensitivity and two fingers (touch-sensitivity, touch-two-fingers: nbt_knob), Forward controller buttons (50, kForwards:
 //       MEDIA, TEL, NAV, MENU, the controller's long press: nbt_knob; see redirectJump), BMW app should (76,
 //       bmw-app)
 //     Navigation (58): Show directions in cluster / HUD (no cluster-nav-off), Show speed limit (decoder.speedlimit),

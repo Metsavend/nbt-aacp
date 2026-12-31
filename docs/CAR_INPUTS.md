@@ -558,6 +558,55 @@ Turning did not zoom but tapped: its two fingers began 80 px apart, too close fo
 ```
 %CAR% "grep -e Pad -e Cursor /fs/ram3/nbt-aa-native/knob.log | tail -200; grep -h -e 'touch pad' -e 'touch ->' /fs/ram3/nbt-aa-native/*.log | tail -60"
 ```
+Two fingers, two ways to compare (2026-12-30, host only): a pinch taken for a scroll stayed one until both fingers were off (in
+a simulation up to 42 % of the pinches), now it changes to the zoom as soon as the distance says so; the map still moves by about
+110 px before that. The other way, file `touch-two-fingers` (Settings > Interaction > "Two fingers: ...", since renamed): the
+phone gets two fingers all the time, their middle by the one place the pad tells of, their distance by its percent.
+In the car (kurzor15, 2026-12-30) that way began late and clicked in the app menu, the first way did not click. It waited for
+20 % between the fingers, now 8 %. A slide whose fingers drift apart left one of the phone's two almost where it came down,
+which is a click; now each goes 90 px at least. In both ways the cursor is shown pressed from the first to the last of a
+gesture, and a push of the knob is nothing while two fingers scroll or zoom and 250 ms after (two that only rest are the hand).
+In the car (kurzor16, the same day) the second way still clicked in the app menu, though each finger went 90 px: the list goes with
+the first finger, the second stays over its icon all the way. So a scroll is one finger on the phone in both ways now, and only a
+zoom puts two down; the option decides whether that zoom moves too ("move the map while zooming"). What is a zoom comes from 55
+recorded gestures: the first distance the pad tells is often a leap (100, 165, 166, 168: a scroll), so the change counts from
+there; a zoom goes at most 15 pad units per percent, a scroll 23 or more. The same log through the new code: 3 of 30 scrolls
+put two fingers down (30 before), zooms begin after 0.24 s (0.14 before, the slowest 0.32 instead of 0.53). Host only so far.
+The same log once more, gesture by gesture (host only): 8 of 20 zooms began with 90 px of a scroll, as the way was
+counted from where a finger was in the gesture before, and as the pad leaves one distance out when the second finger comes; now 0.
+2 of 30 scrolls became a zoom, one as the distance leaps while the fingers are lifted (116, 95, the end), one as it counts anew
+after a finger was lost (222, 158); now 0: out of a scroll it takes two messages. A scroll there and back is not
+moved on by 90 px at its end any more. CarPlay takes the same touches (two fingers in one report); its maps know two fingers
+from iOS 26 on, the app has to support it too: not tried with an iPhone.
+Then 160,000 random runs of gestures, taps, pushes and lost messages: a division by 0 (kurzor16 to 18: a finger lost with
+hardly any distance left) ended nbt_knob, and with the option on a tap soon after a zoom put a finger down before the zoom's two
+were lifted. Both mended; one finger and the knob do what they did.
+A second review found what those runs left out: the page going away in the middle of a gesture and two fingers that rest for more
+than 5 s could leave a finger down or the push without its end; a leap and an end was a zoom; a pause of the pad right after a
+finger came down was taken for a tap. Mended, tests for each; the car's logs give the same as before.
+A third one looked at pauses of the pad (up to 240 ms, 320 with a message lost): a finger that never left the pad could click after
+one, and a drag after a tap ended there. Only a touch the pad says has begun can be a tap now, and a drag lasts over 600 ms.
+Two fingers that only rest do not scroll any more when one is lifted first and the pad tells of the other's place. The first
+click of a double tap comes up to 60 ms later for it. Host only.
+In the car (kurzor21, the same day) a scroll with two fingers went by fits and starts, lit up the rows and clicked once. The log:
+one scroll was a row of drags of 90 px, a new one every 170 ms, 293 in 8 minutes. The car computes in the x87's 80 bits, there
+`tx != fx_ + mx` is true for a value that was stored in between: "at the edge" with nearly every step, the finger was lifted and
+put down again. On a PC (SSE) it never happens, so no test showed it. Places are compared with a tolerance now, and the pad's
+test has to be built with `-mfpmath=387` too. The same log through the new code: 57 touches for 278, 4 of them short for 250.
+Its steps are even now (by the time gone by, over 90 ms, so 30 ms more behind the fingers), a slow finger's short ways add up, and
+up or down it has 300 px to go before the edge, 200 before. Host only so far.
+Asked for after that (the same day): no tap for 250 ms after two fingers instead of 500, from when the pad told of two the last
+time (in the car's logs no touch between the two would have been a tap); one finger that is left, or comes too soon, moves the
+cursor once it goes 120 units, 150 ms after the two, and is not dead until it is lifted. And the scroll stopped dead at its end:
+the phone's finger stood for 60 to 320 ms before it was lifted. It is let go with the last of the way now, still moving, and the
+app lets the list run out. Not when the fingers rested for 80 ms before. The pad tells of the first finger that goes (C43 type 3,
+phase 4, one finger, or C44's lift) some 80 ms before the end of the two: enough to let go, the gesture itself goes on until its
+own end. In the logs 28 of 34 scrolls that ended moving are let go so (0 before), the others at the picture's edge or slowing down.
+
+Two fingers close to each other: the pad itself tells how many there are (C43, byte 10), and takes two close ones for one now
+and then, in the recordings for 80 to 160 ms. Up to 180 ms are bridged. Two that begin as one finger are one until the pad
+says two: it gives one place only, nothing there tells them apart.
+
 Settings > Interaction > "Touchpad sensitivity" (file `touch-sensitivity`): 0 % half as far, 50 % as before, 100 % twice; read when
 the picture is shown again.
 For tests the file `touch-cursor` in the package folder may hold `speed=150` (percent, instead of that) and

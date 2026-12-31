@@ -764,11 +764,13 @@ static void testMenu() {
     check("touchpad: gestures or the cursor", menu::act(909, 1, false, 'a') == menu::kDone && menu::act(3402, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-cursor") && !Has::f(pkg + "/touchpad") &&
                                               menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && !Has::f(pkg + "/touch-cursor") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
     // "Touchpad sensitivity": only with the cursor, no file for 50 %
-    check("sensitivity: greyed without the cursor", menu::json('a').find(",3404") != string::npos && menu::act(3405, 80, false, 'a') == menu::kUnknown && !Has::f(pkg + "/touch-sensitivity"));
+    check("sensitivity: greyed without the cursor", menu::json('a').find(",3404") != string::npos && menu::json('a').find(",3408") != string::npos && menu::act(3405, 80, false, 'a') == menu::kUnknown && !Has::f(pkg + "/touch-sensitivity"));
     menu::act(3402, 1, false, 'a');
     check("sensitivity: with it", menu::json('a').find(",3404") == string::npos && menu::json('a').find("\"3405\":[\"Touchpad sensitivity\",\" %\"]") != string::npos &&
                                   menu::act(3405, 78, false, 'a') == menu::kDone && theFile(pkg + "/touch-sensitivity") == "80\n" && menu::json('a').find("\"3405\":80}") != string::npos &&
                                   menu::act(3405, 50, false, 'a') == menu::kDone && !Has::f(pkg + "/touch-sensitivity") && menu::act(3405, 0, false, 'a') == menu::kDone && theFile(pkg + "/touch-sensitivity") == "0\n");
+    check("two fingers: the map moves while zooming", menu::json('a').find(",3408") == string::npos && menu::act(3409, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touch-two-fingers") && Has::f(pkg + "/touch-cursor") &&
+                                          menu::act(3409, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touch-two-fingers") && menu::act(3409, 1, false, 'a') == menu::kDone);
     menu::act(3402, 0, false, 'a');   // the value stays for the next time, "reset leaves no file" below takes it
     check("the rows of the menu before are gone", menu::act(702, 0, false, 'a') == menu::kUnknown && menu::act(711, 0, false, 'a') == menu::kUnknown && menu::act(713, 1, false, 'a') == menu::kUnknown &&
                                                 menu::act(741, 1, false, 'a') == menu::kUnknown && menu::act(917, 1, false, 'a') == menu::kUnknown && menu::act(3201, 0, false, 'a') == menu::kUnknown &&
