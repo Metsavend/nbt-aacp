@@ -1691,8 +1691,9 @@ void badges(BadgePlace at, int limit, bool alert) {
         if (limit > 0) vectorSign(18, 49, 16, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
         if (alert) vectorAlert(102, 49, 12, false, k6waRed, k6waBlack, k6waWhite);
     } else {   // y: above a lane row; the colour HUD's own position (chud-sign-pos / chud-alert-pos), r 0 hides it
-        if (limit > 0 && g_cHudSignR > 0) vectorSign(g_cHudSignX, g_cHudSignY, g_cHudSignR, limit, true);
-        if (alert && g_cHudAlertR > 0) vectorAlert(g_cHudAlertX, limit > 0 ? g_cHudAlertY : g_cHudSignY, g_cHudAlertR, true);
+        const bool signShown = limit > 0 && g_cHudSignR > 0;
+        if (signShown) vectorSign(g_cHudSignX, g_cHudSignY, g_cHudSignR, limit, true);
+        if (alert && g_cHudAlertR > 0) vectorAlert(g_cHudAlertX, signShown ? g_cHudAlertY : g_cHudSignY, g_cHudAlertR, true);
     }
 }
 // ImageAddBitmap, layout found on the car 2026-11-08 (ResultAck [inst][bitmapId][p5]; a wrong 4th byte = ErrorAck 06 04):
