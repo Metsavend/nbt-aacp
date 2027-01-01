@@ -173,8 +173,11 @@
       <textIdModel id="761" textId="2" preinst="false"/>
       <textIdModel id="762" textId="67" preinst="false"/>
       <textIdModel id="988" textId="109" preinst="false"/>
-      <!-- the page titles: "CarPlay / Android Auto" / "Apple CarPlay" / "Android Auto" by the phone (plugin). Not the entry
-           button's model 3, which stays as it is: start at boot broke with model 3 changed at run time (car 2026-11-28) -->
+      <!-- the page titles: "CarPlay / Android Auto" / "Apple CarPlay" / "Android Auto" by the phone (plugin).
+           Texts 400 / 401 / 402 are the same titles with six leading spaces, used for model 759 only when
+           Display > Layout: MINI is selected (issue #14, F56 photo 06); on BMW layouts the title stays 1 / 57 / 58.
+           Not the entry button's model 3, which stays as it is: start at boot broke with model 3 changed at run time
+           (car 2026-11-28) -->
       <textIdModel id="759" textId="1" preinst="false"/>
       <!-- OPTION panel: "Settings" (text 50) -->
       <textIdModel id="758" textId="50" preinst="false"/>
