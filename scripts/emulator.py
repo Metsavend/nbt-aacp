@@ -671,7 +671,7 @@ def build_knob(folder):
     ref = [str(knob_dir / "ref/dsi_client.cpp"), str(knob_dir / "ref/most/client.cpp")]
     knob = folder / "nbt_knob"
     subprocess.run([build_qnx.tool("qcc"), *build_qnx.CXX, "-Iref", "nbt_knob.cpp", *ref, "ref/car/ccs_input.cpp",
-                    "-o", str(knob)], check=True, cwd=str(knob_dir))
+                    "-lm", "-o", str(knob)], check=True, cwd=str(knob_dir))
     return knob
 
 
