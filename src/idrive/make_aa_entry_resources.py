@@ -255,6 +255,13 @@ ENGLISH = {
     315: 'Install update from USB',
     316: 'Install update from USB and reboot?',
 }
+# Page titles (model 759) with six leading spaces: the MINI theme's arc crosses the plain title start there
+# (owner's F56, issue #14, photo 06). Separate ids: the menu entry (text 1) and the Multimedia row (57 / 58) keep
+# their normal alignment. aa_entry_plugin.cpp: kTxtPageTitleAny / kTxtPageTitleCarPlay / kTxtPageTitleAndroid.
+for texts in (GERMAN, ENGLISH):
+    texts[400] = '      ' + texts[1]
+    texts[401] = '      ' + texts[57]
+    texts[402] = '      ' + texts[58]
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)
 DPI_FIRST = 164
