@@ -1697,6 +1697,83 @@ bool rmTree(const Str& path) {
     closedir(d);
     return rmdir(path.c_str()) == 0 && ok;
 }
+// ---- Display Resolution & CarPlay Physical Size (30 s Confirm / Auto-Revert) -------------------------------------------
+#define DISPLAY_SIZE_FILE   RT_DIR "/display-size"
+#define DISPLAY_TRIAL_FILE  RAM3 "nbt-display-trial"
+#define DISPLAY_PREV_FILE   RAM3 "nbt-display-prev"
+#define DISPLAY_RELOAD_FILE RAM3 "nbt-display-reload"
+
+static bool validDisplayPreset(const Str& p) {
+    return p == "1280x480" || p == "1280x480_uw" ||
+           p == "1440x540" || p == "1440x540_uw" ||
+           p == "1600x600" || p == "1600x600_uw";
+}
+
+static Str trimDispLine(Str s) {
+    while (!s.empty() && (s[s.size() - 1] == '\r' || s[s.size() - 1] == '\n' || s[s.size() - 1] == ' ' || s[s.size() - 1] == '\t'))
+        s.resize(s.size() - 1);
+    return s;
+}
+
+static Str readDisplayPreset() {
+    Str s;
+    if (readFile(settings::g_top + Str(DISPLAY_SIZE_FILE), &s)) {
+        s = trimDispLine(s);
+        if (validDisplayPreset(s)) return s;
+    }
+    return "1280x480";
+}
+
+static long long displayTrialExpire() {
+    Str s;
+    if (!readFile(DISPLAY_TRIAL_FILE, &s)) return 0;
+    long long exp = 0;
+    if (sscanf(s.c_str(), "%lld", &exp) != 1 || exp <= 0) return 0;
+    return exp;
+}
+
+static void displayWritePreset(const Str& preset) {
+    const Str path = settings::g_top + Str(DISPLAY_SIZE_FILE);
+    if (preset == "1280x480" || !validDisplayPreset(preset)) unlink(path.c_str());
+    else writeFile(path, preset + "\n");
+}
+
+static void displayRevertNow(const char* why) {
+    Str prev = "1280x480";
+    if (readFile(DISPLAY_PREV_FILE, &prev)) {
+        prev = trimDispLine(prev);
+        if (!validDisplayPreset(prev)) prev = "1280x480";
+    }
+    displayWritePreset(prev);
+    unlink(DISPLAY_TRIAL_FILE);
+    unlink(DISPLAY_PREV_FILE);
+    touch(DISPLAY_RELOAD_FILE);
+    say("display: reverted to %s (%s)", prev.c_str(), why);
+}
+
+static Str displayResolutionJson() {
+    long long exp = displayTrialExpire();
+    const long long now = (long long)time(NULL);
+    if (exp > 0 && now >= exp) {
+        displayRevertNow("30s trial expired");
+        exp = 0;
+    }
+    const Str preset = readDisplayPreset();
+    Str prev = "1280x480";
+    if (exp > 0 && readFile(DISPLAY_PREV_FILE, &prev)) {
+        prev = trimDispLine(prev);
+        if (!validDisplayPreset(prev)) prev = "1280x480";
+    }
+    const long long rem = (exp > now) ? (exp - now) : 0;
+    const bool split = access((settings::g_top + Str(RT_DIR "/split800")).c_str(), F_OK) == 0 &&
+                       access((settings::g_top + Str(RT_DIR "/mini-screen")).c_str(), F_OK) != 0;
+    return Str("{\"ok\":true,\"preset\":") + web::Json::quote(preset) +
+           ",\"trial\":" + (rem > 0 ? "true" : "false") +
+           ",\"remaining\":" + num(rem) +
+           ",\"prev\":" + web::Json::quote(prev) +
+           ",\"split\":" + (split ? "true" : "false") + "}";
+}
+
 void post(Conn* c, const web::Request& r) {
     Map f = web::fields(r.body);
     if (r.path == "/password") {
@@ -1752,6 +1829,37 @@ void post(Conn* c, const web::Request& r) {
         bool ok = false;
         if (FILE* fShow = fopen(RAM3 "nbt-aa-show", "w")) { fputs("back", fShow); ok = fclose(fShow) == 0; }
         respond(c, 200, "OK", "application/json", Str("{\"ok\":") + (ok ? "true" : "false") + "}", "Cache-Control: no-store\r\n");
+    } else if (r.path == "/display/resolution") {
+        const Str preset = trimDispLine(f["preset"]);
+        if (!validDisplayPreset(preset)) {
+            respondError(c, 400, "Invalid display preset");
+            return;
+        }
+        const Str cur = readDisplayPreset();
+        if (preset != cur) {
+            if (displayTrialExpire() == 0)
+                writeFile(DISPLAY_PREV_FILE, cur + "\n");
+            displayWritePreset(preset);
+            if (preset == "1280x480") {
+                unlink(DISPLAY_TRIAL_FILE);
+                unlink(DISPLAY_PREV_FILE);
+            } else {
+                const long long exp = (long long)time(NULL) + 30;
+                writeFile(DISPLAY_TRIAL_FILE, num(exp) + "\n");
+            }
+            touch(DISPLAY_RELOAD_FILE);
+            say("display: %s selected %s (prev=%s, trial=%d)", c->peer.c_str(), preset.c_str(), cur.c_str(),
+                preset != "1280x480" ? 1 : 0);
+        }
+        respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
+    } else if (r.path == "/display/confirm") {
+        unlink(DISPLAY_TRIAL_FILE);
+        unlink(DISPLAY_PREV_FILE);
+        say("display: %s confirmed %s", c->peer.c_str(), readDisplayPreset().c_str());
+        respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
+    } else if (r.path == "/display/revert") {
+        displayRevertNow("user clicked revert");
+        respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
     } else if (r.path == "/menu") {              // a control of the plugin's menu: its action, its value
         const menu::Did did = menu::act((unsigned)strtoul(f["action"].c_str(), 0, 10), atoi(f["value"].c_str()), f["live"] == "1", slotInUse());
         if (f["live"] != "1") say("web: %s: menu, action %s, value %s%s", c->peer.c_str(), f["action"].c_str(), f["value"].c_str(), did == menu::kUnknown ? ": unknown" : "");
@@ -2377,6 +2485,8 @@ void request(Conn* c, const web::Request& r) {
         return;
     } else if (r.path == "/mirror/status") {
         respond(c, 200, "OK", "application/json", mirrorStatusJson(), "Cache-Control: no-store\r\n");
+    } else if (r.path == "/display/resolution") {
+        respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
     } else if (web::lower(r.header("upgrade")) == "websocket") {
         const Str key = r.header("sec-websocket-key");
         if (key.empty() || !web::sameOrigin(r)) { respondError(c, 403, "Forbidden"); return; }

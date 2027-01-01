@@ -665,7 +665,7 @@ int main(int argc, char** argv)
     struct stream* carkit;
     char mac[20];
     pthread_t t;
-    int i, r;
+    int i, r, phys_set = 0;
     setvbuf(stdout, 0, _IOLBF, 0);
     g_opt.width = 1280;
     g_opt.height = 480;       /* native 1280x480; nbt_decoder reconfigures INvVideo in-place when switching with 1280x720 Android Auto */
@@ -730,9 +730,16 @@ int main(int argc, char** argv)
         } else if (!strcmp(a, "--size") && v) {
             if (sscanf(v, "%dx%d", &g_opt.width, &g_opt.height) != 2 || g_opt.width < 320 || g_opt.height < 240)
                 return usage();
-            g_opt.view_height = g_opt.height < 480 ? g_opt.height : 480;
-            g_opt.width_mm = (243 * g_opt.width + 640) / 1280;
-            g_opt.height_mm = (91 * g_opt.height + 240) / 480;
+            g_opt.view_height = g_opt.height;
+            if (!phys_set) {
+                g_opt.width_mm = (243 * g_opt.width + 640) / 1280;
+                g_opt.height_mm = (91 * g_opt.height + 240) / 480;
+            }
+            ++i;
+        } else if (!strcmp(a, "--phys") && v) {
+            if (sscanf(v, "%dx%d", &g_opt.width_mm, &g_opt.height_mm) != 2 || g_opt.width_mm < 50 || g_opt.height_mm < 30)
+                return usage();
+            phys_set = 1;
             ++i;
         } else if (!strcmp(a, "--fps") && v) {
             g_opt.fps = atoi(v);
@@ -762,7 +769,7 @@ int main(int argc, char** argv)
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);
     signal(SIGPIPE, SIG_IGN);
-    g_opt.touch = g_opt.touch && g_opt.width == 1280 && g_opt.height == 480;
+    g_opt.touch = g_opt.touch && g_opt.width >= 1280 && g_opt.height >= 480;
     unlink(CP_TOUCH);
     if (g_opt.touch) {
         FILE* f = fopen(CP_TOUCH, "w");

@@ -56,6 +56,10 @@
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
 #define NBT_MIRROR_ACTIVE "/fs/ram3/nbt-mirror-active"
 #define NBT_MIRROR_READY "/fs/ram3/nbt-mirror-ready"
+#define DISPLAY_SIZE_PKG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/display-size"
+#define DISPLAY_TRIAL_FILE "/fs/ram3/nbt-display-trial"
+#define DISPLAY_PREV_FILE "/fs/ram3/nbt-display-prev"
+#define DISPLAY_RELOAD "/fs/ram3/nbt-display-reload"
 #define CINEMO_LIBRARY_PATH "/opt/mm/lib/cinemo:/opt/mm/lib:/lib:/usr/lib"
 #define SYSTEM_LIBRARY_PATH "/opt/sys/lib:/lib:/usr/lib"
 #define DECODER_LIBRARY_PATH "/proc/boot:/lib:/usr/lib:/opt/sys/lib"
@@ -1201,8 +1205,127 @@ static void drive_side(void)
  * decoding in software, a stream's size is fixed for the boot, so the boot's layout stays (logged). */
 #define PKG_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
 static int g_dmode;              /* decoder mode (main) */
-static int g_dmode_sharp = 1;    /* decoder mode: full width (1280x720 canvas, top 480 rows); 0: 800x480 */
+static int g_dmode_sharp = 1;    /* decoder mode: full width (1280x720 canvas, top rows); 0: 800x480 */
 static int g_layout_hw;          /* nbt_decoder decodes on the car's hardware (main): the layout follows each session */
+
+/* ---- Display Resolution & CarPlay Physical Size (WebUI Settings > Display) ------------------------------------------ */
+static int g_disp_w = 1280, g_disp_h = 480, g_disp_wmm = 243, g_disp_hmm = 91, g_disp_custom = 0;
+static char g_disp_size_arg[24] = "1280x480";
+static char g_disp_phys_arg[24] = "243x91";
+static char g_disp_rows_arg[16] = "480";
+
+static void display_size_read(void)
+{
+    static char last_id[32] = "";
+    char b[48] = "";
+    int w = 1280, h = 480, wmm = 243, hmm = 91;
+    FILE* f = fopen(DISPLAY_SIZE_PKG, "r");
+    if (f) {
+        if (fgets(b, sizeof(b), f))
+            b[strcspn(b, "\r\n \t")] = 0;
+        fclose(f);
+    }
+    if (!strcmp(b, "1280x480_uw")) {
+        w = 1280; h = 480; wmm = 360; hmm = 100;
+    } else if (!strcmp(b, "1440x540")) {
+        w = 1440; h = 540; wmm = 274; hmm = 102;
+    } else if (!strcmp(b, "1440x540_uw")) {
+        w = 1440; h = 540; wmm = 360; hmm = 100;
+    } else if (!strcmp(b, "1600x600")) {
+        w = 1600; h = 600; wmm = 304; hmm = 114;
+    } else if (!strcmp(b, "1600x600_uw")) {
+        w = 1600; h = 600; wmm = 360; hmm = 100;
+    } else if (b[0] && strcmp(b, "1280x480") != 0) {
+        int pw = 0, ph = 0, pmw = 0, pmh = 0;
+        int n = sscanf(b, "%dx%d,%dx%d", &pw, &ph, &pmw, &pmh);
+        if (n >= 2 && pw >= 800 && pw <= 1920 && ph >= 480 && ph <= 720) {
+            w = pw;
+            h = ph;
+            if (n == 4 && pmw >= 50 && pmh >= 30) {
+                wmm = pmw;
+                hmm = pmh;
+            } else {
+                wmm = (243 * w + 640) / 1280;
+                hmm = (91 * h + 240) / 480;
+            }
+        }
+    }
+    g_disp_w = w;
+    g_disp_h = h;
+    g_disp_wmm = wmm;
+    g_disp_hmm = hmm;
+    g_disp_custom = (w != 1280 || h != 480 || wmm != 243 || hmm != 91);
+    snprintf(g_disp_size_arg, sizeof(g_disp_size_arg), "%dx%d", w, h);
+    snprintf(g_disp_phys_arg, sizeof(g_disp_phys_arg), "%dx%d", wmm, hmm);
+    snprintf(g_disp_rows_arg, sizeof(g_disp_rows_arg), "%d", h <= 720 ? h : 720);
+    if (strcmp(last_id, b) != 0) {
+        snprintf(last_id, sizeof(last_id), "%s", b);
+        printf("[native] display: %dx%d (phys %dx%d mm%s)\n", w, h, wmm, hmm,
+               g_disp_custom ? ", custom" : ", OEM default");
+    }
+}
+
+static void display_set_aa_insets(int mini)
+{
+    char ins[32];
+    const int bot = g_disp_h < 720 ? 720 - g_disp_h : 0;
+    const int side = (mini && g_disp_w == 1280) ? 40 : 0;
+    snprintf(ins, sizeof(ins), "0,%d,%d,%d", bot, side, side);
+    setenv("NBT_VID_INSETS", ins, 1);
+}
+
+/* Auto-revert an unconfirmed 30s display-resolution trial, and report whether a reload was requested. */
+static int display_trial_check(void)
+{
+    FILE* f = fopen(DISPLAY_TRIAL_FILE, "r");
+    if (f) {
+        long long exp = 0;
+        const int ok = fscanf(f, "%lld", &exp) == 1;
+        fclose(f);
+        if (!ok || (long long)time(0) >= exp) {
+            char prev[48] = "1280x480";
+            FILE* pf = fopen(DISPLAY_PREV_FILE, "r");
+            if (pf) {
+                if (fgets(prev, sizeof(prev), pf))
+                    prev[strcspn(prev, "\r\n \t")] = 0;
+                fclose(pf);
+            }
+            if (!prev[0] || !strcmp(prev, "1280x480"))
+                unlink(DISPLAY_SIZE_PKG);
+            else {
+                FILE* df = fopen(DISPLAY_SIZE_PKG, "w");
+                if (df) {
+                    fprintf(df, "%s\n", prev);
+                    fclose(df);
+                }
+            }
+            unlink(DISPLAY_TRIAL_FILE);
+            unlink(DISPLAY_PREV_FILE);
+            {
+                const int rfd = open(DISPLAY_RELOAD, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                if (rfd >= 0)
+                    close(rfd);
+            }
+            printf("[native] display: 30s trial expired without confirmation -> reverted to %s\n",
+                   prev[0] ? prev : "1280x480");
+            display_size_read();
+        }
+    }
+    return access(DISPLAY_RELOAD, F_OK) == 0;
+}
+
+/* Safety fallback if nbt_decoder ever fails to become ready with a custom resolution */
+static void display_revert_safe(void)
+{
+    if (!g_disp_custom)
+        return;
+    printf("[native] display: decoder failed with custom %dx%d -> auto-reverting to 1280x480\n", g_disp_w, g_disp_h);
+    unlink(DISPLAY_SIZE_PKG);
+    unlink(DISPLAY_TRIAL_FILE);
+    unlink(DISPLAY_PREV_FILE);
+    unlink(DISPLAY_RELOAD);
+    display_size_read();
+}
 
 static void layout_session(void)
 {
@@ -1228,8 +1351,12 @@ static void layout_session(void)
     } else
         unlink("split800");
     g_dmode_sharp = sharp;
+    display_size_read();
     setenv("NBT_VID_RES", sharp ? "2" : "1", 1);
-    setenv("NBT_VID_INSETS", sharp ? "0,240,0,0" : "0,0,0,0", 1);   /* the MINI's insets: at the Android Auto start */
+    if (sharp)
+        display_set_aa_insets(0);
+    else
+        setenv("NBT_VID_INSETS", "0,0,0,0", 1);   /* the MINI's insets: at the Android Auto start */
     if (split || sharp)
         unsetenv("NBT_VID_PAR");
     else
@@ -1243,11 +1370,12 @@ static void layout_session(void)
  * caller's g_dmode_sharp, as layout_session (here first) leaves it */
 static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session, const char* hold)
 {
-    char* args[10];
+    char* args[16];
     int na = 0;
     char cpname[40];
     Child c;
     layout_session();
+    display_size_read();
     sharp = g_dmode ? g_dmode_sharp : sharp;
     snprintf(cpname, sizeof(cpname), "carplay-%u.log", session % LOG_SESSIONS);
     args[na++] = "./nbt_carplay";
@@ -1256,6 +1384,11 @@ static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session
     if (!sharp) {   /* split800 / decoder.800: match Android Auto's 800x480 stream */
         args[na++] = "--size";
         args[na++] = "800x480";
+    } else if (g_disp_custom) {
+        args[na++] = "--size";
+        args[na++] = g_disp_size_arg;
+        args[na++] = "--phys";
+        args[na++] = g_disp_phys_arg;
     }
     if (!want60) {
         args[na++] = "--fps";
@@ -1854,12 +1987,17 @@ int main(int argc, char** argv)
         g_dmode_sharp = sharp;
         dmode_want60 = want60;
         g_dmode = 1;
+        display_trial_check();
+        display_size_read();
         /* the layout follows each session only with the car's hardware decoder (layout_session) */
         g_layout_hw = access("decoder.hw", F_OK) == 0 && access("decoder.hwfail", F_OK) != 0;
         center = right = res720 = 0;
         ana = !gsplit && !sharp;
         setenv("NBT_VID_RES", sharp ? "2" : "1", 1);
-        setenv("NBT_VID_INSETS", sharp ? "0,240,0,0" : "0,0,0,0", 1);
+        if (sharp)
+            display_set_aa_insets(0);
+        else
+            setenv("NBT_VID_INSETS", "0,0,0,0", 1);
         if (gsplit || sharp)
             unsetenv("NBT_VID_PAR");
         else
@@ -1874,10 +2012,13 @@ int main(int argc, char** argv)
         if (gsplit) {
             ndargv[n++] = "--size";
             ndargv[n++] = "800x480";
+        } else if (g_disp_w != 1280 || g_disp_h != 480) {
+            ndargv[n++] = "--size";
+            ndargv[n++] = g_disp_size_arg;
         }
         if (sharp) {
             ndargv[n++] = "--rows";
-            ndargv[n++] = "480";
+            ndargv[n++] = g_disp_rows_arg;
         }
         /* decoder.hw (test 2026-11-22): the car's own hardware H.264 decoder; decoder.hwfail (written by nbt_decoder
          * when it gave up on it) turns it off until the next boot */
@@ -2023,6 +2164,10 @@ int main(int argc, char** argv)
     long long mirror_grace_until = 0;
     while (!stopping && alive(&lease)) {
         const int held = alive(&carplay) && !mirror_relay;   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
+        if (display_trial_check()) {
+            unlink(DISPLAY_RELOAD);
+            display_size_read();
+        }
         if (mirror_active()) {
             if (held)
                 end(&carplay);
@@ -2107,7 +2252,7 @@ int main(int argc, char** argv)
                         sess_bt[0] = '\0';
                 }
             }
-            char* args[8];
+            char* args[14];
             int na = 0;
             char logname[40];
             long long next_poll;
@@ -2120,6 +2265,7 @@ int main(int argc, char** argv)
             report("starting_decoder", session);
             step("Wireless: starting the picture decoder");
             if (!decoder_ready(&ndec, ndargv, session)) {
+                display_revert_safe();
                 report("connecting", session);
                 sleep(2);
                 continue;
@@ -2127,12 +2273,12 @@ int main(int argc, char** argv)
             unlink("/fs/ram3/nbt-aa-media");
             unlink("/fs/ram3/nbt-aa-nowplaying");
             drive_side();
+            display_size_read();
             if (wifi_aa) {
                 interface_dpi();
                 pad_cursor();
                 if (dmode && g_dmode_sharp)
-                    setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
-                                                 ? "0,240,40,40" : "0,240,0,0", 1);
+                    display_set_aa_insets(access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0);
                 snprintf(logname, sizeof(logname), "capture-%u.log", session % LOG_SESSIONS);
                 args[na++] = "./oneplus_native";
                 args[na++] = "--wireless-local";
@@ -2145,6 +2291,10 @@ int main(int argc, char** argv)
                 int mirror_yield = 0;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
+                    if (display_trial_check()) {
+                        printf("[native] display: resolution changed, restarting local wireless AA session %u\n", session);
+                        break;
+                    }
                     if (mirror_active()) {
                         printf("[native] screen mirror started: yielding local wireless AA session %u\n", session);
                         mirror_yield = 1;
@@ -2188,6 +2338,11 @@ int main(int argc, char** argv)
             if (!g_dmode_sharp) {
                 args[na++] = "--size";
                 args[na++] = "800x480";
+            } else if (g_disp_custom) {
+                args[na++] = "--size";
+                args[na++] = g_disp_size_arg;
+                args[na++] = "--phys";
+                args[na++] = g_disp_phys_arg;
             }
             if (!dmode_want60) {
                 args[na++] = "--fps";
@@ -2202,6 +2357,10 @@ int main(int argc, char** argv)
             int mirror_was = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                if (!mirror_active() && display_trial_check()) {
+                    printf("[native] display: resolution changed, restarting local wireless CarPlay session %u\n", session);
+                    break;
+                }
                 if (mirror_active()) {
                     if (access(NBT_CP_SESSION, F_OK) == 0) {
                         printf("[native] screen mirror started: yielding local wireless CarPlay session %u\n", session);
@@ -2334,6 +2493,7 @@ int main(int argc, char** argv)
             step(type == PHONE_BRIDGE ? "Wireless: starting the picture decoder"
                                       : "iPhone found: starting the picture decoder");
             if (!decoder_ready(&ndec, ndargv, session)) {
+                display_revert_safe();
                 end(&carplay);
                 report("connecting", session);
                 sleep(2);
@@ -2351,8 +2511,14 @@ int main(int argc, char** argv)
             began = ms();
             snprintf(sess_usb, sizeof(sess_usb), "%s", type == PHONE_CARPLAY ? found_id : "");
             unticked = 0;
+            int disp_reload = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                if (display_trial_check()) {
+                    printf("[native] display: resolution changed, restarting CarPlay session %u\n", session);
+                    disp_reload = 1;
+                    break;
+                }
                 if (mirror_active()) {
                     printf("[native] screen mirror started: yielding CarPlay session %u\n", session);
                     break;
@@ -2391,6 +2557,12 @@ int main(int argc, char** argv)
                 carplay_failures = 0;
                 if (!stopping)
                     sleep(2);
+                continue;
+            }
+            if (disp_reload) {
+                carplay_failures = 0;
+                if (!stopping)
+                    sleep(1);
                 continue;
             }
             if (ms() - began >= 60000)
@@ -2524,7 +2696,8 @@ int main(int argc, char** argv)
              * and kept for the following sessions (a closed FIFO only ends that session's stream): car
              * 2026-11-18/19, starting and killing it for every session froze the whole iDrive display when the phone
              * was plugged in again (once "NO SIGNAL" and an iDrive restart). Started again only if it ended. */
-            decoder_ready(&ndec, ndargv, session);
+            if (!decoder_ready(&ndec, ndargv, session))
+                display_revert_safe();
         } else if (!live) {
             unlink("http.ready");
             {
@@ -2582,9 +2755,9 @@ int main(int argc, char** argv)
                 interface_dpi();
                 pad_cursor();
                 drive_side();
+                display_size_read();
                 if (dmode && g_dmode_sharp)   /* "Enable MINI screen": 40 px side insets (1200x480), per session */
-                    setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
-                                                 ? "0,240,40,40" : "0,240,0,0", 1);
+                    display_set_aa_insets(access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0);
                 step("Android Auto: connecting");   /* oneplus_native goes on (aa_video_capture.cpp, the core) */
                 phone_key(sess_usb);
                 capture = spawn(args, 0, capname);
@@ -2596,6 +2769,11 @@ int main(int argc, char** argv)
                 while (!stopping && alive(&capture) && (dmode ? alive(&ndec) : alive(&http)) &&
                        (live || dmode || (alive(&decoder) && (hw || alive(&frames))))) {
                     usleep(200000);
+                    if (display_trial_check()) {
+                        reconnect = 1;
+                        printf("[native] display: resolution changed, reconnecting wired AA session %u\n", session);
+                        break;
+                    }
                     if (mirror_active()) {
                         printf("[native] screen mirror started: yielding wired AA session %u\n", session);
                         break;

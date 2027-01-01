@@ -1441,8 +1441,8 @@ static void panel_geometry(void)
     g_panel.w = g_panel.paged ? PANEL_PAGED_W : PANEL_W;
     g_panel.h = g_panel.paged ? PANEL_PAGED_H : PANEL_H;
     {   /* clear of the navigation bar (g_lay); decoder.panelx / decoder.panely win when they exist */
-        const int fw = g_opt.width, edge = fw - (PANEL_X + PANEL_W);   /* 21 px from the right edge, as always */
-        int x = g_lay.left ? edge : PANEL_X + PANEL_W - g_panel.w, y = PANEL_Y;
+        const int fw = g_opt.width, edge = 21;   /* 21 px from the right edge, as always */
+        int x = g_lay.left ? edge : fw - edge - g_panel.w, y = PANEL_Y;
         if (g_lay.left != g_lay.right) {   /* the bar runs down the chosen side: next to it, partly into its width */
             const int in = g_lay.bar > ALT_TRIP_INTO_BAR ? g_lay.bar - ALT_TRIP_INTO_BAR : 0;
             x = g_lay.left ? in : fw - in - g_panel.w;
@@ -2192,15 +2192,40 @@ static int side_of(const char* path)
 static void layout_poll(void)
 {
     char text[200] = "";
-    /* "Layout" (2026-12-20): split screen (the RAM marker split800 in our folder, native_service's layout_session at each
-     * session start) or the whole width: the window from its next showing (window_set), the box when the stream is
-     * reconfigured for the next session's size (car_reconfigure_hw, panel_open). Only between the two widths the
-     * layouts have, never another --size; native_service changes the marker only with the car's hardware decoder */
-    if (g_opt.width == 800 || g_opt.width == 1280) {
-        const int w = access("split800", F_OK) == 0 ? 800 : 1280;
-        if (w != g_opt.width) {
-            say("layout: window %d wide from its next showing (%s)", w, w == 800 ? "split screen" : "whole width");
-            g_opt.width = w;
+    /* "Layout" (2026-12-20) & custom Display Resolution (display-size): split screen (split800 -> 800x480) or the
+     * full-screen display-size preset (default 1280x480; 1440x540 / 1600x600 for aftermarket screens). Updates
+     * g_opt.width/height/rows in place and triggers immediate WAL window resize without restarting nbt_decoder. */
+    {
+        static int disp_seen;
+        int want_w = 1280, want_h = 480, has_disp = 0;
+        if (access("split800", F_OK) == 0) {
+            want_w = 800;
+            want_h = 480;
+            has_disp = 1;
+        } else {
+            FILE* df = fopen(RT_DIR "/display-size", "r");
+            if (df) {
+                char db[32] = "";
+                int pw = 0, ph = 0;
+                if (fgets(db, sizeof(db), df) && sscanf(db, "%dx%d", &pw, &ph) == 2 && pw >= 800 && pw <= 1920 &&
+                    ph >= 480 && ph <= 720) {
+                    want_w = pw;
+                    want_h = ph;
+                    has_disp = 1;
+                    disp_seen = 1;
+                }
+                fclose(df);
+            }
+        }
+        if (has_disp || disp_seen || g_opt.width == 800 || g_opt.width == 1280) {
+            if (want_w != g_opt.width || want_h != g_opt.height) {
+                say("layout: display size %dx%d -> %dx%d", g_opt.width, g_opt.height, want_w, want_h);
+                g_opt.width = want_w;
+                g_opt.height = want_h;
+                if (g_opt.rows > 0)
+                    g_opt.rows = want_h <= 720 ? want_h : 720;
+                g_win.refresh_at = 0;
+            }
         }
     }
     const int fd = open(STATE_FILE, O_RDONLY);
