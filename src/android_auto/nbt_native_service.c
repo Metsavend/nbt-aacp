@@ -2019,12 +2019,17 @@ int main(int argc, char** argv)
     }
 
     /* ---- one Android Auto session per loop pass ---- */
+    int mirror_relay = 0;
     while (!stopping && alive(&lease)) {
-        const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
+        const int held = alive(&carplay) && !mirror_relay;   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
         if (mirror_active()) {
             if (held)
                 end(&carplay);
             if (car_off()) {
+                if (mirror_relay) {
+                    end(&carplay);
+                    mirror_relay = 0;
+                }
                 unlink(NBT_MIRROR_ACTIVE);
                 unlink(NBT_MIRROR_READY);
                 local_wifi_down(&wifi, &iapgate, "the car was switched off");
@@ -2032,8 +2037,17 @@ int main(int argc, char** argv)
                 continue;
             }
             btlink_passive();
-            if (alive(&wifi) || (g_local_wifi && local_source(find_phone(&bus, &device))))
+            if (alive(&wifi) || (g_local_wifi && local_source(find_phone(&bus, &device)))) {
                 nbt_wifi_up(&wifi);
+                if (g_local_wifi && !alive(&carplay)) {
+                    char* rargs[] = {"./nbt_carplay", "--wireless-local", "--fifo", "none", 0};
+                    setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
+                    carplay = spawn(rargs, 0, "carplay-mirror.log");
+                    setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+                    mirror_relay = 1;
+                    printf("[native] screen mirror: started nbt_carplay --fifo none as 192.168.105.1 Wi-Fi relay\n");
+                }
+            }
             if (dmode && decoder_ready(&ndec, ndargv, session)) {
                 const int rfd = open(NBT_MIRROR_READY, O_WRONLY | O_CREAT | O_TRUNC, 0644);
                 if (rfd >= 0)
@@ -2045,6 +2059,10 @@ int main(int argc, char** argv)
             step("ready");
             usleep(250000);
             continue;
+        }
+        if (mirror_relay) {
+            end(&carplay);
+            mirror_relay = 0;
         }
         unlink(NBT_MIRROR_READY);
         btlink_up();
@@ -2163,11 +2181,40 @@ int main(int argc, char** argv)
             carplay = spawn(args, 0, logname);
             setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
             next_poll = ms() + 2000;
+            int mirror_was = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
                 if (mirror_active()) {
-                    printf("[native] screen mirror started: yielding local wireless CarPlay wait %u\n", session);
-                    break;
+                    if (access(NBT_CP_SESSION, F_OK) == 0) {
+                        printf("[native] screen mirror started: yielding local wireless CarPlay session %u\n", session);
+                        break;
+                    }
+                    if (car_off()) {
+                        unlink(NBT_MIRROR_ACTIVE);
+                        unlink(NBT_MIRROR_READY);
+                        break;
+                    }
+                    if (!mirror_was) {
+                        printf("[native] screen mirror active: keeping nbt_carplay alive as 192.168.105.1 Wi-Fi relay (session %u)\n", session);
+                        mirror_was = 1;
+                    }
+                    btlink_passive();
+                    if (dmode && decoder_ready(&ndec, ndargv, session)) {
+                        const int rfd = open(NBT_MIRROR_READY, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                        if (rfd >= 0)
+                            close(rfd);
+                    }
+                    g_phone_present = 1;
+                    g_phone_kind = 1;
+                    report("running", session);
+                    step("ready");
+                    continue;
+                }
+                if (mirror_was) {
+                    mirror_was = 0;
+                    unlink(NBT_MIRROR_READY);
+                    btlink_up();
+                    printf("[native] screen mirror ended: resuming wireless wait (session %u)\n", session);
                 }
                 if (access(NBT_AA_PHONE, F_OK) == 0) {   /* nbt_btlink makes it only while nbt_carplay waits */
                     printf("[native] local wireless: a phone asked for Android Auto: it instead of CarPlay\n");

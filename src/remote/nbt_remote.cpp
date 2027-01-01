@@ -2838,7 +2838,7 @@ int main(int argc, char** argv) {
                 sshGive(c->fd, c->peer.c_str());
                 over[i] = true;
             }
-            if (c->mirror && nowMs() - c->last > 8000) over[i] = true;
+            if (c->mirror && nowMs() - c->last > 20000) over[i] = true;
             if (nowMs() - c->last > kIdleMs && !c->waits && !c->job && !c->mirror) {
                 if (!c->ws) over[i] = true;
                 else if (c->out.empty()) c->out += web::wsFrame(web::kWsPing, "");   // a page that is gone: the send fails
