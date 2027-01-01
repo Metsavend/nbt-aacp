@@ -5,9 +5,11 @@
  * AltScreen is the same at every turn, unlike the main screen's).
  *
  * /info declares, with the Waze arrows on (decoder.screennav, and the arrows not off: no cluster-nav-off) when the
- * iPhone asks, a second display of 1280 x 200 pixels, 292 x 46 mm, no input, 30 pictures a second, that starts on the
+ * iPhone asks, a second display of 1280 x 240 pixels, 292 x 55 mm, no input, 30 pictures a second, that starts on the
  * turn card alone (initialURL maps:/car/instrumentcluster/instructioncard, as ChairPlay, GPL-3.0, asks for it): the
- * size the reader's templates were recorded at (cp_alt_card.h). Turned on later, it comes with the next connection.
+ * pixels as big as on the 1280 x 200, 292 x 46 mm the reader's templates were recorded at (cp_alt_card.h). At 200 rows
+ * the iPhone left the street out over the lanes beside a roundabout or a tall arrow, no room for it (F10, 2026-12-31).
+ * Turned on later, it comes with the next connection.
  * The SETUP of stream 111 opens a port as the main screen's (cp_screen.c): the same messages (128-byte header, opcode
  * 1 the avcC, 0 a frame in ChaCha20-Poly1305), its own key from its streamConnectionID.
  *
@@ -32,7 +34,7 @@
 #include "cp_bplist.h"
 
 #define ALT_W 1280
-#define ALT_H 200
+#define ALT_H 240
 #define ALT_URL "maps:/car/instrumentcluster/instructioncard?showETA=yes&maneuverLayout=topAligned"
 #ifndef FLAG_NAV_OFF
 #define FLAG_NAV_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off"
@@ -53,7 +55,7 @@ void alt_display(struct bp* displays)
     bp_set(d, "widthPixels", bp_int(ALT_W));
     bp_set(d, "heightPixels", bp_int(ALT_H));
     bp_set(d, "widthPhysical", bp_int(292));
-    bp_set(d, "heightPhysical", bp_int(46));
+    bp_set(d, "heightPhysical", bp_int(55));
     bp_set(d, "features", bp_int(0));
     bp_set(d, "primaryInputDevice", bp_int(0));
     bp_set(d, "uiAppearanceMode", bp_int(0));
@@ -262,7 +264,7 @@ static void config(struct reader* rd, const unsigned char* b, unsigned n)
 #define ALT_SAME_LEVEL 24
 #define ALT_SAME_COUNT 6
 /* a card whose icon (Waze's destination flag, ...: owner 2026-12-19), distance's unit or a letter of whose street the
- * reader does not know: its picture's luma as snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the
+ * reader does not know: its picture's luma as snapshots/alt-NN.pgm (1280 x 240, 307 KB) in nbt_decoder's folder, the
  * first free NN (the letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 24 are there: to be brought home and
  * made known (scripts/alt_card_templates.py). Kept when two readings in a row had it (one alone is a card's animation),
  * once in each run of them */

@@ -5,7 +5,7 @@
 CarPlay and Android Auto without a cable, over Wi-Fi made in the car. This page is the guide: what to buy, how to set it
 up, what to do when it doesn't connect. How it works inside is in [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md).
 
-**In short:** buy one of the [six adapters that work](#what-to-buy), plug it into the car's USB port, pair the phone over
+**In short:** buy one of the [seven adapters that work](#what-to-buy), plug it into the car's USB port, pair the phone over
 Bluetooth, tick it in Settings > Connections > Wireless.
 
 - [What to buy](#what-to-buy): the adapters that work, and those that don't
@@ -22,13 +22,13 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 
 | Adapter | USB ID | Chip | Wi-Fi speed here | Used in cars for |
 |---|---|---|---|---|
-| **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F22 |
-| **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25 |
-| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F10, F11, F34 |
+| **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F11, F22. Android Auto: F10, F11, F25 |
+| **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25, F30, F31. Android Auto: F34 |
+| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | CarPlay: F10, F33. Android Auto: F06, F10, F11, F34 |
 | **No-name sticks with an RTL8812BU** | `0bda:b812` | RTL8812BU | up to 300 Mbit/s | CarPlay: a 528 |
-| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11, F56 |
-| **TP-Link Archer T2U v3** (AC600) | `2357:011f` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
-| **TP-Link Archer T2U Plus** (AC600) | `2357:0120` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
+| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F15, F16, F30, F31. Android Auto: F10, F11, F56 |
+| **TP-Link Archer T2U v3** (AC600) | `2357:011f` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32. Android Auto: F25 |
+| **TP-Link Archer T2U Plus** (AC600) | `2357:0120` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F32 |
 
 - **Which one?** Buying new, take one of the first three: more speed in reserve. The picture and sound need about 5 Mbit/s, so
   the T2U Nano is enough too, and most people here use it. A Nano hardly sticks out of the port.
@@ -48,7 +48,7 @@ A wrong adapter does no harm, it just isn't used.
 
 ### Check yours first
 
-Plug it into a Windows PC: Device Manager → the adapter → Properties → Details → **Hardware Ids**. It has to show one of the six
+Plug it into a Windows PC: Device Manager → the adapter → Properties → Details → **Hardware Ids**. It has to show one of the seven
 IDs, written like `USB\VID_2357&PID_012D`. The name on the box isn't enough: makers change the chip inside a model without
 changing its name.
 
@@ -113,7 +113,7 @@ the cable.
 | | On the NBT | Reported |
 |---|---|---|
 | **CarPlay** | ❌ None of them | They need a USB role switch the NBT can't do ([why](#carplay-does-not-work)) |
-| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe, Spedal 2-in-1 CL322M (two weeks in an F82). Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+| **Android Auto** | 🟡 Some | ✅ AAWireless Nano (an F06), E-Boda AA30, Zouhoe, Spedal 2-in-1 CL322M (two weeks in an F82). Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
 
 **Spedal 2-in-1** (sold as "Spedal 2026 2-in-1 Wireless CarPlay & Android Auto Adapter", model CL322M): two weeks without
 problems in an F82 (@Deadlesszombie). It isn't one of the Wi-Fi sticks: it connects to the phone over Wi-Fi by itself, and the

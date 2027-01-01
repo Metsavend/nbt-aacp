@@ -2,11 +2,11 @@
  * Copyright (C) 2026 Valentin Radu. GNU GPL version 3 with the additional permission in NOTICE.md (GPLv3 parts). */
 /* Host test of cp_alt_card.h, the AltScreen's turn card reader.
  *
- * Without arguments: cards drawn from the reader's own templates (cp_alt_tpl.h) where the iPhone draws them at 1280 x 200
- * (icon at x 36, distance at x 106, street at x 27, the bar from row 134 with lanes in the middle and the next turn at
- * the right), and pictures that are no card.
+ * Without arguments: cards drawn from the reader's own templates (cp_alt_tpl.h) where the iPhone draws them at 1280 x 240
+ * (icon at x 36, distance at x 106, street at x 27, the bar on the last 66 rows with lanes in the middle and the next
+ * turn at the right), and pictures that are no card.
  * cp_alt_pub.h: when readings go into nav.state (settling, the iPhone's own guidance first, kept fresh, cleared).
- * With a recording (1280 x 200 luma frames, ffmpeg -pix_fmt gray) and its reviewed readings (frame, then the fields
+ * With a recording (1280 x 200 luma frames as before 2026-12-31, ffmpeg -pix_fmt gray) and its reviewed readings (frame, then the fields
  * as local/alt/tools/run.c prints them): every listed frame read again and compared. Recordings stay in local/.
  *
  *   gcc -std=gnu99 -O2 -Wall -Wextra -Isrc/carplay src/carplay/test_alt_card_host.c -o test_alt_card && ./test_alt_card
@@ -28,13 +28,14 @@ static void check(const char* what, int ok)
     }
 }
 
+#define BAR (AC_H - 66)   /* the bar's first row */
 static uint8_t g_y[AC_W * AC_H];
 
 static void blank(int bar)
 {
     memset(g_y, 37, sizeof(g_y));
     if (bar)
-        memset(g_y + 134 * AC_W, 69, (AC_H - 134) * AC_W);
+        memset(g_y + BAR * AC_W, 69, (AC_H - BAR) * AC_W);
 }
 
 static int g_bold;   /* the letters drawn a weight bolder, as a phone set to Bold Text does */
@@ -366,10 +367,10 @@ static void test_drawn(void)
     text(ACT_DIST, "3,4", 106, 59, 255);
     text(ACT_DIST, "km", 175, 59, 255);
     text(ACT_STREET, "Calea Floreasca", 27, 116, 202);
-    draw(find(ACT_LANE, "L8"), 547, 153, 255);
-    draw(find(ACT_LANE, "L1"), 634, 150, 170);
-    draw(find(ACT_LANE, "L1"), 714, 150, 170);
-    draw(find(ACT_NEXT, "T7"), 1221, 147, 255);
+    draw(find(ACT_LANE, "L8"), 547, BAR + 19, 255);
+    draw(find(ACT_LANE, "L1"), 634, BAR + 16, 170);
+    draw(find(ACT_LANE, "L1"), 714, BAR + 16, 170);
+    draw(find(ACT_NEXT, "T7"), 1221, BAR + 13, 255);
     check("a U-turn with lanes: read", ac_read(g_y, AC_W, &r) == 1);
     snprintf(what, sizeof(what), "a U-turn with lanes: type %d dist %s %ld m unit %d road '%s' lanes %s next %d", r.type,
              r.dist_text, r.dist_m, r.unit, r.road, r.lanes, r.type2);
@@ -405,6 +406,15 @@ static void test_drawn(void)
         check(what, !strcmp(r.road, names[i][1]));
     }
 
+    blank(0);   /* letters that touch, one piece of ink: "Venio g." on the F10, 2026-12-28 */
+    draw(find(ACT_ICON, "T8"), 36, 54, 255);
+    text(ACT_DIST, "170", 106, 92, 255);
+    text(ACT_DIST, "m", 185, 92, 255);
+    text(ACT_STREET, "tenio g.", text(ACT_STREET, "Vy", 27, 149, 202) - 3, 149, 202);
+    ac_read(g_y, AC_W, &r);
+    snprintf(what, sizeof(what), "y and t touching: '%s'", r.road);
+    check(what, !strcmp(r.road, "Vytenio g."));
+
     /* icons recorded only one way round (the F10, 2026-12-22: a slight turn left without a symbol); a roundabout's mirror
      * image is left-hand traffic's (discussion 327) */
     static const struct { const char* label; int kind, type; } turned[] = {
@@ -416,7 +426,7 @@ static void test_drawn(void)
         text(ACT_DIST, "200", 106, next ? 59 : 92, 255);
         text(ACT_DIST, "m", 185, next ? 59 : 92, 255);
         if (next)
-            draw(mirrored(find(ACT_NEXT, turned[i].label)), 1221, 147, 255);
+            draw(mirrored(find(ACT_NEXT, turned[i].label)), 1221, BAR + 13, 255);
         const int one = ac_read(g_y, AC_W, &r);
         snprintf(what, sizeof(what), "%s mirrored%s: type %d next %d", turned[i].label, next ? " on the bar" : "", r.type, r.type2);
         check(what, one == 1 && r.has_angle == (r.type == 32) && (next ? r.type2 : r.type) == turned[i].type);
@@ -522,6 +532,22 @@ static void test_drawn(void)
         check(what, one == 1 && r.type == 39 && !r.has_angle && r.dist_m == 220 && !strcmp(r.road, "Bd. Theodor Pallady"));
     }
 
+    for (int k = 0; k < 2; ++k) {   /* Waze's bigger straight on with a small 2 over its shaft, on a black card (the F10,
+                                     * 2026-12-31: cluster and HUD without an arrow), 1: without the 2 */
+        int i = 0;
+        while (i < AC_NTPL - 1 && (ac_tpl[i].kind != ACT_ICON || ac_tpl[i].h != 59 || strcmp(ac_tpl[i].label, "T0")))
+            ++i;
+        memset(g_y, 0, sizeof(g_y));
+        draw(&ac_tpl[i], 44, 36, 255);
+        for (int yy = 58; k && yy < 76; ++yy)
+            memcpy(&g_y[yy * AC_W + 44], &g_y[80 * AC_W + 44], 24);
+        text(ACT_DIST, "40", 104, 83, 255);
+        text(ACT_DIST, "m", 156, 83, 255);
+        const int one = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "straight on with a 2 over it, case %d: read %d type %d %ld m", k, one, r.type, r.dist_m);
+        check(what, one == 1 && r.type == 0 && !r.has_angle && r.dist_m == 40);
+    }
+
     blank(0);   /* Waze computing its route (W1, 2026-12-19): no card, the route coming (the last card stays) */
     text(ACT_STREET, "Proceed to route", 521, 111, 255);
     check("Proceed to route: no card, waiting for the route", !ac_read(g_y, AC_W, &r) && r.status == AC_WAITING);
@@ -565,8 +591,11 @@ static void test_recording(const char* frames, const char* expected)
         struct ac_result r;
         const long frame = atol(line);
         line[strcspn(line, "\r\n")] = 0;
-        if (fseek(f, frame * (long)sizeof(g_y), SEEK_SET) || fread(g_y, 1, sizeof(g_y), f) != sizeof(g_y))
+        enum { PAD = AC_H - 200 };   /* the bar is last: the rows more go on top */
+        if (fseek(f, frame * 200 * AC_W, SEEK_SET) || fread(g_y + PAD * AC_W, AC_W, 200, f) != 200)
             break;
+        for (int i = 0; i < PAD; ++i)
+            memcpy(g_y + i * AC_W, g_y + PAD * AC_W, AC_W);
         ac_read(g_y, AC_W, &r);
         snprintf(got, sizeof(got), "%ld\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%s\t%s", frame, r.status, r.type, r.angle, r.exit_no,
                  r.dist_text, r.unit, r.type2, r.lanes, r.road);

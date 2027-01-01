@@ -518,6 +518,7 @@ bool wheelAllowed(const char* what) {
 namespace kl {
 enum Ev { kTurn, kPush, kLong, kPhone };
 void event(int ev, int arg);
+void cameBack();   // the driver chose our source again (MODE)
 }
 
 long long g_listUntil = 0;      // roller for iDrive's phone list until then
@@ -3028,6 +3029,8 @@ void onSource(const nbt::most::View& m, void*) {
         if (FILE* f = fopen("/fs/ram3/nbt-aa-show", "w")) fclose(f);
         printf("[Source] AUX chosen in iDrive: Android Auto to the front (show request)\n");
     }
+    if (prevMain >= 0 && prevMain != (int)g_auxSource && s == (int)g_auxSource && nowMs() - g_ourSourceRequestMs > 3000)
+        kl::cameBack();
     if (!g_auxPause || prev == -1) return;                // -1: the first status after start, nothing changed
     if (nowMs() - g_callBackMs < 3000) return;            // our own switch back after a CarPlay call: no pause
     if (prev == (int)g_auxSource && s != (int)g_auxSource) {
@@ -3760,7 +3763,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     char line[48];
     int n;
     // the steering wheel's voice button held (CcsInput sends SEARCH 84, "PTT"): Siri / the Google Assistant, unless
-    // "Hold voice button for Siri / Google Assistant" is unticked (Advanced, voice-off; user 2026-12-06): then the long
+    // "Voice button long press" is unticked (voice-off; user 2026-12-06): then the long
     // press stays with iDrive's voice control, which sees the button anyway
     if (ev.keycode == nbt::AAK_SEARCH && !strcmp(ev.what, "PTT") &&
         access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/voice-off", F_OK) == 0) {
@@ -3795,7 +3798,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
             return;
         }
         const bool hidden = access("/fs/ram3/nbt-aa-hidden", F_OK) == 0;
-        // "Hold BACK button to open CarPlay / Android Auto" (user 2026-12-06): with or without a session (without one the
+        // "BACK long press" (user 2026-12-06): with or without a session (without one the
         // page shows its status); the plugin has no menu entry any more, so this is the driver's way in
         const bool mayShow = ev.down && !ev.cancel && hidden &&
                              access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/hold-back-off", F_OK) != 0;
@@ -3860,7 +3863,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     // a hard key that stays with iDrive (MENU, OPTION, COM, MEDIA, NAV, MAP: keycode 0) while Android Auto is on
     // screen: tell the HMI page (aa_entry_plugin) that the driver wants iDrive, so it does not pull the page back
     if (!ev.keycode && ev.kind == 1 && ev.down && !ev.cancel && access("/fs/ram3/nbt-aa-hidden", F_OK) != 0) {
-        // MENU as the phone's home key ("Forward controller buttons", owner 2026-12-30): the full screen page keeps it
+        // MENU as the phone's home key ("MENU button", owner 2026-12-30): the full screen page keeps it
         // from iDrive, so it only is not sent again. Over iDrive's call screen nothing keeps it: iDrive's, as before
         if (!strcmp(ev.what, "MENU") && sessionRunning() && access("/fs/ram3/nbt-aa-page", F_OK) == 0 &&
             access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/menu-home", F_OK) == 0) {
@@ -4001,8 +4004,7 @@ int probe() {
 // 2026-12-03: a test list from our device looked exactly like the HMI's). Main thread only (kl::step, every loop
 // round); the MOST callbacks only queue the steering wheel's events (kl::event) and note the HMI's lists (onKombi).
 //   Phone (the CarPlay-only call mode, "Maintain Bluetooth" unticked, with CarPlay; nbt_carplay's RAM files, cp_iap2.c):
-//     PHONE without a call: the iPhone's recent calls (names where known), or its favourites first with "Favourites
-//     before Recent calls" (Advanced, favourites-first in the package); the roller moves, its push or PHONE again
+//     PHONE without a call: the iPhone's recent calls (names where known); the roller moves, its push or PHONE again
 //     dials the one in focus (nbt_carplay: InitiateCall); a long push switches between the two lists. Shown on the
 //     key's release, again 250 ms later and, until the HMI's notifications come, 3.4 s later (car 2026-12-03: on the
 //     press it came before the HMI's "Connect telephone", which the HMI sends on the release, and lost).
@@ -4029,13 +4031,12 @@ int probe() {
 // ours: ours goes again 250 ms after every key then (its own comes about 100 ms after one).
 namespace {
 namespace kl {
-const char* const kFavFirst = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/favourites-first";
 const char* const kRt = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
-enum Kind { kNone, kRecents, kFavs, kRing, kDial, kCall, kEnded, kMedia, kMenu, kSongs };
+enum Kind { kNone, kRecents, kFavs, kRing, kDial, kCall, kEnded, kMedia, kMenu, kSongs, kSource };
 const char* const kKindName[] = { "none", "recent calls", "favourites", "incoming call", "dialling", "call",
-                                  "call ended", "track", "overlay menu", "songs" };
+                                  "call ended", "track", "overlay menu", "songs", "source" };
 enum { kTimeoutMs = 5000, kMediaMs = 10000, kEndedMs = 3000, kMaxRows = 30, kHmiAfterMs = 40, kAgainMs = 250,
-       kLateMs = 3400, kSubscribeMs = 10000 };
+       kLateMs = 3400, kSubscribeMs = 10000, kSourceMs = 3000, kSourceOwnMs = 1200 };
 
 pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 struct Event { int ev, arg; };
@@ -4071,6 +4072,12 @@ void onKombi(const nbt::most::View& m, void*) {
     g_hmiMs = nowMs();
     g_hmiDev = m.src;
     g_hmiClosed = m.fkt == kombi::kInfo && m.len >= 2 && m.data[1] == 0;
+    pthread_mutex_unlock(&g_mx);
+}
+long long g_backMs = 0;     // our source is back by the driver's choice, since then (0: shown, or not any more); under g_mx
+void cameBack() {
+    pthread_mutex_lock(&g_mx);
+    g_backMs = nowMs();
     pthread_mutex_unlock(&g_mx);
 }
 // the cluster's answers (kbasic::answerFrom): any FBlock E0 message from 0101 or an E0/00 Status from 0102, so the trip poll's every 30 s too (a 6WA
@@ -4533,6 +4540,24 @@ void keepTitle(nbt::most::Client& most, long long hmi, bool hmiFree, long long n
     g_kept.ms = now;
 }
 
+// MODE back to our source: iDrive, which names the radio's station or the other source then (its list comes up to 0.5 s
+// before the source changes), sent nothing for ours, and the head-up display stayed empty (JoelOnTheNet, discussion 495,
+// F07, build 210). One line says what plays now, for 3 s. Nothing where iDrive has sent a list of its own, where it
+// has never told us about them (then we cannot know), on the basic cluster and during a call.
+void sourceLine(nbt::most::Client& most, long long hmi, bool heard, bool hmiClosed) {
+    pthread_mutex_lock(&g_mx);
+    const long long since = g_backMs;
+    g_backMs = 0;
+    pthread_mutex_unlock(&g_mx);
+    if (!since || !heard || g_basic || g_cur.kind != kNone || g_lastSource != (int)g_auxSource || !sessionRunning()) return;
+    if (!hmiClosed && hmi >= since - kSourceOwnMs) return;
+    if (callNow() || access("/fs/ram3/nbt-aa-call", F_OK) == 0) return;
+    begin(kSource, kombi::stationListInfo(), kSourceMs);
+    add(kombi::stationRow(carPlaySession() ? "CarPlay" : "Android Auto"), "");
+    g_cur.focus = g_cur.active = 1;
+    show(most, "back on our source");
+}
+
 // --- overlay menu ---
 // the overlay's mode now: 0 Trip (small, page 1), 1 Vehicle (small, page 2), 2 Hidden, 3 Large (nbt_decoder's files)
 int overlayMode() {
@@ -4644,7 +4669,7 @@ void callAgain(nbt::most::Client& most, const char* why) {
 // title yet: the skip at once, as before (trackList).
 void onTurn(nbt::most::Client& most, int steps) {
     const int dir = steps > 0 ? 1 : -1;
-    if (g_cur.kind != kNone && g_cur.kind != kEnded) {
+    if (g_cur.kind != kNone && g_cur.kind != kEnded && g_cur.kind != kSource) {
         g_skipMs = 0;   // the driver picks a row: it stays
         for (; steps; steps -= dir) {
             if (g_cur.kind == kSongs) songMove(most, dir);
@@ -4696,7 +4721,7 @@ void onPhone(nbt::most::Client& most) {
         act(most, g_cur.act[g_cur.focus - 1]);
         return;
     }
-    phoneList(access(kFavFirst, F_OK) == 0);
+    phoneList(false);
     show(most, "PHONE");
     g_cur.againAt = nowMs() + kAgainMs;   // after the HMI's "Connect telephone" in any case
     if (!g_hmiHeard) g_cur.lateAt = nowMs() + kLateMs;   // and after its close, unless its notifications come
@@ -4821,9 +4846,18 @@ void step(nbt::most::Client& most) {
     if (key) g_cur.backAfterClose = false;
     // an HMI that never answers says nothing of its lists: no key of the wheel for 10 s, then none is up
     keepTitle(most, hmi, heard ? hmiClosed || !hmi : now - g_carKeyMs > 10000, now);
+    sourceLine(most, hmi, heard, hmiClosed);
+    // the source line goes without a word once iDrive sends a list: a close would clear it
+    if (g_cur.kind == kSource && hmi > g_cur.sentMs) {
+        g_cur.kind = kNone;
+        listFile(false);
+    }
     if (g_cur.kind == kNone) return;
-    if (carCall) {   // not closed: that would clear iDrive's
-        printf("[Cluster] %s left to iDrive (a call)\n", kKindName[g_cur.kind]);
+    // the sound went to another source under our list (MODE to the radio: samcastello-png's F11, discussion 480: the track
+    // list went over the radio's and its end cleared it, the roller moved in a list nobody saw)
+    const bool otherSource = (g_cur.kind == kMenu || g_cur.kind == kMedia || g_cur.kind == kSongs) && !wheelAllowed(kKindName[g_cur.kind]);
+    if (carCall || (otherSource && hmi > g_cur.sentMs)) {   // not closed: that would clear iDrive's
+        printf("[Cluster] %s left to iDrive (%s)\n", kKindName[g_cur.kind], carCall ? "a call" : "another source");
         g_cur.kind = kNone;
         listFile(false);
         return;
@@ -4837,7 +4871,7 @@ void step(nbt::most::Client& most) {
         else g_cur.againKeyAt = nowMs();
     }
     if (!sessionRunning()) { close(most, "no session"); return; }
-    if (g_cur.kind == kMenu && !wheelAllowed("the overlay menu")) { close(most, "another source"); return; }
+    if (otherSource) { close(most, "another source"); return; }
     if ((g_cur.kind == kRing && g_call.st != 2) || (g_cur.kind == kDial && !(g_call.st == 1 || g_call.st == 3))) {
         close(most, "call state");
         return;

@@ -88,10 +88,9 @@
       <raAction id="4142"/>
       <raAction id="4149"/>
       <combinedAction id="4144"><actions><raAction id="4145"/><hmiAction id="4146" target="74"/></actions></combinedAction>
-      <raAction id="4152"/>
-      <combinedAction id="4154"><actions><raAction id="4155"/><hmiAction id="4156" target="78"/></actions></combinedAction>
       <raAction id="4407"/>
-      <raAction id="723"/>
+      <raAction id="736"/>
+      <raAction id="1105"/>
       <raAction id="703"/>
       <raAction id="931"/>
       <raAction id="1111"/>
@@ -107,8 +106,6 @@
       <raAction id="1108"/>
       <raAction id="733"/>
       <raAction id="1115"/>
-      <raAction id="712"/>
-      <raAction id="906"/>
       <raAction id="909"/>
       <raAction id="3402"/>
       <raAction id="3405"/>
@@ -153,12 +150,9 @@
       <hmiAction id="1089" target="56"/>
       <raAction id="3301"/>
       <raAction id="3304"/>
-      <raAction id="725"/>
       <raAction id="721"/>
       <raAction id="722"/>
-      <raAction id="1105"/>
-      <raAction id="736"/>
-      <raAction id="739"/>
+      <raAction id="723"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1" preinst="false"/>
@@ -272,7 +266,6 @@
       <raListModel id="4041" modelType="Language"/>
       <raListModel id="4048" modelType="Choice"/>
       <raListModel id="4141" modelType="Language"/>
-      <raListModel id="4151" modelType="Language"/>
       <raListModel id="4148" modelType="Choice"/>
       <textIdModel id="6033" textId="263" preinst="false"/>
       <textIdModel id="6038" textId="268" preinst="false"/>
@@ -289,8 +282,6 @@
       <raBoolModel id="1116"/>
       <textIdModel id="6053" textId="252" preinst="false"/>
       <textIdModel id="6054" textId="284" preinst="false"/>
-      <raBoolModel id="793"/>
-      <raBoolModel id="907"/>
       <raBoolModel id="910"/>
       <raBoolModel id="3403"/>
       <raBoolModel id="3410"/>
@@ -325,11 +316,9 @@
       <textIdModel id="6074" textId="303" preinst="false"/>
       <raBoolModel id="3302"/>
       <raBoolModel id="3305"/>
-      <raBoolModel id="789"/>
       <raBoolModel id="796"/>
       <raBoolModel id="797"/>
       <raBoolModel id="788"/>
-      <raBoolModel id="782"/>
       <!-- Update from USB (pages 83, 84) -->
       <textIdModel id="3902" textId="314" preinst="false"/>
       <raDataModel id="3920"/>
@@ -346,7 +335,6 @@
       <actionEvent id="4023" action="4024"/>
       <actionEvent id="4043" action="4044"/>
       <actionEvent id="4143" action="4144"/>
-      <actionEvent id="4153" action="4154"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
       <actionEvent id="4183" action="4184"/>
@@ -463,6 +451,12 @@
           <list id="4040" model="4041" action="4042"/>
           <!-- nbt_decoder's trip / vehicle box: panel-at-start, decoder.panelsize, decoder.panelpage2 (as nbt_knob's overlaySet) -->
           <list id="4140" model="4141" action="4142"/>
+          <!-- decoder.altoverlay: the box on the left, clear of the phone's navigation bar -->
+          <checkbox id="4406" action="4407" model="4408" text="Show overlay on the left side"/>
+          <!-- carplay.rounded, from the next connection -->
+          <checkbox id="838" action="736" model="788" text="Rounded corners in CarPlay"/>
+          <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
+          <gauge action="1105" id="1104" model="1107" textModel="1106"/>
         </components>
       </hmiState>
       <hmiState id="69" parentId="66" textModel="6033" text="Layout">
@@ -480,16 +474,7 @@
           <list id="4047" model="4048" action="4049"/>
         </components>
       </hmiState>
-      <!-- Overlay: the box's content (a row with its value, opens page 78), its side and the frame rate -->
       <hmiState id="74" parentId="66" textModel="6047" text="Overlay">
-        <components>
-          <list id="4150" model="4151" action="4152"/>
-          <!-- decoder.altoverlay: the box on the left, clear of the phone's navigation bar -->
-          <checkbox id="4406" action="4407" model="4408" text="Show overlay on the left side"/>
-          <checkbox id="833" action="723" model="798" text="Show frame rate"/>
-        </components>
-      </hmiState>
-      <hmiState id="78" parentId="74" textModel="6047" text="Overlay">
         <components>
           <list id="4147" model="4148" action="4149"/>
         </components>
@@ -503,13 +488,14 @@
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
           <!-- Navigation prompts gain (-24 .. +24 dB in 3 dB steps, live via changeAction 4524) -->
           <gauge action="4521" changeAction="4524" id="4520" model="4523" textModel="4522"/>
-          <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->
-          <list id="4060" model="4061" action="4062"/>
+          <checkbox id="1117" action="1115" model="1116" text="Mute audio when announcing navigation"/>
+          <!-- how loud the music stays under a prompt; greyed out while it is muted instead -->
+          <gauge action="4411" changeAction="4412" id="4410" model="4413" textModel="4414"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when session starts"/>
           <checkbox id="1110" action="1108" model="1109" text="Always resume playback when displaying the image"/>
           <checkbox id="836" action="733" model="786" text="Restore audio source when session ends"/>
-          <!-- prompts-mute; the same row is on Navigation -->
-          <checkbox id="1117" action="1115" model="1116" text="Mute audio when announcing navigation"/>
+          <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->
+          <list id="4060" model="4061" action="4062"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
@@ -521,8 +507,7 @@
       <!-- Interaction -->
       <hmiState id="68" parentId="40" textModel="6003" text="Interaction">
         <components>
-          <checkbox id="822" action="712" model="793" text="Hold BACK button to open CarPlay / Android Auto"/>
-          <checkbox id="905" action="906" model="907" text="Hold steering wheel voice button for Siri / Gemini"/>
+          <button id="991" action="992" model="6055" text="Controller and steering wheel buttons"/>
           <!-- touchpad: nbt_knob, looked at each time the picture is shown -->
           <checkbox id="908" action="909" model="910" text="Use controller touchpad in CarPlay / Android Auto"/>
           <!-- touch-cursor: the same, over Android Auto / CarPlay instead of the gestures. CarPlay: from the next connection (nbt_carplay) -->
@@ -531,13 +516,12 @@
           <gauge action="3405" id="3404" model="3407" textModel="3406"/>
           <!-- touch-two-fingers (a trial): a zoom goes where the two fingers go too -->
           <checkbox id="3408" action="3409" model="3410" text="Two fingers: move the map while zooming (test)"/>
-          <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>
         </components>
       </hmiState>
-      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, menu-home, push-long-home, touchpad; nbt_knob) -->
-      <hmiState id="50" parentId="68" textModel="6060" text="Forward buttons">
+      <!-- what the car's buttons do for the phone: a list, each row its own tick (settings.hpp kForwards; nbt_knob) -->
+      <hmiState id="50" parentId="68" textModel="6060" text="Buttons">
         <components>
           <list id="4170" model="4171" action="4172"/>
         </components>
@@ -558,9 +542,6 @@
           <list id="4200" model="4201" action="4202"/>
           <list id="4220" model="4221" action="4222"/>
           <button id="4500" action="4501" model="6082" text="HUD elements"/>
-          <checkbox id="4409" action="1115" model="1116" text="Mute audio when announcing navigation"/>
-          <!-- how loud the music stays under a prompt; greyed out while it is muted instead -->
-          <gauge action="4411" changeAction="4412" id="4410" model="4413" textModel="4414"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
           <!-- page 61; greyed out while the car's GPS is not offered -->
@@ -623,17 +604,10 @@
           <checkbox id="3300" action="3301" model="3302" text="Enable web interface on port 8000"/>
           <!-- ssh-server: Dropbear and its sftp-server on the same port, through nbt_remote (docs/REMOTE.md) -->
           <checkbox id="3303" action="3304" model="3305" text="Enable SSH and SFTP on port 8000"/>
-          <!-- decoder.debuginteraction: the picture stays hidden, to watch what iDrive does on our pages -->
-          <checkbox id="835" action="725" model="789" text="Hide image"/>
           <checkbox id="831" action="721" model="796" text="Decode picture in software *"/>
           <checkbox id="832" action="722" model="797" text="Limit display rate to 30 FPS *"/>
-          <!-- carplay.rounded, from the next connection -->
-          <checkbox id="838" action="736" model="788" text="Rounded corners in CarPlay"/>
-          <!-- favourites-first: the CarPlay-only call mode's PHONE key; greyed out while the telephone is always kept -->
-          <checkbox id="845" action="739" model="782" text="Phone button shows Favourites first"/>
+          <checkbox id="833" action="723" model="798" text="Show frame rate"/>
           <button id="4540" action="4541" model="4542" text="Clear iDrive menu cache *"/>
-          <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
-          <gauge action="1105" id="1104" model="1107" textModel="1106"/>
         </components>
       </hmiState>
       <!-- Logging (user 2026-12-07): the checkbox, then in grey whether logging runs this start, the sessions logged,

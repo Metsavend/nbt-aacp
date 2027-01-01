@@ -69,15 +69,15 @@ static inline void slotVersion(char slot,char* out,size_t size) {
     for(char* c=out;*c;++c)if(*c=='\n'||*c=='\r'){*c=0;break;}
 }
 enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps,
-            kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
+            kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBack, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
             kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer, kFlagMenuHome, kFlagTouchCursor, kFlagTouchTwo,
             kFlagHideArrows, kFlagHideDist, kFlagHideBar, kFlagHideLanes, kFlagHideOverspeed, kFlag6waStdHud, kFlagWifiSleepOff, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
-                                     "decoder.30fps","decoder.showfps","decoder.debuginteraction",
+                                     "decoder.30fps","decoder.showfps",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
-                                     "tel-to-carplay","favourites-first","nav-to-phone","resume-off",
+                                     "tel-to-carplay","nav-to-phone","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
@@ -89,12 +89,13 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
 // hud-top-mode, nav-street-name and decoder.screennav; since 2026-12-22 wifi-aa (the wireless program is chosen by
 // the phone that comes); since 2026-12-23 resume-back-off (now resume-back, off by default);
 // since 2026-12-26 speedlock-exempt (speedLockHook does it without being asked); since 2026-12-28 decoder.novolume and
-// decoder.volpill (one volume popup, no choice).
+// decoder.volpill (one volume popup, no choice); since 2026-12-31 decoder.debuginteraction ("Hide image") and
+// favourites-first (used by nobody).
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
                                "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
                                "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on",
                                "nav-street-name","decoder.screennav","wifi-aa","resume-back-off","speedlock-exempt",
-                               "decoder.novolume","decoder.volpill"};
+                               "decoder.novolume","decoder.volpill","decoder.debuginteraction","favourites-first"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
 // a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
@@ -120,15 +121,12 @@ static inline void flagWrite(Flag f,bool on) {
     close(fd);
     if(f==kFlagSplit){char a[128];pkgPath("anamorph",a,sizeof(a));unlink(a);}
 }
-// a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent). "Mute audio
-// when announcing navigation" is on two pages (Sound, Navigation): two components, one action and one model.
+// a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent)
 struct Box { unsigned action,model; Flag flag; bool tickedWhenSet; };
-const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797,kFlag30,true},{723,798,kFlagFps,true},
-                    {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
-                    {736,788,kFlagRounded,true},
-                    {739,782,kFlagFavFirst,true},
-                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{909,910,kFlagTouchpad,true},{3402,3403,kFlagTouchCursor,true},
-                    {3409,3410,kFlagTouchTwo,true},
+const Box kBoxes[]={{721,796,kFlagSw,true},{722,797,kFlag30,true},{723,798,kFlagFps,true},
+                    {733,786,kFlagRestoreSource,false},{736,788,kFlagRounded,true},
+                    {903,904,kFlagResumeOff,false},{909,910,kFlagTouchpad,true},
+                    {3402,3403,kFlagTouchCursor,true},{3409,3410,kFlagTouchTwo,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBack,true},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
                     {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},
@@ -136,29 +134,30 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {4407,4408,kFlagAltOverlay,true},
                     {4526,4527,kFlagWifiSleepOff,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
-// "Forward buttons" (page 50): a list, each row a tick of its own (its flag there: ticked), its name and what it does
-struct Forward { Flag flag; const char* title; const char* about; };
-const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music app"},
-                           {kFlagTelCp,"TEL button","Opens the phone's dialer app"},
-                           {kFlagNavPhone,"NAV button","Opens current navigation app"},
-                           {kFlagMenuHome,"MENU button","Opens home screen in CarPlay / Android Auto"},
-                           {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"},
-                           {kFlagTouchpad,"Controller touchpad","Swipe to turn or tilt, double tap to push"}};
+// "Controller and steering wheel buttons" (page 50): a list, each row a tick of its own (as a checkbox's), its name and what it
+// does; the plugin's keysEvent takes the first three by their place
+struct Forward { Flag flag; bool tickedWhenSet; const char* title; const char* about; };
+const Forward kForwards[]={{kFlagMediaPhone,true,"MEDIA button","Opens current music app"},
+                           {kFlagTelCp,true,"TEL button","Opens the phone's dialer app"},
+                           {kFlagNavPhone,true,"NAV button","Opens current navigation app"},
+                           {kFlagMenuHome,true,"MENU button","Opens home screen in CarPlay / Android Auto"},
+                           {kFlagPushHome,true,"Controller long press","Opens home screen in CarPlay / Android Auto"},
+                           {kFlagBackOff,false,"BACK long press","Opens CarPlay / Android Auto from iDrive"},
+                           {kFlagVoiceOff,false,"Voice button long press","Opens Siri / Gemini"}};
 const int kForwardCount=sizeof(kForwards)/sizeof(kForwards[0]);
 const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=4172;
 // "HUD elements" (page 81): 2-line checkbox list, each row live (flag absent = ticked/shown, flag present = hidden)
-const Forward kHudElements[]={{kFlagHideArrows,"Maneuver arrows","Shows turn arrows, roundabouts, and 3D perspective graphics"},
-                              {kFlagHideDist,"Distance text","Shows remaining distance and unit to the next maneuver"},
-                              {kFlagHideBar,"Distance bar","Shows the countdown progress bar within 300 m of a turn"},
-                              {kFlagHideLanes,"Lane guidance","Shows recommended lane arrows at junctions and exits"},
-                              {kFlagHideOverspeed,"Overspeed warning","Shows warning triangle when speed limit sign turns solid red"}};
+const Forward kHudElements[]={{kFlagHideArrows,false,"Maneuver arrows","Shows turn arrows, roundabouts, and 3D perspective graphics"},
+                              {kFlagHideDist,false,"Distance text","Shows remaining distance and unit to the next maneuver"},
+                              {kFlagHideBar,false,"Distance bar","Shows the countdown progress bar within 300 m of a turn"},
+                              {kFlagHideLanes,false,"Lane guidance","Shows recommended lane arrows at junctions and exits"},
+                              {kFlagHideOverspeed,false,"Overspeed warning","Shows warning triangle when speed limit sign turns solid red"}};
 const int kHudElemCount=sizeof(kHudElements)/sizeof(kHudElements[0]);
 const unsigned kHudElemList=4510, kHudElemListModel=4511, kHudElemListAction=4512;
-// rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the
-// telephone is always kept (the CarPlay-only call mode only), "Show speed limit" while the directions are off, Dead
-// reckoning without the car's GPS, the touchpad's sensitivity and its two fingers without its cursor
+// rows greyed out while another flag is there (set) or not (!set): "Show speed limit" while the directions are off, Dead
+// reckoning without the car's GPS, touchpad sensitivity & two fingers without cursor, "Music in navigation" while muted
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false},{3404,kFlagTouchCursor,false},{3408,kFlagTouchCursor,false},{4410,kFlagPromptsMute,true}};
+const Greyed kGreyed[]={{4403,kFlagNavOff,true},{3100,kFlagCarGps,false},{3404,kFlagTouchCursor,false},{3408,kFlagTouchCursor,false},{4410,kFlagPromptsMute,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
@@ -247,10 +246,6 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"hud-top-mode","HUD top line",6,0,4200,80,false,kHudTopValues,kHudTopShown,kHudTopTitles,kHudTopAbout},
                          {"cluster-f15-hud","HUD hardware mode",5,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeTitles,kHudModeAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-// "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
-// ids as a row's from its base
-const unsigned kOverlayRow=4150, kOverlayPage=78;
-const char* const kOverlayRowName="Overlay the following info:";
 static inline unsigned choiceList(const Choice& c) { return c.base+7; }
 static inline unsigned choiceListModel(const Choice& c) { return c.base+8; }
 static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
@@ -283,7 +278,7 @@ const char* const kGainLive="/fs/ram3/nbt-aa-gain";
 const Choice kNavGain={"nav-gain","Navigation gain",17,8,0,0,false,kGainValues,0,0,0};
 const unsigned kNavGainAction=4521, kNavGainChangeAction=4524, kNavGainModel=4523, kNavGainTextModel=4522, kNavGainText=370;
 const char* const kNavGainLive="/fs/ram3/nbt-aa-nav-gain";
-// "Music volume during navigation" (Navigation): a gauge (component 4410) as Audio gain's: the music's level while a
+// "Music volume during navigation" (Sound): a gauge (component 4410) as Audio gain's: the music's level while a
 // prompt is mixed over it, in percent (nav-volume in the package, none for 25; read once a second by cp_audio /
 // aa_media_out). Text model 4414 ("Music in navigation: 25%", texts 320 .. 340). No live file: only the text follows the
 // turning. Greyed out while "Mute audio when announcing navigation" is ticked (no mixing then).
@@ -291,7 +286,7 @@ const char* const kDuckValues[]={"0","5","10","15","20","25","30","35","40","45"
 const Choice kDuck={"nav-volume","Music volume during navigation",21,5,0,0,false,kDuckValues,0,0,0};
 const unsigned kDuckGauge=4410, kDuckAction=4411, kDuckChangeAction=4412, kDuckModel=4413, kDuckTextModel=4414, kDuckText=320;
 const int kDuckMin=0, kDuckStep=5;
-// "Android Auto DPI" (Developer Options, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
+// "Android Auto DPI" (Display, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
 // Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
 // CarPlay takes no DPI, only the screen's physical size, and ChairPlay found on iOS 18.6 that 100 or 400 mm wide draw
 // the same picture. raGaugeModel 1107: 100 .. 200 DPI, increment 10; raAction 1105; text model 1106 ("Android Auto DPI: 150", texts 164 .. 174). The package file
@@ -442,10 +437,10 @@ const unsigned kManageBtAction=4434, kManageBtEvent=4440, kManageBtEvents=10;
 // --- what a control does, for both
 static inline bool boxTicked(int i) { return flagSet(kBoxes[i].flag)==kBoxes[i].tickedWhenSet; }
 static inline void boxSet(int i,bool ticked) { flagWrite(kBoxes[i].flag,ticked==kBoxes[i].tickedWhenSet); }
-static inline bool forwardTicked(int i) { return flagSet(kForwards[i].flag); }
-static inline bool forwardPush(int row) { if(row<0||row>=kForwardCount)return false;flagWrite(kForwards[row].flag,!forwardTicked(row));return true; }
-static inline bool hudElemTicked(int i) { return !flagSet(kHudElements[i].flag); }
-static inline bool hudElemPush(int row) { if(row<0||row>=kHudElemCount)return false;flagWrite(kHudElements[row].flag,hudElemTicked(row));return true; }
+static inline bool forwardTicked(int i) { return flagSet(kForwards[i].flag)==kForwards[i].tickedWhenSet; }
+static inline bool forwardPush(int row) { if(row<0||row>=kForwardCount)return false;flagWrite(kForwards[row].flag,!flagSet(kForwards[row].flag));return true; }
+static inline bool hudElemTicked(int i) { return flagSet(kHudElements[i].flag)==kHudElements[i].tickedWhenSet; }
+static inline bool hudElemPush(int row) { if(row<0||row>=kHudElemCount)return false;flagWrite(kHudElements[row].flag,!flagSet(kHudElements[row].flag));return true; }
 static inline bool greyed(unsigned checkbox) {   // when any of its rows says so
     for(int j=0;j<kGreyedCount;++j)if(kGreyed[j].checkbox==checkbox&&flagSet(kGreyed[j].flag)==kGreyed[j].set)return true;
     return false;

@@ -78,8 +78,8 @@ minutes. Any one of these does it, but not while the box on the screen is counti
 
 **It is in Multimedia, but holding <kbd>BACK</kbd> does nothing.**
 
-Tick **Hold BACK button to open CarPlay / Android Auto** in
-[Settings](SETTINGS.md) > Interaction.
+Tick **BACK long press** in
+[Settings](SETTINGS.md) > Interaction > Controller and steering wheel buttons.
 
 ## No turn arrows
 
@@ -131,7 +131,8 @@ running and the half-copied one is never started. Fix what the table says and cl
 | Message | What it means | What to do |
 |---|---|---|
 | `No connection to …` | The laptop can't reach the NBT at that address. | Check the ENET cable and that the ignition is on. If the address is right, try again: after a restart the NBT sometimes uses another `169.254.x.x` address for a while. |
-| `Login failed` | The NBT answered but didn't accept the user or password. | Check the root password. If you never unlocked SSH on this unit, do that first (see [Requirements](../README.md#requirements-before-you-start)). |
+| `Login failed` | The NBT answered but didn't accept the user or password. | Check the root password ([the usual one](SSH-ACCESS-SERIAL.md#enabling-ssh)). |
+| `SSH is closed` | The head unit doesn't take SSH logins, as it came from BMW. | Click **Open SSH** (installer 2026.12.29.203 or newer), then go on. |
 | `This is not a QNX head unit` | Something answered at that address, but it isn't a head unit. | Check the IP address. |
 | `Unsupported head unit: … not found` | It's a head unit, but parts of the original NBT software are missing. | This isn't an original NBT (for example an NBT Evo), so it can't be installed. |
 | `The HMI data directory is read-only` | The folder the installer writes to can't be written right now. | Restart the head unit and try again. If it stays, send a bug report. |

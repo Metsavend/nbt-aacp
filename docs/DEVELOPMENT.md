@@ -306,7 +306,7 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   default `--phone`), `build_all.py --emulator` builds it (`gradlew installDist`, JDK 17; the first build takes
   minutes and the network) and starts it with its settings folder `local\emulator\chairplay\` (put its `offline-mfi\`
   there once; the iPhone's pairing stays there), set as the car's screens: CarPlay 1280x480 at 30 fps and the
-  AltScreen 1280x200 with the turn card (Waze's card for the cluster). A ChairPlay already running on its port is kept
+  AltScreen 1280x240 with the turn card (Waze's card for the cluster). A ChairPlay already running on its port is kept
   and gets those settings through its API. `--chairplay HOST[:PORT]` uses a ChairPlay on another PC instead (our
   patched build: `gradlew jpackageImage` in `modules/ChairPlay` makes `build\jpackage\ChairPlay\`, with its own Java;
   add `offline-mfi\`, and open port 7529 in that PC's firewall): nothing is built or started here, it gets the

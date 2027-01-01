@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Valentin Radu. GNU GPL version 3 with the additional permission in NOTICE.md (GPLv3 parts). */
 /* cp_alt_card.h: CarPlay's instrument-cluster turn card, read off the iPhone's second screen (AltScreen, cp_alt.c).
  *
- * nbt_carplay declares a second display of 1280 x 200 pixels (292 x 46 mm) and asks for the turn card alone
+ * nbt_carplay declares a second display of 1280 x 240 pixels (292 x 55 mm) and asks for the turn card alone
  * (maps:/car/instrumentcluster/instructioncard): the navigation app (Waze, 2026-12-19) draws there its card only, the
  * same at every turn, on a plain dark grey (37):
  *
@@ -10,7 +10,7 @@
  *              "2,1 km"), the street under both from x 27 ("Str. Jean Steriadi", grey 202) or, beside a tall icon,
  *              under the distance. A roundabout is a ring broken into grey arcs with the exit's number inside. Without
  *              a distance: "Proceed to route" (no guidance).
- *   the bar    rows 134..199 lighter (69) when there is more: "and then" or the street after, with the next turn's
+ *   the bar    the last 66 rows lighter (69) when there is more: "and then" or the street after, with the next turn's
  *              icon at the right edge (x > 1180); or the lanes in the middle (one icon each between thin ticks, white
  *              the lanes to take, grey the others).
  *
@@ -18,7 +18,7 @@
  * glyph is drawn the same, up to antialiasing at a fraction of a pixel. A component is compared as its ink's strength
  * (0..255 of its strongest pixel) with each template of its kind and about its size, shifted by up to a pixel; the
  * nearest wins if close enough. The marks are told by where they sit and where their ink lies (ac_mark, ac_accent: the
- * Latin alphabets' accents, š č ž ė ū ę ų, â ș, é, ö; not ß æ ø ł), a point by the baseline. A phone set to Bold Text
+ * Latin alphabets' accents, š č ž ė ū ę ų, â ș, é, ö; not ß æ ø), a point by the baseline. A phone set to Bold Text
  * draws the distance, and mostly the street, a weight bolder: read with the same templates, their strokes made thicker
  * (ac_bold), once the plain ones find no distance.
  *
@@ -35,7 +35,7 @@
 #include "cp_alt_tpl.h"
 
 #define AC_W 1280
-#define AC_H 200
+#define AC_H 240
 #define AC_INK 40         /* ink: this much from the background */
 #define AC_MAXC 600       /* components in one area */
 #define AC_EDGE 4         /* round a component's box: as far as a template reaches over it (slack 4, a shift of 1) */
@@ -62,6 +62,7 @@ struct ac_result {
 struct ac_comp {
     short x0, y0, x1, y1;
     int peak, n;
+    int lab;   /* its pixels in ac.lab (half a component's: the whole one's, ac_halve) */
 };
 
 static struct {
@@ -121,7 +122,7 @@ static int ac_label(int top, int h, int bg)
         c->x0 = c->x1 = (short)(i % AC_W);
         c->y0 = c->y1 = (short)(i / AC_W);
         c->peak = c->n = 0;
-        ac.lab[i] = (uint16_t)ac.nc;
+        ac.lab[i] = (uint16_t)(c->lab = ac.nc);
         ac.q[n++] = i;
         while (head < n) {
             const int p = ac.q[head++], x = p % AC_W, yy = p / AC_W;
@@ -187,7 +188,7 @@ static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
             const uint16_t l = ac.lab[(y0 + yy - ac.top) * AC_W + x0 + x];
             int in = 0;
             for (int i = 0; i < nk && !in; ++i)
-                in = l == ks[i] + 1;
+                in = l == ac.c[ks[i]].lab;
             if (in && ac.plain && ac_faint(x0 + x, y0 + yy - ac.top, peak))
                 in = 0;
             const int v = in ? abs(ac.y[(y0 + yy) * ac.stride + x0 + x] - ac.bg) * 255 / peak : 0;
@@ -405,7 +406,7 @@ static void ac_cut(int k, int y0, int y1)
     int x0 = c->x1, x1 = c->x0;
     for (int yy = y0; yy <= y1; ++yy)
         for (int x = c->x0; x <= c->x1; ++x)
-            if (ac.lab[(yy - ac.top) * AC_W + x] == k + 1) {
+            if (ac.lab[(yy - ac.top) * AC_W + x] == c->lab) {
                 if (x < x0) x0 = x;
                 if (x > x1) x1 = x;
             }
@@ -413,6 +414,50 @@ static void ac_cut(int k, int y0, int y1)
     c->x1 = (short)x1;
     c->y0 = (short)y0;
     c->y1 = (short)y1;
+}
+
+/* component k's ink in columns x0..x1 as component to; how far it is from the nearest letter of a street (100: too low) */
+static int ac_half(int k, int x0, int x1, int to)
+{
+    const struct ac_comp c = ac.c[k];
+    struct ac_comp h = {AC_W, AC_H, -1, -1, c.peak, 0, c.lab};
+    int diff;
+    for (int yy = c.y0; yy <= c.y1; ++yy)
+        for (int x = x0; x <= x1; ++x)
+            if (ac.lab[(yy - ac.top) * AC_W + x] == c.lab) {
+                if (x < h.x0) h.x0 = (short)x;
+                if (x > h.x1) h.x1 = (short)x;
+                if (yy < h.y0) h.y0 = (short)yy;
+                h.y1 = (short)yy;
+            }
+    ac.c[to] = h;
+    if (h.y1 - h.y0 < 13)
+        return 100;
+    ac_match1(ACT_STREET, to, 1, &diff);
+    return diff;
+}
+
+/* two letters that touch ("rt", "ry", "ff": the F10's "Vytenio g." was read as "Venio g.") as two components more, cut at
+ * the column that leaves the nearest letters on both sides; 0 if none leaves two known ones */
+static int ac_halve(int k)
+{
+    const int x0 = ac.c[k].x0, x1 = ac.c[k].x1, l = ac.nc, r = l + 1;
+    int at = 0, best = 2 * AC_MATCH + 1;
+    if (x1 - x0 < 15 || x1 - x0 > 47 || r >= AC_MAXC)
+        return 0;
+    for (int x = x0 + 4; x <= x1 - 3; ++x) {
+        const int dl = ac_half(k, x0, x - 1, l), dr = dl <= AC_MATCH ? ac_half(k, x, x1, r) : 100;
+        if (dr <= AC_MATCH && dl + dr < best) {
+            best = dl + dr;
+            at = x;
+        }
+    }
+    if (!at)
+        return 0;
+    ac_half(k, x0, at - 1, l);
+    ac_half(k, at, x1, r);
+    ac.nc += 2;
+    return 1;
 }
 
 /* ---- the distance ---- */
@@ -899,8 +944,9 @@ static int ac_mark(int k)
 static int ac_street(const struct ac_line* d, int strong, struct ac_result* r)
 {
     int ord[AC_MAXC], n = 0, base = -1, votes[AC_H] = {0};
+    const int nc = ac.nc;
     r->road[0] = 0;
-    for (int k = 0; k < ac.nc; ++k) {
+    for (int k = 0; k < nc; ++k) {
         const struct ac_comp* c = &ac.c[k];
         if (c->peak >= strong || c->y0 <= d->y1 - 2 || c->x0 < 12 || AC_CH(c) > 30)
             continue;
@@ -975,6 +1021,12 @@ static int ac_street(const struct ac_line* d, int strong, struct ac_result* r)
             ac.margin = margin;
         }
         if (t < 0 || (diff > AC_MATCH && !(ac_tpl[t].src && diff <= AC_LOOSE && ac.margin >= 15))) {
+            if (h >= 14 && !cyrillic && ac_halve(ord[i])) {   /* each of the two from the start, with its mark */
+                memmove(&ord[i + 2], &ord[i + 1], (size_t)(n++ - i - 1) * sizeof(ord[0]));
+                ord[i + 1] = ac.nc - 1;
+                ord[i--] = ac.nc - 2;
+                continue;
+            }
             if (!started)
                 continue;   /* a sign or a symbol before the street (a road's shield) */
             mark = AC_NONE;
@@ -1057,6 +1109,7 @@ static int ac_street(const struct ac_line* d, int strong, struct ac_result* r)
      * nor with a small letter beside a Cyrillic unit */
     if (letters && unknown * 4 <= letters && !cyrillic && !(d->cyrillic && strpbrk(out, "abcdefghijklmnopqrstuvwxyz")))
         strcpy(r->road, out);
+    ac.nc = nc;   /* ac_halve's go */
     return letters ? off / letters : 100;
 }
 
@@ -1177,7 +1230,7 @@ static void ac_bar(struct ac_result* r)
     }
 }
 
-/* the card in a picture of the AltScreen (luma, 1280 x 200, stride): 1 and *r if a turn card was read; 0 else, with
+/* the card in a picture of the AltScreen (luma, 1280 x 240, stride): 1 and *r if a turn card was read; 0 else, with
  * r->status AC_WAITING when Waze shows it is computing its route (ac_words), AC_OTHER when it shows anything else */
 static int ac_read(const uint8_t* y, int stride, struct ac_result* r)
 {

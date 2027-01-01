@@ -6,32 +6,28 @@ both ways: [the main README](../README.md#install). This page has the details be
 Afterwards hold <kbd>BACK</kbd> on any iDrive screen, or open <kbd>MENU</kbd> → **Multimedia** → **CarPlay / Android Auto**. The
 installer's window is in German or English, following the computer's language. The SSH password is not stored anywhere.
 
-| | Needs SSH on the NBT | Needs REMOTE_HMI coded |
+| | SSH on the NBT | REMOTE_HMI coding |
 |---|---|---|
-| **USB stick** | no | yes, or tick **Install with SRM** |
-| **Network cable (SSH)** | yes | yes, or tick **Install with SRM** |
+| **USB stick** | not needed | needed, or tick **Install with SRM** |
+| **Network cable (SSH)** | the installer opens and closes it | needed, or tick **Install with SRM** |
 
-The USB stick doesn't unlock SSH, it only installs this plug-in.
+Neither way needs another tool: no FeatureInstaller, no feature code, no HU Tool.
 
 ## SSH access
 
-Only for the SSH way. The stock NBT does not accept SSH logins, so SSH has to be unlocked once:
+Only for the SSH way. The stock NBT does not accept SSH logins; **Open SSH** changes that over the ENET cable. It accepts
+only the original, locked NBT, saves the unit's original state on the PC first, and reports success only once a real
+SSH banner answers on port 22. **Close SSH** restores that saved state; on a unit this installer did not open it
+forces the stock locked state instead. On the command line: `--cli ssh-open` / `--cli ssh-close` / `--cli ssh-state`
+(see [NOTICE.md](NOTICE.md) for the licence and credit). It does not change the firewall or run any command on the unit.
 
-- with the installer's own **Open SSH** button (network way), over the ENET cable, no other tool needed. It accepts
-  only the original, locked NBT, saves the unit's original state on the PC first, and reports success only once a real
-  SSH banner answers on port 22. **Close SSH** restores that saved state; on a unit this installer did not open it
-  forces the stock locked state instead. On the command line: `--cli ssh-open` / `--cli ssh-close` / `--cli ssh-state`
-  (see [NOTICE.md](NOTICE.md) for the licence and credit). It does not change the firewall or run any command on the
-  unit;
-- with **FeatureInstaller**. It can take several attempts, and the last step sometimes reports errors although SSH
-  works: test the connection afterwards, e.g. `ssh root@169.254.199.99`;
-- with a USB file made by HU Tool: SSH then answers on port `31`. What it leaves in `/var/opt/sys/srm.cfg` switches the head unit's
-  firewall off every 15 seconds and breaks ConnectedDrive ([found by PCichowczyc](https://github.com/JayJay3071/nbt-android-auto/issues/195#issuecomment-7911097129)):
-  get SSH on port 22 working, then rename that file;
-- or yourself through the debug serial port: [../docs/SSH-ACCESS-SERIAL.md](../docs/SSH-ACCESS-SERIAL.md).
+The usual root password: [../docs/SSH-ACCESS-SERIAL.md](../docs/SSH-ACCESS-SERIAL.md#enabling-ssh), at the end of that part. That
+page is also the way through the debug serial port, for a head unit where **Open SSH** doesn't work.
 
-The root password is given in this forum thread (about the NBT Evo in the Toyota Supra):
-[SSH access guide (supramkv.com)](https://www.supramkv.com/threads/ssh-access-guide-supra-nbtevo-headunit.24190/).
+SSH opened earlier with another tool works too. HU Tool's USB file puts it on port `31`, which the installer finds; what it leaves in
+`/var/opt/sys/srm.cfg` switches the head unit's firewall off every 15 seconds and breaks ConnectedDrive
+([found by PCichowczyc](https://github.com/JayJay3071/nbt-android-auto/issues/195#issuecomment-7911097129)): get SSH on port 22
+working, then rename that file.
 
 Unlocking SSH changes the head unit's configuration. Like everything here, you do it at your own risk.
 
@@ -50,6 +46,7 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
    - SSH: connect the laptop to the car with the ENET cable, ignition on. **Car** and **SSH** show by themselves whether the car is
      there and whether SSH is open (**Check SSH** reads it again). Click **Open SSH** if it's closed, enter the password and click
      **Install / Update**. The head unit's address and the port (22, 31 or 8000) are found by themselves.
+     If you leave the SSH user blank, the installer uses `admin` when it detects port `8000` automatically and `root` otherwise.
    - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
      rebooting the head unit (removed on the next start).
    Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` coded; the installer then
@@ -84,12 +81,8 @@ and `nbt_reset` do not count; resetting the head unit by hand within 2 minutes o
 run 2 minutes, this check is over for that version: later short starts (the car woken by a door and asleep again)
 do not count. Installing into the slot starts the check again.
 
-If iDrive does not come up properly, a **USB stick** (FAT32) switches this project off without a laptop: put a file
-named `disable_aacp.txt` at its root (its content does not matter; Windows Explorer, when it hides extensions, shows it
-as `disable_aacp`), plug the stick into the car's USB port and restart iDrive. While the stick is in, nothing of this
-project is loaded (no page, no service), whatever else is set. The stick is only looked at, never written to. Take it
-out and restart: everything is as before. Not tried in the car yet: whether the NBT has mounted the stick
-(`/fs/usb0`) by the time iDrive loads the plugin.
+If iDrive does not come up properly, let it restart: the other slot is started then. Still stuck: **Uninstall** over the
+network cable. The stick with `disable_aacp.txt` from older guides doesn't work: the car mounts it too late.
 
 ## What is written to the NBT
 

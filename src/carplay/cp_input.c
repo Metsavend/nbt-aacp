@@ -10,7 +10,7 @@
  *   left the iPhone 129 messages behind in 7 s of fast turning; it stopped reading and ended the session);
  *   NBT_KNOB_INVERT / --knob-invert turns it around
  *   tilt up / down / left / right (19-22) -> knob y -127 / +127, x -127 / +127 for TILT_MS, then rest (a nudge)
- *   push (23) -> knob select held while pressed; BACK (4) -> knob back; HOME (3) -> knob home
+ *   push (23) -> knob select held while pressed; BACK (4) -> knob back; HOME (3) -> the Dashboard (home_next)
  *   media keys: PLAY_PAUSE 85, PLAY 126, PAUSE 127, NEXT 87, PREVIOUS 88 -> the media HID (1 play, 2 pause,
  *   3 play/pause, 4 next, 5 previous; then 0); wireless, a pause while music plays also drops the queued music and
  *   ignores what still comes until the iPhone plays again (cp_audio.c), so it stops when pressed; next / previous
@@ -170,6 +170,51 @@ static void touch_line(const char* l)
     touch_send();
 }
 
+/* HOME (MENU, the long push) is CarPlay's Dashboard in one press, from anywhere (owner 2026-12-31). The iPhone's own home
+ * key toggles: it closes an app to the page it was opened from, and swaps the icon page and the Dashboard. BACK on those
+ * two pages always goes to the Dashboard, and on it the iPhone answers "oem:back" (within 40 ms in the car) and stays
+ * (iOS 18.2 and 26.1 alike). So: home, and BACK once the page stands still, as it takes no key while it moves. With the
+ * Dashboard on screen as far as we know, BACK alone: answered, nothing has moved; not answered, it was something else. */
+enum { HOME_MOVES_MS = 700, HOME_ANSWER_MS = 200 };
+static volatile int g_dashboard;   /* on screen, by our last HOME or the iPhone's answer; 0 once something may have opened */
+static long long g_home_due;       /* the next step of a HOME, 0: none */
+static volatile int g_home_asked;  /* that step: 1 = was BACK answered, 0 = BACK now, -1 = an app was asked for: none */
+
+void input_dashboard(int on)
+{
+    g_dashboard = on;
+    if (!on)
+        g_home_asked = -1;
+}
+
+static void tap(int* key)
+{
+    *key = 1;
+    knob(0, 0, 0);
+    *key = 0;
+    knob(0, 0, 0);
+}
+
+static void home_next(void)
+{
+    if (!g_home_due || ms_now() < g_home_due)
+        return;
+    g_home_due = 0;
+    if (g_home_asked < 0)
+        return;
+    if (!g_home_asked) {
+        tap(&g_back);
+        g_dashboard = 1;
+        say("input: HOME: then BACK, the Dashboard");
+    } else if (!g_dashboard) {
+        tap(&g_home);
+        g_home_asked = 0;
+        g_home_due = ms_now() + HOME_MOVES_MS;
+        say("input: HOME");
+    } else
+        say("input: HOME: the Dashboard was on screen");
+}
+
 static void line(const char* l)
 {
     unsigned code;
@@ -188,6 +233,8 @@ static void line(const char* l)
         return;
     if (value && (code == 85 || code == 126 || code == 127 || code == 87 || code == 88))
         audio_key_ms = ms_now();   /* the driver's media key: no more play after a call (cp_audio.c) */
+    else if (value)
+        g_home_due = 0;   /* a key for the screen right after HOME: the driver has gone on */
     switch (code) {
     case 19:
     case 20:
@@ -201,6 +248,7 @@ static void line(const char* l)
         break;
     case 23:
         g_select = value != 0;
+        g_dashboard = 0;
         knob(0, 0, 0);
         break;
     case 4:
@@ -208,8 +256,16 @@ static void line(const char* l)
         knob(0, 0, 0);
         break;
     case 3:
-        g_home = value != 0;
-        knob(0, 0, 0);
+        if (value) {
+            g_home_asked = 1;
+            g_home_due = ms_now();
+            if (g_dashboard) {
+                g_dashboard = 0;
+                tap(&g_back);
+                g_home_due += HOME_ANSWER_MS;
+            }
+            home_next();
+        }
         break;
     case 85:
         if (value) {
@@ -302,6 +358,19 @@ static void line(const char* l)
     }
 }
 
+/* what waits for its time: turns while the iPhone is behind, touchpad moves, the next step of a HOME */
+static void waiting(void)
+{
+    if (airplay_connected()) {
+        wheel_flush(0);
+        touch_flush(0);
+        home_next();
+    } else {
+        g_wheel = g_home_due = 0;
+        touch_forget();
+    }
+}
+
 /* A line longer than the buffer (nbt_knob's are under 50 bytes) is skipped up to its end and the lines after it are
  * read as usual (2026-12-03; before, its start was dropped and its tail read as a line of its own), as the GPL fork of
  * this code ("Modified by OrpheeGT") skips an oversized message of its link instead of ending. */
@@ -327,19 +396,13 @@ static void* input_thread(void* arg)
             skipping = 1;
             n = 0;
         }
-        if (g_wheel || g_touch_waits) {   /* turns or a finger's move waiting for the iPhone: asked again every WHEEL_POLL_MS until a line comes */
+        if (g_wheel || g_touch_waits || g_home_due) {   /* asked again every WHEEL_POLL_MS until a line comes */
             fd_set rd;
             struct timeval tv = {0, WHEEL_POLL_MS * 1000};
             FD_ZERO(&rd);
             FD_SET(fd, &rd);
             if (select(fd + 1, &rd, 0, 0, &tv) == 0) {
-                if (airplay_connected()) {
-                    wheel_flush(0);
-                    touch_flush(0);
-                } else {
-                    g_wheel = 0;
-                    touch_forget();
-                }
+                waiting();
                 continue;
             }
         }
@@ -359,13 +422,7 @@ static void* input_thread(void* arg)
                 line(p);
             p = e + 1;
         }
-        if (airplay_connected()) {
-            wheel_flush(0);
-            touch_flush(0);
-        } else {
-            g_wheel = 0;
-            touch_forget();
-        }
+        waiting();
         n = (unsigned)(buf + n - p);
         memmove(buf, p, n);
     }

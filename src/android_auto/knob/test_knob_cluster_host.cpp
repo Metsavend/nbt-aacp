@@ -475,21 +475,113 @@ static void closedTitle() {
     check("... and then that", has("Song 10") && owner() == kOurs);
 }
 
+// the main audio source, as the audio master's table says it: none for a moment, then the new one
+static void source(int s) {
+    const uint8_t none[2] = { 0, 0 }, one[5] = { 0, 0, 0, (uint8_t)s, 0 };
+    nbt::most::View m;
+    memset(&m, 0, sizeof(m)); m.fkt = 0xC03;
+    m.data = none; m.len = 2;
+    onSource(m, NULL);
+    pass(280);
+    m.data = one; m.len = 5;
+    onSource(m, NULL);
+}
+// iDrive's own list for a source, without a key
+static void idriveList(bool up) {
+    pthread_mutex_lock(&g_clMx); g_owner = up ? kIdrive : kNobody; pthread_mutex_unlock(&g_clMx);
+    idriveTells(up);
+}
+// MODE: the radio and back (JoelOnTheNet, discussion 495)
+static void modeKey() {
+    g_case = "MODE";
+    g_idriveSilent = true;
+    pass(1000);
+    source((int)g_auxSource);
+    pass(1500);
+    check("our source at the start: no line", owner() == kNobody && shows() == 0);
+    idriveList(true);
+    pass(450);
+    source(0x01);
+    pass(1500);
+    check("the radio: iDrive's list, nothing of ours", owner() == kIdrive && shows() == 0);
+    idriveList(false);
+    pass(3000);
+    source((int)g_auxSource);
+    pass(200);
+    check("back: one line names CarPlay, at once", owner() == kOurs && text() == "CarPlay|" && shows() == 1);
+    pass(2200);
+    check("... sent once", shows() == 1);
+    pass(2000);
+    check("... gone after 3 s", owner() == kNobody && closes() == 1 && shows() == 1);
+
+    idriveList(true); pass(450); source(0x01); pass(4000); idriveList(false); pass(1000);
+    source((int)g_auxSource);
+    pass(900);
+    check("again: the line again", owner() == kOurs && shows() == 2);
+    idriveList(true); pass(450); source(0x01);   // MODE goes on while the line is up
+    pass(3500);
+    check("MODE on while it is up: iDrive's list stays, ours neither over it nor closing it",
+          owner() == kIdrive && shows() == 2 && closes() == 1);
+    idriveList(false); pass(1000);
+
+    source(0x01); pass(4000);
+    source((int)g_auxSource); pass(900);
+    source(0x01);                                // ... to a source iDrive sends no list for
+    pass(3500);
+    check("... with no list of iDrive's the line still goes", owner() == kNobody && shows() == 3 && closes() == 2);
+    pass(1000);
+
+    idriveList(true); pass(400);                 // a car where iDrive names our source too
+    source((int)g_auxSource);
+    pass(1500);
+    check("iDrive's own list for our source: nothing of ours", owner() == kIdrive && shows() == 3);
+    idriveList(false); pass(1000);
+
+    source(0x01); pass(2000);
+    put("/fs/ram3/nbt-aa-call", "");
+    source((int)g_auxSource);
+    pass(1500);
+    check("a call on the car's telephone: nothing", shows() == 3);
+    unlink("/fs/ram3/nbt-aa-call");
+    pass(2000);
+    check("... nor after it", shows() == 3);
+
+    source(0x01); pass(2000);
+    g_ourSourceRequestMs = nowMs();
+    source((int)g_auxSource);
+    pass(1500);
+    check("our own switch, not the driver's: nothing", shows() == 3);
+
+    source(0x01); pass(4000);
+    source((int)g_auxSource);
+    pass(900);
+    step(true);
+    pass(700);
+    check("a turn while the line is up: the track list", owner() == kOurs && text().find("|Song 6") == 0);
+    pass(6000);
+    source(0x01); pass(4000);
+    put("/fs/ram3/nbt-aa-state", "state=running\nkind=androidauto\n");
+    source((int)g_auxSource);
+    pass(900);
+    check("Android Auto is named too", owner() == kOurs && text() == "Android Auto|");
+}
+
 int main() {
     int bad = 0;
-    for (int mode = 0; mode < 6; ++mode) {
+    for (int mode = 0; mode < 7; ++mode) {
         fflush(stderr);
         const pid_t p = fork();
         if (!p) {
-            start(mode == 1 || mode == 3 || mode == 5);
-            if (mode == 3) heardSongs();
+            start(mode == 1 || mode == 3 || mode >= 5);
+            if (mode == 6) modeKey();
+            else if (mode == 3) heardSongs();
             else if (mode == 5) closedTitle();
             else if (mode == 4) silent();
             else if (mode == 1) heard();
             else if (mode == 2) oneList();
             else unheard();
             static const char* const names[] = { "iDrive not heard", "iDrive heard", "one list", "heard, song list",
-                                                 "silent, by time", "title, no list open" };
+                                                 "silent, by time", "title, no list open", "MODE" };
             fprintf(stderr, "%s: %d checks, %d failed\n", names[mode], g_checks, g_fails);
             _exit(g_fails != 0);
         }

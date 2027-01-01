@@ -197,23 +197,21 @@ const char* const kStepFile="/fs/ram3/nbt-aa-step";
 //       the car's paired phones, a tick each = wireless allowed; Manage Bluetooth devices opens iDrive's own Bluetooth
 //       page), Bring session to front (46, open-on-connect), Keep phone connected (72,
 //       maintain-bt-on, from the next boot)
-//     Display (66): Layout (69), Driver side (48), Suggested Appearance (49), Overlay (74: what
-//       nbt_decoder's box shows, 78, its side, the frame rate)
+//     Display (66): Layout (69), Driver side (48), Suggested Appearance (49), Overlay (74: what nbt_decoder's box shows) and
+//       its side, rounded corners, Android Auto DPI (a gauge, kDpi)
 //     Sound (67): Listen to CarPlay / Android Auto (828 / 791, its text by the phone: ticked while the main source is
 //       ours, nbt_knob's nbt-aa-source vs nbt-aa-auxsource; a push asks nbt_knob, nbt-aa-listen, for that source and
 //       play; greyed out without a session), Audio gain (a gauge, kGain),
-//       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
-//       (prompts-mute; also on Navigation)
-//     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Use controller touchpad (touchpad:
-//       nbt_knob), Touchpad moves a cursor (touch-cursor: nbt_knob, native_service), its
-//       sensitivity and two fingers (touch-sensitivity, touch-two-fingers: nbt_knob), Forward controller buttons (50, kForwards:
-//       MEDIA, TEL, NAV, MENU, the controller's long press: nbt_knob; see redirectJump), BMW app should (76,
-//       bmw-app)
+//       Navigation gain (a gauge, kNavGain), Mute audio when announcing navigation (prompts-mute), Music in navigation
+//       (a gauge, kDuck), the resume and restore rows, Playback method (57, after a reboot)
+//     Interaction (68): Controller and steering wheel buttons (50, kForwards: MEDIA, TEL, NAV, MENU, the long presses:
+//       nbt_knob; see redirectJump), Use controller touchpad (touchpad: nbt_knob), Touchpad moves a cursor
+//       (touch-cursor, touch-sensitivity, touch-two-fingers), BMW app should (76, bmw-app)
 //     Navigation (58): Show directions in cluster / HUD (no cluster-nav-off), Show speed limit (decoder.speedlimit),
 //       the car's GPS (car-gps-on, see CdsSubscribe; after a reboot), Dead reckoning (61, see kDrState)
 //     System (42): Developer Options (77: Logging, 56; the web server, web-server: web-server.sh of the slot starts
-//       nbt_remote or ends it; Hide image; software decoding and 30 FPS, after a reboot; Android Auto DPI, a gauge,
-//       kDpi; rounded corners; Favourites first), Reset (44: every setting to its default, no device used),
+//       nbt_remote or ends it; software decoding and 30 FPS, after a reboot; the frame rate), Reset (44: every setting to its
+//       default, no device used),
 //       Reboot (33 / 34), About (52: the slots, Reboot and use slot B / A, 53)
 //   A row with a value is a list of one row, drawn as two plain columns (no rule of ours); its push opens
 //   the selection page (choiceRowAction), a list of the options (choiceTable, choiceListAction). The device lists are lists with a tick as their first column (deviceTable).
@@ -265,11 +263,10 @@ const unsigned kUsbState=83, kUsbModel1=3920, kUsbModel2=3921, kUsbButton=3930, 
 // the other menu pages with rows the plugin keeps up to date; menuMask bit kPageBit << i (see menuMask)
 const unsigned kPageBit=1024;
 const struct { unsigned state; const char* name; } kPages[]={{65,"connections focus"},{66,"display focus"},{67,"sound focus"},
-    {68,"interaction focus"},{58,"navigation focus"},{77,"developer options focus"},{74,"overlay focus"},{70,"usb devices focus"},
-    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"},
-    {81,"hud elements focus"}};
+    {68,"interaction focus"},{58,"navigation focus"},{77,"developer options focus"},{70,"usb devices focus"},
+    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"buttons focus"},{81,"hud elements focus"}};
 const int kPageCount=sizeof(kPages)/sizeof(kPages[0]);
-const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9, kForwardPageBit=kPageBit<<10, kOverlayPageBit=kPageBit<<6, kHudElemPageBit=kPageBit<<12;
+const unsigned kUsbPageBit=kPageBit<<6, kForgetPageBit=kPageBit<<7, kBtPageBit=kPageBit<<8, kForwardPageBit=kPageBit<<9, kHudElemPageBit=kPageBit<<10;
 // The ticks of the lists: iDrive's own checkbox pictures (PreinstImageID), and the check mark of a selection page's
 // chosen option with its empty picture. rulesLink() reads them from the car's widget file by the widgets' names
 // (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
@@ -859,6 +856,10 @@ struct CallScreen {
 };
 CallScreen g_cs={false,false,false,false,0,0,0,0,0,0,0};
 long long g_backKeyAtMs=0,g_ownBackMs=-100000;
+// MEDIA from our page passes it once more on the way to iDrive's list (oeHookRequestBestState): that focus isn't the driver
+// coming back, so the picture stays hidden. Skipped = such a focus came; the Checker makes up for it if our page stays.
+volatile long long g_passMs=-100000;
+volatile bool g_passSkipped=false;
 bool telModeOff() {   // /fs/ram3/nbt-cp-bt-mode "off" (boot.sh): the CarPlay-only call mode this boot
     char b[8]={0};
     const int fd=open("/fs/ram3/nbt-cp-bt-mode",O_RDONLY);
@@ -1093,7 +1094,7 @@ public:
     RowSlot rowSlots[kChoiceCount];
     PageSlot pageSlots[kPageCount];
     int shownChoice[kChoiceCount];
-    int shownOverlayRow, shownForwards, shownHudElems;        // page 74's first row (its value), page 50 / 81 ticks (-1: not sent yet)
+    int shownForwards, shownHudElems;          // page 50 / 81 ticks (-1: not sent yet)
     int shownRow[kChoiceCount];                // the value each row's list shows (-1: not sent yet)
     unsigned shownUsb, shownForget, shownBt;   // the device lists as last sent: a sum over their rows (0: not yet)
     unsigned manageBtUses;                     // "Manage Bluetooth devices": its focus events used so far
@@ -1131,7 +1132,7 @@ public:
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
         for(int c=0;c<kChoiceCount;++c){shownChoice[c]=shownRow[c]=-1;rowSlots[c].e=this;rowSlots[c].c=c;}
         for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
-        shownOverlayRow=shownForwards=shownHudElems=-1;
+        shownForwards=shownHudElems=-1;
         shownUsb=shownForget=shownBt=0;manageBtUses=0;
         shownGain=-1;shownNavGain=-1;shownDuck=-1;shownDpi=-1;shownPad=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
@@ -1178,7 +1179,6 @@ public:
             for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
             for(int c=0;c<kChoiceCount;++c)if(menuMask&kRowPage[c])shownChoice[c]=shownRow[c]=-1;   // a row's list and its options: on the row's page only (no table is freed)
             shownGain=shownNavGain=shownDuck=shownDpi=shownPad=-1;
-            if(menuMask&kOverlayPageBit)shownOverlayRow=-1;
             if(menuMask&kForwardPageBit)shownForwards=-1;
             if(menuMask&kHudElemPageBit)shownHudElems=-1;
         }
@@ -1192,7 +1192,6 @@ public:
             choiceTable(ch,v);
             shownChoice[c]=v;
         }
-        overlayRow();
         forwardRows();
         hudElemRows();
         {   // "Audio gain": the gauge's value in dB and its text
@@ -1271,15 +1270,7 @@ public:
         bmw::DataTableBase t(m,2);
         app->updateModel(model,t);
     }
-    // page 74's first row, drawn as those
-    void overlayRow() {
-        const Choice& ch=kChoices[kOverlayChoice];
-        const int v=choiceGet(ch);
-        if(v==shownOverlayRow)return;
-        shownOverlayRow=v;
-        rowTable(kOverlayRowName,ch.shown[v],kOverlayRow+1);
-    }
-    // "Forward buttons": per row its tick, its name and what it does
+    // the buttons' page: per row its tick, its name and what it does
     void forwardRows() {
         int now=0;
         for(int r=0;r<kForwardCount;++r)if(forwardTicked(r))now|=1<<r;
@@ -1657,23 +1648,13 @@ public:
         e->app->triggerEvent(ch.base+3);
         return true;
     }
-    static bool overlayRowAction(void* self,const bmw::Parcel&) {   // page 74's first row: the options' page, likewise
-        Entry* e=static_cast<Entry*>(self);
-        const long long tm=now_ms();
-        if(tm-e->lastBoxMs<300){plog("row ignored: pushed just before",(int)kOverlayRow);return true;}
-        e->lastBoxMs=tm;
-        plog(kOverlayRowName,(int)kOverlayPage);
-        e->app->triggerEvent(kOverlayRow+3);
-        return true;
-    }
-    static bool overlayRowOpened(void*,const bmw::Parcel&) { plog("overlay info page opened",0);return true; }
-    static bool forwardListAction(void* self,const bmw::Parcel& p) {   // a row of "Forward buttons": its tick
+    static bool forwardListAction(void* self,const bmw::Parcel& p) {   // a row of the buttons' page: its tick
         Entry* e=static_cast<Entry*>(self);
         const long long tm=now_ms();
         int row;
         if(tm-e->lastBoxMs<300){plog("tick ignored: pressed just before",(int)kForwardListAction);return true;}
         e->lastBoxMs=tm;
-        if(!listRow(p,"forward buttons: row pushed",&row)||!forwardPush(row))return true;
+        if(!listRow(p,"buttons: row pushed",&row)||!forwardPush(row))return true;
         plog("  ticked now",forwardTicked(row)?1:0);
         e->showModels(false);
         return true;
@@ -1943,6 +1924,12 @@ public:
         e->lastFocusMs=now_ms();
         plog(focused?"hold focus 1, level":"hold focus 0, level",(int)s->idx);
         e->target.start();
+        if(focused&&now_ms()-g_passMs<400){
+            g_passSkipped=true;
+            plog("hold state: focus on the way to iDrive's list, nothing shown",0);
+            e->check(600);
+            return true;
+        }
         if(focused){
             if(g_covering){g_covering=false;plog("call: our page back under the picture, ms after it lost the focus",(int)(now_ms()-g_lostSinceMs));}
             g_lostSinceMs=0;
@@ -2426,6 +2413,20 @@ void KeyWatch::run() {
 
 void Checker::run() {
     pending=false;
+    if(e&&!e->stopping&&e->app&&g_passSkipped&&e->holdFocused()){
+        if(now_ms()-g_passMs<600){e->check(600);return;}     // still on the way
+        g_passSkipped=false;                                 // our page stayed after all: shown as at any focus
+        unlink(kLeave);if(!g_pdcActive)unlink(kHidden);      // both from the press (nbt_knob)
+        e->behind(false);
+        touch(kRequest);
+        readStatus(&e->running);
+        e->holdLines(e->running);
+        e->holdView("check: our page is still in front, shown again");
+        e->startPolling(50);
+        e->keyWatch.start();
+        return;
+    }
+    g_passSkipped=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
     char key[2]={0};   // which one: nbt_knob
@@ -3758,7 +3759,17 @@ static void oeHookRequestBestState(void* self,unsigned /*userParam*/,int request
                 void* const sm=((void*(*)(unsigned long,int))(*(unsigned int*)(ctxVt+16)))(ctx,10);
                 if(sm){
                     const unsigned long smVt=*(unsigned int*)sm;
-                    ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,(unsigned long)selState);
+                    // Forced alone (vt[13]) leaves our page's edge and round icon over the list and its heading grey, at the
+                    // first MEDIA after a start (the owner's photo, 12/27/2026; the same in the emulator). Our page has to
+                    // stand on the list to leave cleanly: the list, the list again with focus (vt[11]), our page, the list.
+                    void (*const force)(void*,unsigned long)=(void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52));
+                    force(sm,(unsigned long)selState);
+                    if(g_oeHoldHmiId){
+                        ((void(*)(void*,unsigned long,int))(*(unsigned int*)(smVt+44)))(sm,(unsigned long)selState,1);
+                        g_passMs=now_ms();
+                        force(sm,g_oeHoldHmiId);
+                        force(sm,(unsigned long)selState);
+                    }
                     entry.showUntilMs=0;
                     g_driverLeftMs=now;
                     plog("oe hook: MEDIA while hold focused -> Multimedia list [StateId]",selState);
@@ -4011,7 +4022,7 @@ static void lumHookSave(void* self,int a,unsigned key){
     *vp=(unsigned int)(unsigned long)&g_lumVtNew[2];
 }
 // --- forwarded keys (owner 2026-12-23: iDrive's own page flashed for 0.26 .. 1.85 s) -----------------------------------
-// While MEDIA, TEL or NAV is ticked under "Forward buttons", keysEvent stands in iDrive's event dispatcher where
+// While MEDIA, TEL or NAV is ticked (kForwards), keysEvent stands in iDrive's event dispatcher where
 // CHmiHomeApplication::controllerEvent was: a key that is forwarded now ends here, everything else goes on to it.
 // iDrive then opens no page of its own (kKeysHeld). If one opens all the same, without a tick or on software where
 // lumprobe does not know the code: redirectJump, as before.
@@ -4029,7 +4040,7 @@ static void keysEvent(void* self,const unsigned char* event){
     if(event[0x14]&&!event[0x1c]){
         const int row=key==4?0:key==6?1:key==7?2:-1;   // iDrive's MEDIA, TEL, NAV; the rows of kForwards
         held=row>=0&&g_keysRunning&&forwardTicked(row)&&(row!=1||access(kTelIdrive,F_OK)!=0)?key:0;
-        if(held){g_keyHeldMs=now_ms();plog("forwarded key kept from iDrive: Forward buttons' row",row);rearCameraToOurs();}
+        if(held){g_keyHeldMs=now_ms();plog("forwarded key kept from iDrive: row",row);rearCameraToOurs();}
     }
     if(key!=held)((void(*)(void*,const unsigned char*))(unsigned long)g_keys.handler)(self,event);
 }
@@ -5032,10 +5043,7 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
             app->addHandler(settings::choiceListAction(kChoices[c]),onChoice);
         }
     }
-    bmw::ActionDelegate onOverlayRow={&entry,&Entry::overlayRowAction},onOverlayOpened={&entry,&Entry::overlayRowOpened},
-                        onForward={&entry,&Entry::forwardListAction},onHudElem={&entry,&Entry::hudElemListAction};
-    app->addHandler(kOverlayRow+2,onOverlayRow);
-    app->addHandler(kOverlayRow+5,onOverlayOpened);
+    bmw::ActionDelegate onForward={&entry,&Entry::forwardListAction},onHudElem={&entry,&Entry::hudElemListAction};
     app->addHandler(kForwardListAction,onForward);
     app->addHandler(kHudElemListAction,onHudElem);
     bmw::ActionDelegate onUsbList={&entry,&Entry::usbListAction},onForgetList={&entry,&Entry::forgetListAction},

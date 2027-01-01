@@ -196,7 +196,7 @@ static void guidance(void)
 #define FLAG_NAV_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off"
 #endif
 #define ALT_W 1280
-#define ALT_H 200
+#define ALT_H 240
 #define ALT_SAME_LEVEL 24   /* cp_alt.c's luma_same */
 #define ALT_SAME_COUNT 6
 #define ALT_EVERY_MS 150

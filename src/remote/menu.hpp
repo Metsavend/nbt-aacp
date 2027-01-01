@@ -62,7 +62,6 @@ inline Str json(char running) {
         lists += item(lists, choiceList(kChoices[c]), "{\"action\":" + web::num((long long)choiceListAction(kChoices[c])) + ",\"one\":1,\"rows\":[" + options + "]}");
         lists += item(lists, kChoices[c].base, "{\"opens\":" + web::num((long long)kChoices[c].page) + ",\"rows\":[[" + web::Json::quote(kChoices[c].name) + "," + web::Json::quote(kChoices[c].shown[now]) + "]]}");
     }
-    lists += item(lists, kOverlayRow, "{\"opens\":" + web::num((long long)kOverlayPage) + ",\"rows\":[[" + web::Json::quote(kOverlayRowName) + "," + web::Json::quote(kChoices[kOverlayChoice].shown[choiceGet(kChoices[kOverlayChoice])]) + "]]}");
     Str forwards;
     for (int i = 0; i < kForwardCount; ++i)
         forwards += Str(i ? "," : "") + "[" + (forwardTicked(i) ? "1" : "0") + "," + web::Json::quote(kForwards[i].title) + "," + web::Json::quote(kForwards[i].about) + "]";

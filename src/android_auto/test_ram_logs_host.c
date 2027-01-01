@@ -118,6 +118,9 @@ int main(void)
     c = spawn(quiet, 0, "btlink.log");
     waitpid(c.pid, 0, 0);
     check(has("../kept/btlink.log", ", persistent:"), "the phones' Bluetooth log too");
+    c = spawn(quiet, 0, "btlink.log");
+    waitpid(c.pid, 0, 0);
+    check(!system("test `grep -c '^=== btlink.log' ../kept/btlink.log` = 2"), "it keeps the runs before: how the last one ended");
     printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);
     return g_failed != 0;
 }

@@ -2403,8 +2403,10 @@ int main(int argc, char** argv) {
         {   // day / night or the drive mode changed: the KOMBI keeps each part in the colour it had when its setter came
             // (16E6 0x8012AD78 re-colours nothing while the HUD has the navigation), so a part drawn before the change
             // stayed orange and one set after it came out white (owner 2026-12-21, Sport): everything drawn again,
-            // with fresh setters, as BMW's own head unit recreates its views then
-            static long long next = 0;
+            // with fresh setters, as BMW's own head unit recreates its views then. The KOMBI changes its colours only
+            // 500 ms after its own mode signal (16E6 0x8014F168) and sends nothing then: drawn at once, the arrow came
+            // in the colour of the mode before (owner 2026-12-31, Eco Pro and Sport), so 2 s after the last change
+            static long long next = 0, redraw = 0;
             static std::string last;
             if (t >= next) {
                 next = t + 1000;
@@ -2415,9 +2417,13 @@ int main(int argc, char** argv) {
                     if (FILE* fp = fopen(kFiles[i], "r")) { size_t k = fread(b, 1, sizeof(b) - 1, fp); b[k] = 0; fclose(fp); }
                     now += b; now += '|';
                 }
-                if (!last.empty() && now != last && shown && !g_6wa) {
-                    printf("%9.3f [cluster] day / night or drive mode changed: everything drawn again\n", t / 1000.0);
-                    shown = false;
+                if (!last.empty() && now != last) redraw = t + 2000;
+                else if (redraw && t >= redraw) {
+                    redraw = 0;
+                    if (shown && !g_6wa) {
+                        printf("%9.3f [cluster] day / night or drive mode changed: everything drawn again\n", t / 1000.0);
+                        shown = false;
+                    }
                 }
                 last = now;
                 {   // the sign's plate, in the day's colours as soon as the lights were off for 3 s

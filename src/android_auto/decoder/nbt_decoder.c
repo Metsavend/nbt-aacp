@@ -3856,23 +3856,6 @@ static int session_running(long long now)
     return g_win.running;
 }
 
-/* "Debug interaction" in iDrive's Advanced settings (user 2026-11-28): decoder.debuginteraction in the package keeps
- * the picture hidden (the session, sound and input go on), so what iDrive does on our pages can be seen. Looked at
- * once a second. */
-static int debug_interaction(long long now)
-{
-    static long long at;
-    static int on;
-    if (now >= at) {
-        at = now + 1000;
-        const int v = access(RT_DIR "/decoder.debuginteraction", F_OK) == 0;
-        if (v != on)
-            say("debug interaction %s: picture %s", v ? "on" : "off", v ? "kept hidden" : "as usual");
-        on = v;
-    }
-    return on;
-}
-
 /* 2: reverse just engaged (for 1 s), 1: parking assistant on, 0: neither.
  * Our picture has to stop at once: the window server needs about 0.25 s of silence from our stream before the
  * camera's stream starts, otherwise it asserts when the camera closes and the head unit resets (DECODER.md). */
@@ -3913,7 +3896,7 @@ static void window_policy_locked(void)
     /* a picture of this session first: the stream still holds the previous session's last one */
     const int page = access(HIDDEN_FILE, F_OK) != 0;
     const int behind = !camera && access(BEHIND_FILE, F_OK) == 0, was_behind = g_win.behind;
-    int show = g_win.last_picture && (page || behind) && session_running(now) && !debug_interaction(now) && camera != 2;
+    int show = g_win.last_picture && (page || behind) && session_running(now) && camera != 2;
     if (!page && !behind)
         g_win.away_at = now;
     /* a still screen: the phone's keep-alive (CP_ALIVE) counts as its picture once one has come */

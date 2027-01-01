@@ -1,6 +1,9 @@
 # SSH access through the debug serial port (free method)
 
-SSH on the NBT can also be enabled through the debug serial port on the **Jacinto board**, without FeatureInstaller.
+You normally don't need this: the installer opens SSH over the ENET cable by itself, with its **Open SSH** button
+([how](../README.md#over-the-network-cable-ssh)). This is the way for a head unit where that doesn't work.
+
+SSH on the NBT can also be enabled through the debug serial port on the **Jacinto board**.
 It costs nothing but a USB serial adapter and opening the head unit, and you stay in control of what is written to your
 car: nobody else connects to it remotely to install things.
 

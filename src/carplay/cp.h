@@ -305,5 +305,6 @@ unsigned location_due(const char* link, struct loc_link* k, char out[LOC_MAX][LO
 /* ---- cp_input.c: nbt_knob's key lines ---- */
 
 void input_start(void);
+void input_dashboard(int on);         /* the iPhone shows its Dashboard (1) / may show something else now (0) */
 
 #endif

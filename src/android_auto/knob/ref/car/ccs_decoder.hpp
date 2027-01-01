@@ -28,6 +28,9 @@
 //       message is dropped and the next one re-bases; the capture never reaches 0xFF.
 //       [3..4] BE16 detent position (higher = clockwise) [5] cluster 0x1E [6] overflow (non-zero: position re-based).
 //       Instance 2 (rear) has one more byte before the cluster.
+//       iDrive gives the knob a new position to start from (fkt C30), 7FFF, on MENU and sometimes on a push or a tilt: the
+//       next turn comes as 8000 or 7FFE, whatever the position was. 81 of the 86 first turns after MENU in the owners'
+//       logs; taken as one turn from the old position, it went to the phone as up to 45 steps back (495).
 //   fkt 0xC20 PushButton, 7 bytes, one key event per message: [0] sender [1] receiver [2] message counter (0xFF ignore)
 //       [3] status 0 released / 1 pressed / 2 held / 3 no change  [4] tilt 1 up 2 right 4 down 8 left (0 = release)
 //       [5] cluster 0x00 hard keys / 0x1D tilt / 0x1E knob (sensor 1 = centre push)  [6] sensor: hard-key bit n = the
@@ -56,7 +59,7 @@ enum { CCS_SLOTS = 7, CCS_MAX_RESET_EVENTS = 2 * CCS_SLOTS + 4 };    // both pro
 class CcsDecoder {
 public:
     CcsDecoder() : inst_(0x03), ccsInst_(0x01), invert_(false), lastPos_(-1), tiltKey_(0), pushDown_(false),
-                   ccsLastPos_(-1), ccsTilt_(0), ccsPush_(false) {
+                   ccsLastPos_(-1), ccsKeys_(0), ccsTilt_(0), ccsPush_(false) {
         memset(slot_, 0, sizeof(slot_));
         memset(ccsSlot_, 0, sizeof(ccsSlot_));
         static const char* const names[CCS_SLOTS] = { "MENU", "BACK", "OPTIONS", "COM", "MEDIA", "NAV", "MAP" };
@@ -100,6 +103,7 @@ public:
              CcsEvent* out, int max) {
         int k = 0;
         if (fblock != 0xE5 || op != 0xC || !d) return 0;
+        if (fkt == 0xC30 && inst == ccsInst_) { ccsKeys_ = 2; return 0; }   // a new start position, confirmed by the knob
         if ((fkt == 0xC10 || fkt == 0xC20) && inst == ccsInst_) return feedCcs(inst, fkt, d, n, out, max);
         if (inst != inst_) return 0;
         if (fkt == 0xC46 && n >= 5) {
@@ -141,6 +145,7 @@ public:
         int k = 0;
         lastPos_ = -1;
         ccsLastPos_ = -1;
+        ccsKeys_ = 0;
         if (tiltKey_) add(out, max, k, 1, tiltKey_, 0, 0, tiltName(tiltKey_));
         tiltKey_ = 0;
         if (pushDown_) add(out, max, k, 1, AAK_DPAD_CENTER, 0, 0, "PUSH");
@@ -169,6 +174,15 @@ public:
     }
 
 private:
+    // The first turn after a key. from: the steps from the start position iDrive gives (C10 above), fresh: it gave one
+    // for sure (MENU, C30), else only when the way from the old position cannot be one turn.
+    static int afterKeys(int delta, int from, bool fresh) {
+        const int way = delta < 0 ? -delta : delta, near = from < 0 ? -from : from;
+        if (near >= 1 && near <= 3 && (fresh || way >= 6)) return from;
+        if (!fresh || way < 6) return delta;
+        return near <= 12 ? from : 0;       // a quick turn; else another start position: the next turn counts again
+    }
+
     int feedCcs(uint8_t inst, uint16_t fkt, const uint8_t* d, size_t n, CcsEvent* out, int max) {
         int k = 0;
         if (fkt == 0xC10) {
@@ -179,9 +193,12 @@ private:
             if (d[2] == 0xFF || clus != 0x1E) { ccsLastPos_ = -1; return 0; }
             // [2] changes on every message, so only the overflow flag re-bases (re-basing on a [2] change dropped
             // every detent in v1.8.2 and v1.8.3).
+            const int keys = ccsKeys_;
+            ccsKeys_ = 0;
             if (ovf != 0 || ccsLastPos_ < 0) { ccsLastPos_ = pos; return 0; }
             int delta = (int)(int16_t)(uint16_t)(pos - ccsLastPos_);
             ccsLastPos_ = pos;
+            if (keys) delta = afterKeys(delta, pos - 0x7FFF, keys == 2);
             if (invert_) delta = -delta;
             if (delta != 0) add(out, max, k, 2, AAK_ROTARY_CONTROLLER, 0, delta, "ROTARY");
         } else if (n >= 7) {
@@ -189,6 +206,8 @@ private:
             uint8_t st = d[3], dir = d[4], clus = d[5], sens = d[6];
             if (st > 2) return 0;                                   // 3 = no change; anything else is invalid
             bool down = st != 0;
+            if (clus == 0x00 && sens == 1) ccsKeys_ = 2;            // MENU
+            else if (!ccsKeys_) ccsKeys_ = 1;
             if (clus == 0x1E) {
                 if (sens == 1 && down != ccsPush_) { ccsPush_ = down; add(out, max, k, 1, AAK_DPAD_CENTER, down, 0, "PUSH"); }
             } else if (clus == 0x1D) {
@@ -226,6 +245,7 @@ private:
     uint32_t slotKey_[CCS_SLOTS];
     const char* slotName_[CCS_SLOTS];
     int ccsLastPos_;
+    int ccsKeys_;                // since the last turn: 1 a key, 2 MENU or a new start position
     uint32_t ccsTilt_;
     bool ccsPush_;
 };

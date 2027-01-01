@@ -119,8 +119,8 @@ GERMAN = {
     269: 'Suggested Appearance',
     277: 'Overlay',
     284: 'Wiedergabemethode',
-    285: 'Controller-Tasten in einer Sitzung weiterleiten',
-    290: 'Tasten weiterleiten',
+    285: 'Controller- und Lenkradtasten',
+    290: 'Tasten',
     298: 'BMW-App',
     299: 'Entwickleroptionen',
     300: 'Deinstallieren',
@@ -238,8 +238,8 @@ ENGLISH = {
     269: 'Suggested Appearance',
     277: 'Overlay',
     284: 'Playback method',
-    285: 'Forward controller buttons when a session is running',
-    290: 'Forward buttons',
+    285: 'Controller and steering wheel buttons',
+    290: 'Buttons',
     298: 'BMW app',
     299: 'Developer Options',
     300: 'Uninstall',
@@ -255,14 +255,14 @@ ENGLISH = {
     315: 'Install update from USB',
     316: 'Install update from USB and reboot?',
 }
-# Page titles (model 759) with six leading spaces: the MINI theme's arc crosses the plain title start there
-# (owner's F56, issue #14, photo 06). Separate ids: the menu entry (text 1) and the Multimedia row (57 / 58) keep
-# their normal alignment. aa_entry_plugin.cpp: kTxtPageTitleAny / kTxtPageTitleCarPlay / kTxtPageTitleAndroid.
+# Page titles (model 759) with leading spaces: the MINI theme's arc crosses the plain title start there
+# (owner's F56, issue #14, photo 06; 10 spaces for widest idle title, 6 for CarPlay/Android Auto). Separate ids:
+# the menu entry (text 1) and the Multimedia row (57 / 58) keep their normal alignment.
 for texts in (GERMAN, ENGLISH):
     texts[400] = '          ' + texts[1]
     texts[401] = '      ' + texts[57]
     texts[402] = '      ' + texts[58]
-# "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
+# "Android Auto DPI" (Display, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)
 DPI_FIRST = 164
 for texts, row in ((ENGLISH, 'Android Auto DPI: %d'), (GERMAN, 'Android Auto DPI: %d')):
@@ -275,7 +275,7 @@ for texts, prefix in ((ENGLISH, 'Audio gain'), (GERMAN, 'Lautstaerke')):
     for i in range(17):
         db = -24 + 3 * i
         texts[GAIN_FIRST + i] = '%s: %s dB' % (prefix, '0' if db == 0 else '%+d' % db)
-# "Music volume during navigation" (Navigation): the gauge's text by its value, 0 .. 100 % in 5 % steps
+# "Music volume during navigation" (Sound): the gauge's text by its value, 0 .. 100 % in 5 % steps
 # (aa_entry_plugin.cpp kDuck: DUCK_FIRST + step; 320 .. 340, 325 = 25 %)
 DUCK_FIRST = 320
 for texts, prefix in ((ENGLISH, 'Music in navigation'), (GERMAN, 'Musik bei Ansage')):

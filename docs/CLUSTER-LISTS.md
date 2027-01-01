@@ -15,15 +15,15 @@ on, iDrive's own lists stay.
 
 | When | The cluster shows | Keys |
 |---|---|---|
-| PHONE without a call | the iPhone's recent calls, names where the iPhone has them ("Favourites before Recent calls" ticked: the favourites first) | roller: move; push or PHONE: call the one in focus; long push: the other list |
+| PHONE without a call | the iPhone's recent calls, names where the iPhone has them | roller: move; push or PHONE: call the one in focus; long push: the favourites and back |
 | A call rings | name or number, Accept, Reject (as long as it rings) | push: Accept (the hook key) or Reject (iAP2 EndCall) |
 | A call dials | name or number, "Dialling number…", Hang up | push: hang up |
 | In a call | name, number, Hang up: for 5 s after the call starts, again after a push or a turn | push on Hang up: hang up |
 | A call ended | name or number, "Call ended", for 3 s | |
 
 The phone's signal bars come from the iPhone's signal strength. With CarPlay in front, iDrive's jump to its
-Telephone menu on PHONE is taken off again (BACK, as for the TEL option). "CALL to CarPlay when BT off" is gone; its
-checkbox is "Favourites before Recent calls" now (`favourites-first`).
+Telephone menu on PHONE is taken off again (BACK, as for the TEL option). "CALL to CarPlay when BT off" is gone, and
+so is "Favourites before Recent calls" (2026-12-31, used by nobody).
 
 **Track.** CarPlay, with the audio source ours (changed after the first car test, 2026-12-03):
 
@@ -47,6 +47,10 @@ With CarPlay and a queue (below) the song's place in it stands beside the title,
 row is shortened with "…" so that the place is whole.
 An Android Auto phone that has sent no title yet keeps the old keys: a turn skips, a push plays / pauses. The overlay
 menu (a long push) works with both.
+
+**Source.** With the MODE key back to CarPlay or Android Auto from another source, where iDrive sends no list of its own
+(JoelOnTheNet's F07, discussion 495; the head-up display stayed empty): one line, "CarPlay" or "Android Auto", for 3 s. Not
+on the basic cluster, not during a call, and not where iDrive does not answer the notification request. Not car-tested.
 
 **Overlay menu.** A long push (700 ms), any session, the audio source ours:
 
@@ -142,7 +146,8 @@ answer the presses of repeat, and next and previous stayed. Not seen in a car: o
   sent again after the HMI's close: they close with it. The songs come back once (above). While the HMI has never
   answered the subscription, ours is sent again 250 ms after every key of the roller instead.
 - The roller still reaches the HMI too. With the radio as the source the roller and the overlay menu are iDrive's
-  (as the media keys always were); the phone lists and call screens work with any source.
+  (as the media keys always were); the phone lists and call screens work with any source. Our track list, songs or overlay
+  menu still open when the source changes ends then, and iDrive's own list for the new source stays (2026-12-31).
 - The text is cut at 25 characters, as the HMI does.
 - The cluster's font (car 2026-12-04, one symbol per list): ASCII, very likely Latin-1, and of the symbols tried
   only › ★ ☆ • ·; arrows, media signs, notes, blocks, check marks and hearts show as `?`.

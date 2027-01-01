@@ -245,7 +245,8 @@ static Child spawn(char* const args[], const char* input, const char* log)
         dup2(fd, 0);
         if (fd > 2)
             close(fd);
-        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);
+        /* nbt_btlink's goes on in the same file: how the last one ended decides if the next can register (348) */
+        fd = open(log ? log : "/dev/null", O_WRONLY | O_CREAT | O_APPEND | (log && strstr(log, "btlink.log") ? 0 : O_TRUNC), 0600);
         if (fd < 0)
             _exit(126);
         if (log && write(fd, head, strlen(head)) < 0) {
