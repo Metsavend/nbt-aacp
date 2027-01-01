@@ -212,6 +212,11 @@ Tune6wa g_tune = kTuneDefault;
 // does not fit its 34 px column (x 14..48). Without the keys: the built-in values below (r 14 at x 33 touched the arrow).
 double g_cHudSignX = 33, g_cHudSignY = 103, g_cHudSignR = 14;
 double g_cHudAlertX = 33, g_cHudAlertY = 74, g_cHudAlertR = 12.2;
+// the HUD's own badges on kOnMirror (hud-6wa-05, the small 6WA and the standard HUD): their own keys,
+// "mhud-sign-pos=X,Y,R" and "mhud-alert-pos=X,Y,R" in the same tune files, in the HUD's own coordinates. Without the
+// keys: the built-in values below (r 16 at x 18 is tight against the arrow on an F56; 25,49,14 fits there).
+double g_mHudSignX = 18, g_mHudSignY = 49, g_mHudSignR = 16;
+double g_mHudAlertX = 102, g_mHudAlertY = 49, g_mHudAlertR = 12;
 bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
 double g_tuneExtra = 1;  // ... times this: a sharp turn's near view at 95 % (owner 2026-12-19: a little big)
 void writeLayout(bool saved) {
@@ -238,6 +243,8 @@ void readTune() {
     Tune6wa t = kTuneDefault;
     g_cHudSignX = 33; g_cHudSignY = 103; g_cHudSignR = 14;   // the colour HUD's badges: back to the built-in values, then the file's keys
     g_cHudAlertX = 33; g_cHudAlertY = 74; g_cHudAlertR = 12.2;
+    g_mHudSignX = 18; g_mHudSignY = 49; g_mHudSignR = 16;   // the HUD's own badges (kOnMirror): back to the built-in values, then the file's keys
+    g_mHudAlertX = 102; g_mHudAlertY = 49; g_mHudAlertR = 12;
     t.version = g_tune.version + 1;
     t.text = b;
     double v1, v2, v3;
@@ -249,6 +256,8 @@ void readTune() {
     if ((p = strstr(b, "alert=")) != 0 && sscanf(p + 6, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.alertX = v1; t.alertY = v2; t.alertR = v3; }
     if ((p = strstr(b, "chud-sign-pos=")) != 0 && sscanf(p + 14, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudSignX = v1; g_cHudSignY = v2; g_cHudSignR = v3; }
     if ((p = strstr(b, "chud-alert-pos=")) != 0 && sscanf(p + 15, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudAlertX = v1; g_cHudAlertY = v2; g_cHudAlertR = v3; }
+    if ((p = strstr(b, "mhud-sign-pos=")) != 0 && sscanf(p + 14, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_mHudSignX = v1; g_mHudSignY = v2; g_mHudSignR = v3; }
+    if ((p = strstr(b, "mhud-alert-pos=")) != 0 && sscanf(p + 15, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_mHudAlertX = v1; g_mHudAlertY = v2; g_mHudAlertR = v3; }
     if ((p = strstr(b, "lane=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.laneDx = v1; t.laneDy = v2; if (v3 >= 30 && v3 <= 150) t.laneScale = v3 / 100.0; }
     if ((p = strstr(b, "lane-dx=")) != 0) t.laneDx = atof(p + 8);
     else if ((p = strstr(b, "lane_dx=")) != 0) t.laneDx = atof(p + 8);
@@ -436,7 +445,7 @@ void hudConfig() {
 // car 2026-12-01 (HUD auto, 553 answers a minute): the answers come in bursts with gaps of 2.6-2.8 s, so 2.5 s of
 // silence still switched every few seconds (118 switches in one log): the cluster flickered and every switch drew the
 // HUD's arrows again (parts of them vanished). The timing of the answers says nothing about the HUD being on.
-// Auto mode since 2026-12-06 (user: "Sofort-Lösung" until a real HUD state is found):
+// Auto mode since 2026-12-06 (user: "Sofort-LÃ¶sung" until a real HUD state is found):
 //   - the HUD counts once it has answered (the size queries at the start): from then on the cluster stays free;
 //   - lost only when commands to it stay unanswered for kHudLostMs (20 s, far beyond the bursts' gaps) or kHudErrLost
 //     errors come in a row; then the cluster takes over;
@@ -831,7 +840,7 @@ void barRange(unsigned inst) {
     std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), kRange, kRange + sizeof(kRange)); send(0x229, b);
 }
 void text(unsigned inst, const std::string& iso) {
-    std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: š, Ž wrong; cluster_text.hpp)
+    std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: Å¡, Å½ wrong; cluster_text.hpp)
     for (size_t i = 0; i < iso.size(); ++i) b.push_back((uint8_t)iso[i]);
     b.push_back(0); send(0x210, b);
 }
@@ -1456,7 +1465,7 @@ double roundRectDist(double x, double y, double x0, double y0, double x1, double
     const double ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
     return sqrt(ox * ox + oy * oy) + (qx > qy ? (qx < 0 ? qx : 0) : (qy < 0 ? qy : 0)) - r;
 }
-// autobahn: white number on blue with a white rim; bundesstraße: black number on yellow with a black rim
+// autobahn: white number on blue with a white rim; bundesstraÃe: black number on yellow with a black rim
 std::vector<uint32_t> shield(bool autobahn, const std::string& number) {
     std::vector<uint32_t> px(kIconW * kIconH, kClear);
     const double x0 = 1.5, x1 = 53.5, y0 = 5.5, y1 = 38.5, r = 6;  // 52 x 33 sign at the left end of the line
@@ -1767,9 +1776,10 @@ void badges(BadgePlace at, int limit, bool alert) {
             vectorSign(cx, cy, g_tune.signR, limit, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);   // 64 sides (owner)
         }
         g_tuneXf = xf;
-    } else if (at == kOnMirror) {
-        if (limit > 0) vectorSign(18, 49, 16, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
-        if (alert) vectorAlert(102, 49, 12, false, k6waRed, k6waBlack, k6waWhite);
+    } else if (at == kOnMirror) {   // the HUD's own position (mhud-sign-pos / mhud-alert-pos), r 0 hides it
+        const bool signShown = limit > 0 && g_mHudSignR > 0;
+        if (signShown) vectorSign(g_mHudSignX, g_mHudSignY, g_mHudSignR, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
+        if (alert && g_mHudAlertR > 0) vectorAlert(g_mHudAlertX, signShown ? g_mHudAlertY : g_mHudSignY, g_mHudAlertR, false, k6waRed, k6waBlack, k6waWhite);
     } else {   // y: above a lane row; the colour HUD's own position (chud-sign-pos / chud-alert-pos), r 0 hides it
         const bool signShown = limit > 0 && g_cHudSignR > 0;
         if (signShown) vectorSign(g_cHudSignX, g_cHudSignY, g_cHudSignR, limit, true);
@@ -1821,8 +1831,8 @@ std::string roadShield(const std::string& s) {
     return "";
 }
 // the road for a street line: its street name over a road number (an option, nav-street-name, until 2026-12-21),
-// "Road 45 / Pärnu mnt" -> "Pärnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56). Streets Waze joins
-// with " • " stay whole: the mark is left out and as many words as fit are shown (ctext::fitStreet, owner 2026-12-19;
+// "Road 45 / PÃ¤rnu mnt" -> "PÃ¤rnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56). Streets Waze joins
+// with " â¢ " stay whole: the mark is left out and as many words as fit are shown (ctext::fitStreet, owner 2026-12-19;
 // before, only the first street, or the one nav-street-segment named)
 std::string streetOf(const std::string& road) {
     return ctext::preferStreet(road);
