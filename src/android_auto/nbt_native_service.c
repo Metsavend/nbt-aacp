@@ -2038,7 +2038,8 @@ int main(int argc, char** argv)
                 usleep(250000);
                 continue;
             }
-            btlink_passive();
+            btlink_up();
+            unlink(NBT_AA_PHONE);
             if (alive(&wifi) || (g_local_wifi && local_source(find_phone(&bus, &device)))) {
                 nbt_wifi_up(&wifi);
                 if (g_local_wifi && !alive(&carplay)) {
@@ -2075,10 +2076,10 @@ int main(int argc, char** argv)
         unlink(NBT_MIRROR_READY);
         if (ms() >= mirror_grace_until) {
             mirror_grace_until = 0;
-            btlink_up();
         } else {
-            btlink_passive();
+            unlink(NBT_AA_PHONE);
         }
+        btlink_up();
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
         if (gate && access(HMI_REQUEST_FILE, F_OK)) {
@@ -2148,7 +2149,7 @@ int main(int argc, char** argv)
                         printf("[native] screen mirror started: yielding local wireless AA session %u\n", session);
                         mirror_yield = 1;
                         mirror_grace_until = ms() + 8000;
-                        btlink_passive();
+                        unlink(NBT_AA_PHONE);
                         break;
                     }
                     if (sess_bt[0] && !nbt_bt_on(NBT_BT_DIR, sess_bt)) {
@@ -2211,7 +2212,8 @@ int main(int argc, char** argv)
                         unlink(NBT_MIRROR_READY);
                         break;
                     }
-                    btlink_passive();
+                    btlink_up();
+                    unlink(NBT_AA_PHONE);
                     if (dmode && decoder_ready(&ndec, ndargv, session)) {
                         const int rfd = open(NBT_MIRROR_READY, O_WRONLY | O_CREAT | O_TRUNC, 0644);
                         if (rfd >= 0)
