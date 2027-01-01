@@ -2019,7 +2019,7 @@ int main(int argc, char** argv)
     }
 
     /* ---- one Android Auto session per loop pass ---- */
-    int mirror_relay = 0;
+    int mirror_relay = 0, mirror_top_was = 0;
     long long mirror_grace_until = 0;
     while (!stopping && alive(&lease)) {
         const int held = alive(&carplay) && !mirror_relay;   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
@@ -2031,6 +2031,7 @@ int main(int argc, char** argv)
                     end(&carplay);
                     mirror_relay = 0;
                 }
+                mirror_top_was = 0;
                 unlink(NBT_MIRROR_ACTIVE);
                 unlink(NBT_MIRROR_READY);
                 local_wifi_down(&wifi, &iapgate, "the car was switched off");
@@ -2056,11 +2057,17 @@ int main(int argc, char** argv)
             }
             g_phone_present = 1;
             g_phone_kind = 1;
-            report("running", session);
-            step("ready");
+            if (!mirror_top_was) {
+                mirror_top_was = 1;
+                report("running", session);
+                step("ready");
+            } else {
+                keep_reported(session);
+            }
             usleep(250000);
             continue;
         }
+        mirror_top_was = 0;
         if (mirror_relay) {
             end(&carplay);
             mirror_relay = 0;
@@ -2204,11 +2211,6 @@ int main(int argc, char** argv)
                         unlink(NBT_MIRROR_READY);
                         break;
                     }
-                    if (!mirror_was) {
-                        printf("[native] screen mirror active: keeping nbt_carplay alive as 192.168.105.1 Wi-Fi relay (session %u)\n", session);
-                        mirror_was = 1;
-                        mirror_grace_until = 0;
-                    }
                     btlink_passive();
                     if (dmode && decoder_ready(&ndec, ndargv, session)) {
                         const int rfd = open(NBT_MIRROR_READY, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -2217,8 +2219,15 @@ int main(int argc, char** argv)
                     }
                     g_phone_present = 1;
                     g_phone_kind = 1;
-                    report("running", session);
-                    step("ready");
+                    if (!mirror_was) {
+                        printf("[native] screen mirror active: keeping nbt_carplay alive as 192.168.105.1 Wi-Fi relay (session %u)\n", session);
+                        mirror_was = 1;
+                        mirror_grace_until = 0;
+                        report("running", session);
+                        step("ready");
+                    } else {
+                        keep_reported(session);
+                    }
                     continue;
                 }
                 if (mirror_was) {
