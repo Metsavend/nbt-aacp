@@ -2142,7 +2142,7 @@ int main(int argc, char** argv)
                 report("draining", session);
                 end(&capture);
                 unlink(NBT_AA_PHONE);
-                if (!stopping)
+                if (!stopping && !mirror_active())
                     sleep(2);
                 continue;
             }
@@ -2210,7 +2210,7 @@ int main(int argc, char** argv)
             unlink("/fs/ram3/nbt-cp-bt-wait");
             unlink("/fs/ram3/nbt-aa-phonecall");
             /* aa_came: the phone is already on its way to our Wi-Fi; an iPhone's session is over: it may come back at once */
-            if (unlink(NBT_CP_SESSION) && !stopping && !aa_came)
+            if (unlink(NBT_CP_SESSION) && !stopping && !aa_came && !mirror_active())
                 sleep(2);
             continue;
         }
@@ -2242,7 +2242,10 @@ int main(int argc, char** argv)
                 if (gate && unlink(HMI_REQUEST_FILE) == 0)
                     printf("[native] phone gone: the HMI request is used up\n");
             }
-            report(g_phone_present ? "several_devices" : g_unticked_usb ? "usb_not_enabled" : "waiting_for_phone", session);
+            report(g_phone_present ? "several_devices"
+                   : g_unticked_usb ? "usb_not_enabled"
+                   : (g_local_wifi && g_stick_present && wireless_off()) ? "wifi_not_enabled"
+                   : "waiting_for_phone", session);
             sleep(1);
             continue;
         }

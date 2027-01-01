@@ -455,14 +455,17 @@ static unsigned statusText(const char* buf, bool* running) {
 }
 // reads native_service's public status; returns the text to show, *running = Android Auto session active
 int g_phoneKind=0;   // native_service's kind=: 0 unknown, 1 Android, 2 CarPlay
+bool g_wifiNotEnabled=false;
 unsigned readStatus(bool* running) {
     *running=false;
     g_phoneKind=0;
+    g_wifiNotEnabled=false;
     struct stat st;
     if(stat(kState,&st)!=0||time(0)-st.st_mtime>8) return kTxtServiceDown;   // rewritten every 2 s while alive
     char buf[160]; int fd=open(kState,O_RDONLY); if(fd<0) return kTxtServiceDown;
     ssize_t n=read(fd,buf,sizeof(buf)-1); close(fd); if(n<=0) return kTxtServiceDown; buf[n]=0;
-    const unsigned text=statusText(buf,running);
+    g_wifiNotEnabled=strstr(buf,"state=wifi_not_enabled")!=0;
+    const unsigned text=g_wifiNotEnabled?kTxtNoPhone:statusText(buf,running);
     g_phoneKind=strstr(buf,"kind=carplay")?2:strstr(buf,"kind=android")?1:0;
     // 2026-11-24: a setting change started nbt_decoder again, its picture comes back only after a reboot ("Restart
     // system" below on the same page)
@@ -1481,7 +1484,9 @@ public:
         char step[160],line1[96],line2[96];
         step[0]=0;
         if(text==kTxtUsbNotEnabled){
-            snprintf(step,sizeof(step),"USB found: enable in Settings > Connections > Wired");
+            snprintf(step,sizeof(step),"Phone on USB: press OPTION > Settings > Connections > Wired");
+        }else if(g_wifiNotEnabled){
+            snprintf(step,sizeof(step),"Wi-Fi stick ready: press OPTION > Settings > Connections > Wireless");
         }else if(text==kTxtRunning||text==kTxtStarting){
             int fd=open(kStepFile,O_RDONLY);
             if(fd>=0){
