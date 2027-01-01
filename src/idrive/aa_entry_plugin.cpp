@@ -319,8 +319,11 @@ enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplu
        kTxtReboot=46,
        kTxtTitleAny=1, kTxtTitleCarPlay=57, kTxtTitleAndroid=58,
        kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61,
-       kTxtUsbNotEnabled=305 };
-// By the phone that is connected (user 2026-11-28): the page titles (model 759, TargetPoll) and the "Listen to ..."
+       kTxtUsbNotEnabled=305,
+       // the page title (model 759) with six leading spaces: the MINI theme's arc crosses the plain title (issue #14)
+       kTxtPageTitleAny=400, kTxtPageTitleCarPlay=401, kTxtPageTitleAndroid=402 };
+// By the phone that is connected (user 2026-11-28): the page titles (model 759, TargetPoll; padded ids 400..402 so the
+// MINI arc does not cross them) and the "Listen to ..."
 // checkbox (model 757, showModels). Not the entry button (model 3, stays "CarPlay / Android Auto"): with the entry
 // button's model changed at run time, iDrive ignored every focus event of ours after a boot until the app had been
 // entered by hand (car 2026-11-28: start at boot, long BACK).
@@ -2163,7 +2166,7 @@ void TargetPoll::run() {
     if(e->behindOffMs&&now_ms()>=e->behindOffMs)e->behind(false);   // the driver's own way out (Checker), or our page has the focus again
     oeSyncRowLabel(g_phoneKind);
     {
-        const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
+        const unsigned title=g_phoneKind==2?kTxtPageTitleCarPlay:g_phoneKind==1?kTxtPageTitleAndroid:kTxtPageTitleAny;
         if(title!=e->shownTitle){
             if(!e->shownTitle&&!g_seeThrough){   // BMW's page: the lines to the right of its left side, each in its row (with an
                                                  // x of ours iDrive doesn't put them under each other any more)
