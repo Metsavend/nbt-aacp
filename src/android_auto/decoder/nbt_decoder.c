@@ -1241,6 +1241,7 @@ static struct {
     int fps_in;   /* the frame rate overlay is in the frame */
     int notice_in;/* the stability notice is in the frame */
     int cur_in;   /* the touchpad cursor is in the picture (cursor_policy; never kept in the frame) */
+    int grid_in;  /* WebUI Display Pixel & Edge Test Grid overlay is active */
     int live;     /* the frame is in the mixer (uploaded, not aborted) */
     int upload;   /* the frame changed */
 } g_sub;
@@ -1390,7 +1391,7 @@ static int g_sub_mixer;   /* the stream has our mixer with a layer */
 
 static int panel_possible(int w, int out_h)
 {
-    return g_opt.width >= PANEL_X + PANEL_W && w == g_opt.width && out_h == g_opt.height;
+    return g_opt.width >= PANEL_X + PANEL_W && w >= 1280 && out_h >= 480;
 }
 
 static void sub_mixer(int w, int h, int buf_w, int out_h)
@@ -1441,7 +1442,7 @@ static void panel_geometry(void)
     g_panel.w = g_panel.paged ? PANEL_PAGED_W : PANEL_W;
     g_panel.h = g_panel.paged ? PANEL_PAGED_H : PANEL_H;
     {   /* clear of the navigation bar (g_lay); decoder.panelx / decoder.panely win when they exist */
-        const int fw = g_opt.width, edge = 21;   /* 21 px from the right edge, as always */
+        const int fw = g_car.buf_w > 0 ? g_car.buf_w : g_opt.width, edge = 21;   /* 21 px from the right edge, as always */
         int x = g_lay.left ? edge : fw - edge - g_panel.w, y = PANEL_Y;
         if (g_lay.left != g_lay.right) {   /* the bar runs down the chosen side: next to it, partly into its width */
             const int in = g_lay.bar > ALT_TRIP_INTO_BAR ? g_lay.bar - ALT_TRIP_INTO_BAR : 0;
@@ -1505,7 +1506,7 @@ static void panel_open(void)
     g_panel.ok = 0;
     g_panel.shown = 0;
     g_sub_live = g_sub_failed = 0;
-    g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = g_sub.live = g_sub.upload = 0;
+    g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = g_sub.grid_in = g_sub.live = g_sub.upload = 0;
     g_fps.on = 0;
     g_fps.at = 0;
     g_fps.value = -1;
@@ -1694,7 +1695,7 @@ static void sub_commit(void)
     if (!g_sub.upload)
         return;
     g_sub.upload = 0;
-    if (!g_sub.box_in && !g_sub.vol_in && !g_sub.fps_in && !g_sub.notice_in && !g_sub.cur_in) {
+    if (!g_sub.box_in && !g_sub.vol_in && !g_sub.fps_in && !g_sub.notice_in && !g_sub.cur_in && !g_sub.grid_in) {
         if (g_sub.live) {
             g_sub.live = g_sub_live = 0;
             const int nvl = nv_lock();
@@ -3089,19 +3090,271 @@ static void settings_poll(long long now)
  * there); put into the picture only while Android Auto's window is shown, it hides and shows with that window by
  * itself (it is part of the window's picture); /fs/ram3/nbt-aa-panel-off ("Show info overlay") hides it. The volume popup:
  * vol_policy. One upload for both. */
+/* ---- Display Pixel & Edge Test Grid (WebUI > Settings > Display) ----------------------------------------------------- */
+#define DISPLAY_GRID_FILE "/fs/ram3/nbt-display-grid"
+enum { DISPLAY_GRID_TTL_S = 300 };
+
+static void grid_px(int x, int y, uint8_t v)
+{
+    if (x >= 0 && x < g_sub.fw && y >= 0 && y < g_sub.fh)
+        g_sub.frame[(size_t)y * g_sub.fw + x] = v;
+}
+
+static void grid_rect(int x, int y, int w, int h, uint8_t v)
+{
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c)
+            grid_px(x + c, y + r, v);
+}
+
+/* Compact 5x7 uppercase/digit font for crisp 1:1 pixel coordinates on any screen */
+static const uint8_t* grid_glyph(char ch)
+{
+    static const uint8_t digits[10][7] = {
+        {0x0e,0x11,0x13,0x15,0x19,0x11,0x0e}, /* 0 */
+        {0x04,0x0c,0x04,0x04,0x04,0x04,0x0e}, /* 1 */
+        {0x0e,0x11,0x01,0x02,0x04,0x08,0x1f}, /* 2 */
+        {0x1f,0x02,0x04,0x02,0x01,0x11,0x0e}, /* 3 */
+        {0x02,0x06,0x0a,0x12,0x1f,0x02,0x02}, /* 4 */
+        {0x1f,0x10,0x1e,0x01,0x01,0x11,0x0e}, /* 5 */
+        {0x06,0x08,0x10,0x1e,0x11,0x11,0x0e}, /* 6 */
+        {0x1f,0x01,0x02,0x04,0x08,0x08,0x08}, /* 7 */
+        {0x0e,0x11,0x11,0x0e,0x11,0x11,0x0e}, /* 8 */
+        {0x0e,0x11,0x11,0x0f,0x01,0x02,0x0c}, /* 9 */
+    };
+    static const uint8_t letters[26][7] = {
+        {0x0e,0x11,0x11,0x1f,0x11,0x11,0x11}, /* A */
+        {0x1e,0x11,0x11,0x1e,0x11,0x11,0x1e}, /* B */
+        {0x0e,0x11,0x10,0x10,0x10,0x11,0x0e}, /* C */
+        {0x1c,0x12,0x11,0x11,0x11,0x12,0x1c}, /* D */
+        {0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f}, /* E */
+        {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10}, /* F */
+        {0x0e,0x11,0x10,0x17,0x11,0x11,0x0f}, /* G */
+        {0x11,0x11,0x11,0x1f,0x11,0x11,0x11}, /* H */
+        {0x0e,0x04,0x04,0x04,0x04,0x04,0x0e}, /* I */
+        {0x07,0x02,0x02,0x02,0x02,0x12,0x0c}, /* J */
+        {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, /* K */
+        {0x10,0x10,0x10,0x10,0x10,0x10,0x1f}, /* L */
+        {0x11,0x1b,0x15,0x15,0x11,0x11,0x11}, /* M */
+        {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, /* N */
+        {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e}, /* O */
+        {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}, /* P */
+        {0x0e,0x11,0x11,0x11,0x15,0x12,0x0d}, /* Q */
+        {0x1e,0x11,0x11,0x1e,0x14,0x12,0x11}, /* R */
+        {0x0f,0x10,0x10,0x0e,0x01,0x01,0x1e}, /* S */
+        {0x1f,0x04,0x04,0x04,0x04,0x04,0x04}, /* T */
+        {0x11,0x11,0x11,0x11,0x11,0x11,0x0e}, /* U */
+        {0x11,0x11,0x11,0x11,0x11,0x0a,0x04}, /* V */
+        {0x11,0x11,0x11,0x15,0x15,0x15,0x0a}, /* W */
+        {0x11,0x11,0x0a,0x04,0x0a,0x11,0x11}, /* X */
+        {0x11,0x11,0x0a,0x04,0x04,0x04,0x04}, /* Y */
+        {0x1f,0x01,0x02,0x04,0x08,0x10,0x1f}, /* Z */
+    };
+    static const uint8_t comma[7] = {0x00,0x00,0x00,0x00,0x00,0x06,0x04};
+    static const uint8_t colon[7] = {0x00,0x04,0x04,0x00,0x04,0x04,0x00};
+    static const uint8_t dash[7]  = {0x00,0x00,0x00,0x1f,0x00,0x00,0x00};
+    static const uint8_t eq[7]    = {0x00,0x00,0x1f,0x00,0x1f,0x00,0x00};
+    static const uint8_t slash[7] = {0x01,0x02,0x02,0x04,0x08,0x08,0x10};
+    static const uint8_t pipe[7]  = {0x04,0x04,0x04,0x04,0x04,0x04,0x04};
+    static const uint8_t lparen[7]= {0x02,0x04,0x08,0x08,0x08,0x04,0x02};
+    static const uint8_t rparen[7]= {0x08,0x04,0x02,0x02,0x02,0x04,0x08};
+    static const uint8_t dot[7]   = {0x00,0x00,0x00,0x00,0x00,0x0c,0x0c};
+    static const uint8_t blank[7] = {0,0,0,0,0,0,0};
+    if (ch >= '0' && ch <= '9') return digits[ch - '0'];
+    if (ch >= 'A' && ch <= 'Z') return letters[ch - 'A'];
+    if (ch >= 'a' && ch <= 'z') return letters[ch - 'a'];
+    if (ch == ',') return comma;
+    if (ch == ':') return colon;
+    if (ch == '-') return dash;
+    if (ch == '=') return eq;
+    if (ch == '/') return slash;
+    if (ch == '|') return pipe;
+    if (ch == '(') return lparen;
+    if (ch == ')') return rparen;
+    if (ch == '.') return dot;
+    return blank;
+}
+
+static void grid_text(int x, int y, int scale, const char* s, uint8_t fg, uint8_t bg)
+{
+    const int len = (int)strlen(s);
+    const int tw = len * 6 * scale + 4;
+    const int th = 7 * scale + 4;
+    if (bg)
+        grid_rect(x - 2, y - 2, tw, th, bg);
+    for (int i = 0; i < len; ++i) {
+        const uint8_t* g = grid_glyph(s[i]);
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < 5; ++c) {
+                if (g[r] & (1 << (4 - c)))
+                    grid_rect(x + (i * 6 + c) * scale, y + r * scale, scale, scale, fg);
+            }
+        }
+    }
+}
+
+static void grid_draw(void)
+{
+    const int fw = g_sub.fw, fh = g_sub.fh;
+    const uint8_t fg = (uint8_t)(15 << 4 | VOL_PALE);   /* solid bright white */
+    const uint8_t bg = (uint8_t)(12 << 4 | VOL_DARK);   /* translucent dark backing */
+    const uint8_t dim = (uint8_t)(11 << 4 | VOL_EDGE);  /* medium grey guide lines */
+    char buf[96];
+
+    memset(g_sub.frame, 0, (size_t)fw * fh);
+
+    /* Outer edge frame: 2 px dark halo + 2 px bright white right at 0..fw-1 / 0..fh-1 */
+    grid_rect(0, 0, fw, 4, bg);
+    grid_rect(0, fh - 4, fw, 4, bg);
+    grid_rect(0, 0, 4, fh, bg);
+    grid_rect(fw - 4, 0, 4, fh, bg);
+    grid_rect(0, 0, fw, 2, fg);
+    grid_rect(0, fh - 2, fw, 2, fg);
+    grid_rect(0, 0, 2, fh, fg);
+    grid_rect(fw - 2, 0, 2, fh, fg);
+
+    /* Corner L-brackets (28 px) */
+    grid_rect(2, 2, 28, 3, fg);         grid_rect(2, 2, 3, 28, fg);
+    grid_rect(fw - 30, 2, 28, 3, fg);   grid_rect(fw - 5, 2, 3, 28, fg);
+    grid_rect(2, fh - 5, 28, 3, fg);    grid_rect(2, fh - 30, 3, 28, fg);
+    grid_rect(fw - 30, fh - 5, 28, 3, fg); grid_rect(fw - 5, fh - 30, 3, 28, fg);
+
+    /* Ruler ticks every 50 px, exact pixel numbers every 100 px (mapped to window coords) */
+    for (int x = 50; x < fw - 20; x += 50) {
+        const int major = (x % 100) == 0;
+        const int len = major ? 16 : 9;
+        grid_rect(x - 1, 2, 3, len, bg);
+        grid_rect(x, 2, 1, len, fg);
+        grid_rect(x - 1, fh - 2 - len, 3, len, bg);
+        grid_rect(x, fh - 2 - len, 1, len, fg);
+        if (major && x >= 100 && x <= fw - 80) {
+            const int wx = (g_opt.width == fw) ? x : (x * g_opt.width + fw / 2) / fw;
+            snprintf(buf, sizeof(buf), "%d", wx);
+            const int lx = x - ((int)strlen(buf) * 6) / 2;
+            grid_text(lx, 21, 1, buf, fg, bg);
+            grid_text(lx, fh - 29, 1, buf, fg, bg);
+        }
+    }
+    for (int y = 50; y < fh - 20; y += 50) {
+        const int major = (y % 100) == 0;
+        const int len = major ? 16 : 9;
+        grid_rect(2, y - 1, len, 3, bg);
+        grid_rect(2, y, len, 1, fg);
+        grid_rect(fw - 2 - len, y - 1, len, 3, bg);
+        grid_rect(fw - 2 - len, y, len, 1, fg);
+        if (major && y >= 100 && y <= fh - 60) {
+            const int wy = (g_opt.height == fh) ? y : (y * g_opt.height + fh / 2) / fh;
+            snprintf(buf, sizeof(buf), "%d", wy);
+            grid_text(21, y - 3, 1, buf, fg, bg);
+            grid_text(fw - 21 - (int)strlen(buf) * 6, y - 3, 1, buf, fg, bg);
+        }
+    }
+
+    /* 40 px side safe-margin dashed lines (MINI curved corners / bezel check) */
+    for (int y = 36; y < fh - 36; y += 12) {
+        grid_rect(40, y, 1, 6, dim);
+        grid_rect(fw - 41, y, 1, 6, dim);
+    }
+    grid_text(44, 42, 1, "40", fg, bg);
+    grid_text(fw - 58, 42, 1, "40", fg, bg);
+
+    /* Center crosshair + true 1:1 aspect-ratio circle (r = fh/3) */
+    const int cx = fw / 2, cy = fh / 2;
+    const int rad = fh / 3;
+    for (int x = cx - rad - 24; x <= cx + rad + 24; x += 4)
+        grid_rect(x, cy, 2, 1, dim);
+    for (int y = cy - rad - 24; y <= cy + rad + 24; y += 4)
+        grid_rect(cx, y, 1, 2, dim);
+    for (int deg = 0; deg < 720; ++deg) {
+        const double a = (double)deg * 3.14159265358979 / 360.0;
+        const int px = cx + (int)(cos(a) * rad + (cos(a) >= 0 ? 0.5 : -0.5));
+        const int py = cy + (int)(sin(a) * rad + (sin(a) >= 0 ? 0.5 : -0.5));
+        grid_rect(px - 1, py - 1, 3, 3, bg);
+        grid_px(px, py, fg);
+        grid_px(px + 1, py, fg);
+        grid_px(px, py + 1, fg);
+    }
+
+    /* 4 corner coordinate labels */
+    grid_text(8, 8, 2, "0,0", fg, bg);
+    snprintf(buf, sizeof(buf), "%d,0", g_opt.width - 1);
+    grid_text(fw - 8 - (int)strlen(buf) * 12, 8, 2, buf, fg, bg);
+    snprintf(buf, sizeof(buf), "0,%d", g_opt.height - 1);
+    grid_text(8, fh - 22, 2, buf, fg, bg);
+    snprintf(buf, sizeof(buf), "%d,%d", g_opt.width - 1, g_opt.height - 1);
+    grid_text(fw - 8 - (int)strlen(buf) * 12, fh - 22, 2, buf, fg, bg);
+
+    /* Center telemetry banner */
+    const int need_reboot = (g_opt.width != fw || g_opt.height != fh);
+    snprintf(buf, sizeof(buf), "WIN %dX%d  BUF %dX%d%s", g_opt.width, g_opt.height, fw, fh,
+             need_reboot ? " (REBOOT 1:1)" : " (1:1 NATIVE)");
+    grid_text(cx - (int)strlen(buf) * 6, cy - 22, 2, buf, fg, bg);
+    snprintf(buf, sizeof(buf), "CIRCLE = 1:1 ASPECT CHECK  |  EDGE = EXACT PX");
+    grid_text(cx - (int)strlen(buf) * 3, cy + 8, 1, buf, fg, bg);
+    snprintf(buf, sizeof(buf), "HIDE IN WEBUI > DISPLAY (AUTO-OFF 5M)");
+    grid_text(cx - (int)strlen(buf) * 3, cy + 22, 1, buf, fg, bg);
+
+    g_sub.upload = 1;
+}
+
+static void grid_policy(void)
+{
+    static int last_w, last_h, last_fw, last_fh;
+    struct stat st;
+    int want = 0;
+    if (stat(DISPLAY_GRID_FILE, &st) == 0) {
+        if (time(0) - st.st_mtime <= DISPLAY_GRID_TTL_S)
+            want = 1;
+        else
+            unlink(DISPLAY_GRID_FILE);
+    }
+    if (want && g_win.shown == 1) {
+        if (!g_sub.grid_in || last_w != g_opt.width || last_h != g_opt.height || last_fw != g_sub.fw || last_fh != g_sub.fh) {
+            if (g_vol_palette) {
+                g_vol_palette = 0;
+                vol_palette_send();
+            }
+            g_sub.grid_in = 1;
+            last_w = g_opt.width;
+            last_h = g_opt.height;
+            last_fw = g_sub.fw;
+            last_fh = g_sub.fh;
+            grid_draw();
+            say("display: pixel test grid shown (%dx%d, buf %dx%d)", g_opt.width, g_opt.height, g_sub.fw, g_sub.fh);
+        }
+    } else if (g_sub.grid_in) {
+        g_sub.grid_in = 0;
+        memset(g_sub.frame, 0, (size_t)g_sub.fw * g_sub.fh);
+        g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = 0;
+        g_sub.dirty = 1;
+        g_sub.upload = 1;
+        say("display: pixel test grid hidden");
+    }
+}
+
 static void panel_policy(void)
 {
     if (!g_panel.ok)
         return;
     if (g_sub_failed) {   /* the picture first: nothing more in it for the rest of this program */
         say("panel: VideoRenderFrame failed with the subpicture in the picture, box, volume and notice off");
-        g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = 0;
+        g_sub.box_in = g_sub.vol_in = g_sub.fps_in = g_sub.notice_in = g_sub.cur_in = g_sub.grid_in = 0;
         g_sub.upload = 1;
         sub_commit();
         g_panel.ok = 0;
         return;
     }
     const long long now = now_ms();
+    grid_policy();
+    if (g_sub.grid_in) {
+        if (now >= g_panel.text_at) {
+            g_panel.text_at = now + 1000;
+            settings_poll(now);
+            grid_policy();
+        }
+        sub_commit();
+        return;
+    }
     const int want = access(PANEL_OFF_FILE, F_OK) != 0;
     if (g_panel.pages == 2) {   /* another page (page 2 file): drawn and uploaded at once */
         const int page = access(PANEL_PAGE2_FILE, F_OK) == 0 ? 2 : 1;

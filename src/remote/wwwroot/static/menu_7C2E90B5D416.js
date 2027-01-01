@@ -38,7 +38,7 @@ async function Menu_Disp_Post(url, body) {
 function Menu_Disp_Render(force) {
     const trialBox = document.getElementById("menuDispTrial");
     const card = document.getElementById("menuDispCard");
-    const sig = menu_page + "|" + (menu_disp ? (menu_disp.preset + "|" + menu_disp.trial + "|" + menu_disp.prev + "|" + menu_disp.split) : "null") + "|" + menu_disp_saved_note;
+    const sig = menu_page + "|" + (menu_disp ? (menu_disp.preset + "|" + menu_disp.trial + "|" + menu_disp.prev + "|" + menu_disp.split + "|" + menu_disp.grid) : "null") + "|" + menu_disp_saved_note;
     if (!force && sig === menu_disp_sig) return;
     menu_disp_sig = sig;
     if (menu_disp_tick) { clearInterval(menu_disp_tick); menu_disp_tick = null; }
@@ -151,6 +151,23 @@ function Menu_Disp_Render(force) {
         list.append(btn);
     });
     card.append(list);
+    const testBar = document.createElement("div");
+    testBar.className = "card-body border-top d-flex flex-wrap align-items-center justify-content-between gap-2 py-2";
+    const testInfo = document.createElement("div");
+    testInfo.className = "small";
+    testInfo.innerHTML = '<strong><i class="fa-solid fa-ruler-combined me-1"></i>Pixel &amp; Edge Calibration Grid</strong><div class="text-secondary">Shows exact corner px, 100 px edge rulers, 40 px bezel margins &amp; a 1:1 circle on the live CarPlay/AA screen.</div>';
+    const gridBtn = document.createElement("button");
+    gridBtn.type = "button";
+    gridBtn.className = menu_disp.grid ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-primary";
+    gridBtn.innerHTML = menu_disp.grid
+        ? '<i class="fa-solid fa-eye-slash me-1"></i>Hide Test Grid'
+        : '<i class="fa-solid fa-border-all me-1"></i>Show Pixel Test Grid';
+    gridBtn.addEventListener("click", async () => {
+        gridBtn.disabled = true;
+        await Menu_Disp_Post("/display/grid", { on: menu_disp.grid ? "0" : "1" });
+    });
+    testBar.append(testInfo, gridBtn);
+    card.append(testBar);
     const ftr = document.createElement("div");
     ftr.className = "card-footer small text-secondary";
     ftr.textContent = "Safe test mode: switches live in ~2s and auto-reverts after 30s if not confirmed. HU_NBT LVDS hardware max is 1600\u00d7600 (2560\u00d7720 panels scale from 1600\u00d7600 or 1280\u00d7480).";

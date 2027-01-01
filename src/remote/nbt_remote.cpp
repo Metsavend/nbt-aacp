@@ -1702,6 +1702,7 @@ bool rmTree(const Str& path) {
 #define DISPLAY_TRIAL_FILE  RAM3 "nbt-display-trial"
 #define DISPLAY_PREV_FILE   RAM3 "nbt-display-prev"
 #define DISPLAY_RELOAD_FILE RAM3 "nbt-display-reload"
+#define DISPLAY_GRID_FILE   RAM3 "nbt-display-grid"
 
 static bool validDisplayPreset(const Str& p) {
     return p == "1280x480" || p == "1280x480_uw" ||
@@ -1751,6 +1752,16 @@ static void displayRevertNow(const char* why) {
     say("display: reverted to %s (%s)", prev.c_str(), why);
 }
 
+static bool displayGridActive() {
+    struct stat st;
+    if (stat(DISPLAY_GRID_FILE, &st) != 0) return false;
+    if (time(NULL) - st.st_mtime > 300) {
+        unlink(DISPLAY_GRID_FILE);
+        return false;
+    }
+    return true;
+}
+
 static Str displayResolutionJson() {
     long long exp = displayTrialExpire();
     const long long now = (long long)time(NULL);
@@ -1771,7 +1782,8 @@ static Str displayResolutionJson() {
            ",\"trial\":" + (rem > 0 ? "true" : "false") +
            ",\"remaining\":" + num(rem) +
            ",\"prev\":" + web::Json::quote(prev) +
-           ",\"split\":" + (split ? "true" : "false") + "}";
+           ",\"split\":" + (split ? "true" : "false") +
+           ",\"grid\":" + (displayGridActive() ? "true" : "false") + "}";
 }
 
 void post(Conn* c, const web::Request& r) {
@@ -1859,6 +1871,16 @@ void post(Conn* c, const web::Request& r) {
         respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
     } else if (r.path == "/display/revert") {
         displayRevertNow("user clicked revert");
+        respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
+    } else if (r.path == "/display/grid") {
+        const bool on = f["on"] == "1";
+        if (on) {
+            writeFile(DISPLAY_GRID_FILE, "1\n");
+            say("display: %s enabled pixel test grid", c->peer.c_str());
+        } else {
+            unlink(DISPLAY_GRID_FILE);
+            say("display: %s disabled pixel test grid", c->peer.c_str());
+        }
         respond(c, 200, "OK", "application/json", displayResolutionJson(), "Cache-Control: no-store\r\n");
     } else if (r.path == "/menu") {              // a control of the plugin's menu: its action, its value
         const menu::Did did = menu::act((unsigned)strtoul(f["action"].c_str(), 0, 10), atoi(f["value"].c_str()), f["live"] == "1", slotInUse());
