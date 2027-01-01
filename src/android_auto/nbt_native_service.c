@@ -2020,6 +2020,7 @@ int main(int argc, char** argv)
 
     /* ---- one Android Auto session per loop pass ---- */
     int mirror_relay = 0;
+    long long mirror_grace_until = 0;
     while (!stopping && alive(&lease)) {
         const int held = alive(&carplay) && !mirror_relay;   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
         if (mirror_active()) {
@@ -2065,7 +2066,12 @@ int main(int argc, char** argv)
             mirror_relay = 0;
         }
         unlink(NBT_MIRROR_READY);
-        btlink_up();
+        if (ms() >= mirror_grace_until) {
+            mirror_grace_until = 0;
+            btlink_up();
+        } else {
+            btlink_passive();
+        }
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
         if (gate && access(HMI_REQUEST_FILE, F_OK)) {
@@ -2078,7 +2084,7 @@ int main(int argc, char** argv)
         /* Local wireless mode: the stick or the own module, and no phone or board (which come first) */
         if (g_local_wifi && local_source(type)) {
             const int onboard = g_onboard;
-            const int wifi_aa = access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
+            const int wifi_aa = ms() >= mirror_grace_until && access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
             int aa_came = 0, waited = 0;   /* waited: nbt_carplay has said that it waits */
             sess_bt[0] = '\0';
             if (wifi_aa) {   /* whose phone (nbt_btlink): before oneplus_native removes the file */
@@ -2128,10 +2134,14 @@ int main(int argc, char** argv)
                 capture = spawn(args, 0, logname);
                 report("running", session);
                 next_poll = ms() + 2000;
+                int mirror_yield = 0;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
                     if (mirror_active()) {
                         printf("[native] screen mirror started: yielding local wireless AA session %u\n", session);
+                        mirror_yield = 1;
+                        mirror_grace_until = ms() + 8000;
+                        btlink_passive();
                         break;
                     }
                     if (sess_bt[0] && !nbt_bt_on(NBT_BT_DIR, sess_bt)) {
@@ -2160,7 +2170,7 @@ int main(int argc, char** argv)
                 report("draining", session);
                 end(&capture);
                 unlink(NBT_AA_PHONE);
-                if (!stopping && !mirror_active())
+                if (!stopping && !mirror_yield && !mirror_active())
                     sleep(2);
                 continue;
             }
@@ -2197,6 +2207,7 @@ int main(int argc, char** argv)
                     if (!mirror_was) {
                         printf("[native] screen mirror active: keeping nbt_carplay alive as 192.168.105.1 Wi-Fi relay (session %u)\n", session);
                         mirror_was = 1;
+                        mirror_grace_until = 0;
                     }
                     btlink_passive();
                     if (dmode && decoder_ready(&ndec, ndargv, session)) {
@@ -2216,7 +2227,11 @@ int main(int argc, char** argv)
                     btlink_up();
                     printf("[native] screen mirror ended: resuming wireless wait (session %u)\n", session);
                 }
-                if (access(NBT_AA_PHONE, F_OK) == 0) {   /* nbt_btlink makes it only while nbt_carplay waits */
+                if (mirror_grace_until && ms() >= mirror_grace_until) {
+                    mirror_grace_until = 0;
+                    btlink_up();
+                }
+                if (ms() >= mirror_grace_until && access(NBT_AA_PHONE, F_OK) == 0) {   /* nbt_btlink makes it only while nbt_carplay waits */
                     printf("[native] local wireless: a phone asked for Android Auto: it instead of CarPlay\n");
                     aa_came = 1;
                     break;
