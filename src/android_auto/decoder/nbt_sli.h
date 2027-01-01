@@ -1168,7 +1168,7 @@ static void sli_track(int speed, int alert, long long now)
             if (!g_sli.limit)
                 g_sli.seen = now;
         }
-    } else if (now - g_sli.seen > 9000)
+    } else if (now - g_sli.seen > 4500)
         g_sli.limit = g_sli.cand = g_sli.hits = 0;
     if (speed > 0 && sli_pulse_read && sli_overspeed_alert)
         g_sli.pulse_until = now + 4000;

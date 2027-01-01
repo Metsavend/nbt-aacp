@@ -288,17 +288,17 @@ static void test_sli_track(void)
     check("track: first 130 pending", g_sli.limit == 90 && g_sli.cand == 130 && g_sli.hits == 1);
     sli_track(130, 0, 3250);
     check("track: second 130 switches limit", g_sli.limit == 130 && g_sli.hits == 2);
-    /* Holds for 9 s, clears after > 9 s without reading */
-    sli_track(0, 0, 12000);
-    check("track: holds within 9 s", g_sli.limit == 130);
-    sli_track(0, 0, 12251);
-    check("track: clears after 9 s", g_sli.limit == 0);
+    /* Holds for 4.5 s, clears after > 4.5 s without reading */
+    sli_track(0, 0, 7500);
+    check("track: holds within 4.5 s", g_sli.limit == 130);
+    sli_track(0, 0, 7751);
+    check("track: clears after 4.5 s", g_sli.limit == 0);
     /* One read with none shown and then nothing: no longer waited for (the reader looks every 150 ms until then) */
     sli_track(50, 0, 13000);
-    sli_track(0, 0, 21900);
-    check("track: waits 9 s for the second read", g_sli.limit == 0 && g_sli.hits == 1);
-    sli_track(0, 0, 22001);
-    check("track: a single read is forgotten after 9 s", g_sli.limit == 0 && g_sli.hits == 0);
+    sli_track(0, 0, 17400);
+    check("track: waits 4.5 s for the second read", g_sli.limit == 0 && g_sli.hits == 1);
+    sli_track(0, 0, 17501);
+    check("track: a single read is forgotten after 4.5 s", g_sli.limit == 0 && g_sli.hits == 0);
 }
 
 /* the alert with Waze's pulse (owner 2026-12-19): on with a read of the pulse, held 4 s after the last one */

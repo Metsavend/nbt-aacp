@@ -212,6 +212,9 @@ Tune6wa g_tune = kTuneDefault;
 // does not fit its 34 px column (x 14..48). Without the keys: the built-in values below (r 14 at x 33 touched the arrow).
 double g_cHudSignX = 33, g_cHudSignY = 103, g_cHudSignR = 14;
 double g_cHudAlertX = 33, g_cHudAlertY = 74, g_cHudAlertR = 12.2;
+// mirror HUD badges (kOnMirror / hud-6wa-05, e.g. MINI F56 #18): "mhud-sign-pos=X,Y,R" & "mhud-alert-pos=X,Y,R"
+double g_mHudSignX = 18, g_mHudSignY = 49, g_mHudSignR = 16;
+double g_mHudAlertX = 102, g_mHudAlertY = 49, g_mHudAlertR = 12;
 bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
 double g_tuneExtra = 1;  // ... times this: a sharp turn's near view at 95 % (owner 2026-12-19: a little big)
 void writeLayout(bool saved) {
@@ -238,6 +241,8 @@ void readTune() {
     Tune6wa t = kTuneDefault;
     g_cHudSignX = 33; g_cHudSignY = 103; g_cHudSignR = 14;   // the colour HUD's badges: back to the built-in values, then the file's keys
     g_cHudAlertX = 33; g_cHudAlertY = 74; g_cHudAlertR = 12.2;
+    g_mHudSignX = 18; g_mHudSignY = 49; g_mHudSignR = 16;
+    g_mHudAlertX = 102; g_mHudAlertY = 49; g_mHudAlertR = 12;
     t.version = g_tune.version + 1;
     t.text = b;
     double v1, v2, v3;
@@ -249,6 +254,8 @@ void readTune() {
     if ((p = strstr(b, "alert=")) != 0 && sscanf(p + 6, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.alertX = v1; t.alertY = v2; t.alertR = v3; }
     if ((p = strstr(b, "chud-sign-pos=")) != 0 && sscanf(p + 14, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudSignX = v1; g_cHudSignY = v2; g_cHudSignR = v3; }
     if ((p = strstr(b, "chud-alert-pos=")) != 0 && sscanf(p + 15, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_cHudAlertX = v1; g_cHudAlertY = v2; g_cHudAlertR = v3; }
+    if ((p = strstr(b, "mhud-sign-pos=")) != 0 && sscanf(p + 14, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_mHudSignX = v1; g_mHudSignY = v2; g_mHudSignR = v3; }
+    if ((p = strstr(b, "mhud-alert-pos=")) != 0 && sscanf(p + 15, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { g_mHudAlertX = v1; g_mHudAlertY = v2; g_mHudAlertR = v3; }
     if ((p = strstr(b, "lane=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.laneDx = v1; t.laneDy = v2; if (v3 >= 30 && v3 <= 150) t.laneScale = v3 / 100.0; }
     if ((p = strstr(b, "lane-dx=")) != 0) t.laneDx = atof(p + 8);
     else if ((p = strstr(b, "lane_dx=")) != 0) t.laneDx = atof(p + 8);
@@ -1768,8 +1775,8 @@ void badges(BadgePlace at, int limit, bool alert) {
         }
         g_tuneXf = xf;
     } else if (at == kOnMirror) {
-        if (limit > 0) vectorSign(18, 49, 16, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
-        if (alert) vectorAlert(102, 49, 12, false, k6waRed, k6waBlack, k6waWhite);
+        if (limit > 0 && g_mHudSignR > 0) vectorSign(g_mHudSignX, g_mHudSignY, g_mHudSignR, limit, false, k6waRed, k6waBlack, k6waWhite, 24, 0.19);
+        if (alert && g_mHudAlertR > 0) vectorAlert(g_mHudAlertX, g_mHudAlertY, g_mHudAlertR, false, k6waRed, k6waBlack, k6waWhite);
     } else {   // y: above a lane row; the colour HUD's own position (chud-sign-pos / chud-alert-pos), r 0 hides it
         const bool signShown = limit > 0 && g_cHudSignR > 0;
         if (signShown) vectorSign(g_cHudSignX, g_cHudSignY, g_cHudSignR, limit, true);
@@ -3231,7 +3238,7 @@ int main(int argc, char** argv) {
                     visible(layout.area, false);
                     if (g_guidanceSent) guidanceOver();
                 } else {   // as BMW's controller (0x8509544): the TopFrame off first, then the fields emptied
-                    visible(kArea, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
+                    visible(kArea, false); visible(kDraw, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     clearInst(kSymbol); visible(kSymbol, false);
                     if (drawnKind != gv::kFar) { clearInst(kGvArrow); visible(kGvArrow, false); }
@@ -3239,6 +3246,7 @@ int main(int argc, char** argv) {
                 }
             } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
             shown = false;
+            drawn = -1000; hudLimit = 0; hudAlert = false; shownShield.clear(); shownHudShield.clear();
         }
         sceneFlush(nowMs());
         csim::setMeta(g_6wa ? (g_wide6wa ? "6wa_wide" : g_small6wa ? "6wa_small" : "6wa_hud") : "6wb",
@@ -3254,7 +3262,7 @@ int main(int argc, char** argv) {
             visible(layout.area, false);
             if (g_guidanceSent) guidanceOver();
         } else {
-            visible(kArea, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
+            visible(kArea, false); visible(kDraw, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
             visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
             clearInst(kSymbol); visible(kSymbol, false);
             if (drawnKind != gv::kFar) { clearInst(kGvArrow); visible(kGvArrow, false); }
