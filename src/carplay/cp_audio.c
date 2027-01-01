@@ -1675,6 +1675,8 @@ static int car_source(void);
 static int main_wanted(void)
 {
     int src;
+    if (access("/fs/ram3/nbt-mirror-active", F_OK) == 0)
+        return 0;
     if (!g_main.multich)
         return 1;
     src = car_source();
@@ -1720,6 +1722,22 @@ static void* main_thread(void* arg)
                 g_media_cut = 0;
                 pthread_mutex_unlock(&g_m);
                 say("audio: main output closed (another car source active)");
+            }
+        }
+        if (!g_main.multich && now >= next_want) {
+            const int mirror = access("/fs/ram3/nbt-mirror-active", F_OK) == 0;
+            next_want = now + 50;
+            if (mirror && g_main.h) {
+                flag_clear(OUT_OPEN_FLAG);
+                out_close(&g_main);
+                say("audio: main output closed (screen mirror active)");
+            } else if (!mirror && !g_main.h && now >= retry_open) {
+                if (out_open(&g_main) == 0) {
+                    flag_set(OUT_OPEN_FLAG, g_main.endpoint);
+                    say("audio: main output reopened after screen mirror");
+                } else {
+                    retry_open = now + 250;
+                }
             }
         }
         if (g_main.h) {

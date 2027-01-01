@@ -2041,7 +2041,7 @@ int main(int argc, char** argv)
             if (alive(&wifi) || (g_local_wifi && local_source(find_phone(&bus, &device)))) {
                 nbt_wifi_up(&wifi);
                 if (g_local_wifi && !alive(&carplay)) {
-                    char* rargs[] = {"./nbt_carplay", "--wireless-local", "--fifo", "none", 0};
+                    char* rargs[] = {"./nbt_carplay", "--wireless-local", "--fifo", "none", "--no-audio", 0};
                     setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
                     carplay = spawn(rargs, 0, "carplay-mirror.log");
                     setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);

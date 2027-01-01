@@ -51,12 +51,14 @@
 #include <sys/wait.h>
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <time.h>
@@ -1044,6 +1046,7 @@ struct Conn {
     bool sound;               // ws /sound: it only listens
     bool mic;                 // ws /mic: its page sends its microphone
     bool mirror;              // Upgrade: nbt-mirror (/mirror): raw Annex-B H.264 screen mirror stream
+    bool mirrorAudio;         // Upgrade: nbt-mirror-audio (/mirror/audio): raw 16-bit stereo PCM to NBT a2i
     bool sniffed;             // its first byte has been looked at: 0x16 is TLS
     tls::Session* tls;        // https: its TLS
     unsigned statsMs;         // ws: how often it wants the statistics; 0: not
@@ -1053,7 +1056,7 @@ struct Conn {
     long long fileLeft;
     Str drive;                // ws: the Route Simulation's drive as its parts come (routeDrive)
     unsigned clusterSeen[2];  // ws: the simulated cluster's scene and list versions its page has (clusterWork)
-    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), mirror(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
+    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), mirror(false), mirrorAudio(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
     ~Conn() { delete shell; delete upload; delete tls; if (file >= 0) close(file); }
 };
 std::vector<Conn*> g_conns;
@@ -1940,6 +1943,391 @@ void mirrorEnd(Conn* c) {
     }
 }
 
+// ---- Screen Mirror Stereo Audio (BMW NBT Manager /mirror/audio -> liba2i_client.so input_multich_0 / input_stereo_1) ---
+#pragma pack(push, 4)
+struct MirrorA2ICfg {
+    uint32_t magic, direction, field_08, mode, buffer_size, channels, bytes_per_sample, sample_rate, field_20;
+    const char* endpoint_name;
+    uint32_t channel_type, field_2c, sample_bits, field_34, timeout_ms, reserved[4];
+};
+#pragma pack(pop)
+typedef int (*ma2i_open_t)(void**, const MirrorA2ICfg*);
+typedef int (*ma2i_handle_t)(void*);
+typedef int (*ma2i_close_t)(void**);
+typedef int (*ma2i_getbuf_t)(void*, void**, size_t*);
+typedef int (*ma2i_write_t)(void*, const void*, size_t, uint32_t);
+typedef const char* (*ma2i_err_t)(int);
+
+static const unsigned kMirrorAudCap = 88200;   // 2.0 s @ 44.1 kHz stereo
+static const uint32_t kMirrorMultiStereo = 0xb0100800u;
+pthread_mutex_t g_mirrorAudMx = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t  g_mirrorAudCv = PTHREAD_COND_INITIALIZER;
+Conn*           g_mirrorAudConn = 0;
+unsigned        g_mirrorAudGen = 0;
+unsigned        g_mirrorAudInRate = 44100;
+bool            g_mirrorAudThreadStarted = false;
+int16_t*        g_mirrorAudRing = 0;
+unsigned        g_mirrorAudRd = 0;
+unsigned        g_mirrorAudCnt = 0;
+bool            g_mirrorAudWaiting = true;
+unsigned char   g_mirrorAudRem[4];
+unsigned        g_mirrorAudRemN = 0;
+unsigned long long g_mirrorAudBytes = 0;
+
+static void mirrorAudWriteFlag(const char* path, const char* text) {
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        if (text && text[0]) {
+            if (write(fd, text, strlen(text)) < 0) {}
+        }
+        close(fd);
+    }
+}
+
+static bool mirrorAudReadF6() {
+    Str s;
+    if (readFile(settings::g_top + Str(RT_DIR "/audio-source"), &s)) {
+        if (s.size() >= 2 && (s[0] == 'f' || s[0] == 'F') && s[1] == '6') return true;
+    }
+    return false;
+}
+
+static void mirrorAudTakeFrame(int16_t& l, int16_t& r, unsigned prebuf, float& fade) {
+    if (g_mirrorAudWaiting) {
+        if (g_mirrorAudCnt < prebuf) { l = 0; r = 0; return; }
+        g_mirrorAudWaiting = false;
+        fade = 0.0f;
+    }
+    if (g_mirrorAudCnt == 0) {
+        g_mirrorAudWaiting = true;
+        l = 0; r = 0;
+        return;
+    }
+    l = g_mirrorAudRing[2 * g_mirrorAudRd];
+    r = g_mirrorAudRing[2 * g_mirrorAudRd + 1];
+    if (++g_mirrorAudRd >= kMirrorAudCap) g_mirrorAudRd = 0;
+    --g_mirrorAudCnt;
+    if (fade < 1.0f) {
+        l = (int16_t)(l * fade);
+        r = (int16_t)(r * fade);
+        fade += 1.0f / 176.0f;
+        if (fade > 1.0f) fade = 1.0f;
+    }
+}
+
+void* mirrorAudioThread(void*) {
+    struct sched_param sp;
+    int policy = 0;
+    if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0) {
+        sp.sched_priority = 21;
+        pthread_setschedparam(pthread_self(), SCHED_RR, &sp);
+    }
+    void* lib = 0;
+    ma2i_open_t a_open = 0;
+    ma2i_handle_t a_notify = 0;
+    ma2i_close_t a_close = 0;
+    ma2i_getbuf_t a_getbuf = 0;
+    ma2i_write_t a_write = 0;
+    ma2i_err_t a_err = 0;
+
+    for (;;) {
+        pthread_mutex_lock(&g_mirrorAudMx);
+        while (!g_mirrorAudConn) pthread_cond_wait(&g_mirrorAudCv, &g_mirrorAudMx);
+        const unsigned myGen = g_mirrorAudGen;
+        const unsigned inRate = g_mirrorAudInRate;
+        pthread_mutex_unlock(&g_mirrorAudMx);
+
+        if (!lib) {
+            lib = dlopen("/opt/sys/lib/liba2i_client.so", RTLD_NOW);
+            if (lib) {
+                a_open = (ma2i_open_t)dlsym(lib, "A2I_Client_Open");
+                a_notify = (ma2i_handle_t)dlsym(lib, "A2I_Client_GetNotification");
+                a_close = (ma2i_close_t)dlsym(lib, "A2I_Client_Close");
+                a_getbuf = (ma2i_getbuf_t)dlsym(lib, "A2I_Client_GetBuffer");
+                a_write = (ma2i_write_t)dlsym(lib, "A2I_Client_Out_Write");
+                a_err = (ma2i_err_t)dlsym(lib, "A2I_Client_GetErrorDescription");
+            }
+        }
+        if (!a_open || !a_notify || !a_close || !a_getbuf || !a_write) {
+            say("mirror-audio: liba2i_client.so unavailable, audio disabled");
+            pthread_mutex_lock(&g_mirrorAudMx);
+            while (g_mirrorAudConn && g_mirrorAudGen == myGen) {
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_sec += 1;
+                pthread_cond_timedwait(&g_mirrorAudCv, &g_mirrorAudMx, &ts);
+            }
+            pthread_mutex_unlock(&g_mirrorAudMx);
+            continue;
+        }
+
+        const bool useF6 = mirrorAudReadF6();
+        const char* endpoint = useF6 ? "input_stereo_1" : "input_multich_0";
+        const unsigned outRate = useF6 ? 48000u : 44100u;
+        const unsigned outCh = useF6 ? 2u : 8u;
+        const unsigned frameBytes = outCh * 2u;
+        const unsigned pkgBytes = 4096u;
+        unsigned pkgs = useF6 ? 3u : 11u;
+
+        void* h = 0;
+        for (int tries = 0; tries < 60; ++tries) {
+            pthread_mutex_lock(&g_mirrorAudMx);
+            const bool alive = g_mirrorAudConn != 0 && g_mirrorAudGen == myGen;
+            pthread_mutex_unlock(&g_mirrorAudMx);
+            if (!alive) break;
+
+            MirrorA2ICfg cfg;
+            memset(&cfg, 0, sizeof(cfg));
+            cfg.magic = 0x02000000u; cfg.direction = 0; cfg.field_08 = 1;
+            cfg.mode = pkgs; cfg.buffer_size = pkgBytes;
+            cfg.channels = outCh; cfg.bytes_per_sample = 2; cfg.sample_rate = outRate;
+            cfg.endpoint_name = endpoint;
+            cfg.channel_type = 1; cfg.sample_bits = 0; cfg.field_34 = 0x05555555u; cfg.timeout_ms = 2000;
+            int rc = a_open(&h, &cfg);
+            if (rc && !useF6 && pkgs == 11u) {
+                pkgs = 3u;
+                cfg.mode = pkgs;
+                rc = a_open(&h, &cfg);
+            }
+            if (rc == 0 && h) {
+                say("mirror-audio: A2I_Client_Open('%s', %u x%u, %u ch %u Hz, in=%u Hz) OK",
+                    endpoint, pkgBytes, pkgs, outCh, outRate, inRate);
+                break;
+            }
+            h = 0;
+            if (tries == 0 || tries == 20)
+                say("mirror-audio: waiting for '%s' (rc=%d %s)", endpoint, rc, a_err ? a_err(rc) : "");
+            usleep(50000);
+        }
+
+        if (!h) {
+            pthread_mutex_lock(&g_mirrorAudMx);
+            while (g_mirrorAudConn && g_mirrorAudGen == myGen) {
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_sec += 1;
+                pthread_cond_timedwait(&g_mirrorAudCv, &g_mirrorAudMx, &ts);
+            }
+            pthread_mutex_unlock(&g_mirrorAudMx);
+            continue;
+        }
+
+        mirrorAudWriteFlag(RAM3 "nbt-aa-out-open", endpoint);
+        mirrorAudWriteFlag(RAM3 "nbt-aa-listen", "1\n");
+
+        const long long pkgMs = ((long long)pkgBytes / (long long)frameBytes * 1000LL / (long long)outRate) > 0
+                                    ? ((long long)pkgBytes / (long long)frameBytes * 1000LL / (long long)outRate)
+                                    : 1LL;
+        const unsigned primeNeed = pkgs > 3u ? pkgs - 1u : 2u;
+        const unsigned prebuf = inRate / 10u;   // ~100 ms jitter reserve
+        unsigned primed = 0;
+        long long lastWrite = 0;
+        float fade = 0.0f;
+        double rsPos = 0.0;
+        int16_t rsPrevL = 0, rsPrevR = 0, rsCurL = 0, rsCurR = 0;
+        bool rsInit = false;
+
+        for (;;) {
+            pthread_mutex_lock(&g_mirrorAudMx);
+            const bool alive = g_mirrorAudConn != 0 && g_mirrorAudGen == myGen;
+            pthread_mutex_unlock(&g_mirrorAudMx);
+            if (!alive) break;
+
+            if (primed >= primeNeed) {
+                const long long due = lastWrite + pkgMs - 2, now = nowMs();
+                if (due - now > 1) { usleep((useconds_t)(due - now) * 1000); continue; }
+                if (a_notify(h) != 0) { usleep(1000); continue; }
+            }
+            void* buf = 0;
+            size_t size = 0;
+            int rc = a_getbuf(h, &buf, &size);
+            if (rc == 0x14 && primed < primeNeed) { usleep(2000); continue; }
+            if (rc || !buf || !size) { usleep(2000); continue; }
+
+            const long long asked = nowMs();
+            const size_t nFrames = size / frameBytes;
+            int16_t* dst = (int16_t*)buf;
+
+            pthread_mutex_lock(&g_mirrorAudMx);
+            if (inRate == outRate) {
+                for (size_t i = 0; i < nFrames; ++i) {
+                    int16_t l = 0, r = 0;
+                    mirrorAudTakeFrame(l, r, prebuf, fade);
+                    if (!useF6) {
+                        int16_t* f = dst + i * 8;
+                        f[0] = f[2] = l;
+                        f[1] = f[3] = r;
+                        f[4] = f[5] = f[6] = f[7] = 0;
+                    } else {
+                        dst[2 * i] = l;
+                        dst[2 * i + 1] = r;
+                    }
+                }
+            } else {
+                const double step = (double)inRate / (double)outRate;
+                if (!rsInit) {
+                    mirrorAudTakeFrame(rsPrevL, rsPrevR, prebuf, fade);
+                    mirrorAudTakeFrame(rsCurL, rsCurR, prebuf, fade);
+                    rsPos = 0.0;
+                    rsInit = true;
+                }
+                for (size_t i = 0; i < nFrames; ++i) {
+                    while (rsPos >= 1.0) {
+                        rsPrevL = rsCurL; rsPrevR = rsCurR;
+                        mirrorAudTakeFrame(rsCurL, rsCurR, prebuf, fade);
+                        rsPos -= 1.0;
+                    }
+                    const int16_t l = (int16_t)(rsPrevL + (int)((rsCurL - rsPrevL) * rsPos));
+                    const int16_t r = (int16_t)(rsPrevR + (int)((rsCurR - rsPrevR) * rsPos));
+                    if (!useF6) {
+                        int16_t* f = dst + i * 8;
+                        f[0] = f[2] = l;
+                        f[1] = f[3] = r;
+                        f[4] = f[5] = f[6] = f[7] = 0;
+                    } else {
+                        dst[2 * i] = l;
+                        dst[2 * i + 1] = r;
+                    }
+                    rsPos += step;
+                }
+            }
+            pthread_mutex_unlock(&g_mirrorAudMx);
+
+            rc = a_write(h, buf, size, (!useF6 && primed == 0) ? kMirrorMultiStereo : 0u);
+            if (rc) {
+                say("mirror-audio: Out_Write rc=%d %s", rc, a_err ? a_err(rc) : "");
+                usleep(20000);
+                continue;
+            }
+            ++primed;
+            lastWrite = asked;
+        }
+
+        unlink(RAM3 "nbt-aa-out-open");
+        a_close(&h);
+        say("mirror-audio: closed '%s'", endpoint);
+    }
+    return 0;
+}
+
+void mirrorAudioBegin(Conn* c, unsigned sampleRate) {
+    pthread_mutex_lock(&g_mirrorAudMx);
+    if (!g_mirrorAudRing) g_mirrorAudRing = (int16_t*)calloc(kMirrorAudCap * 2, sizeof(int16_t));
+    if (g_mirrorAudConn && g_mirrorAudConn != c) {
+        g_mirrorAudConn->mirrorAudio = false;
+        g_mirrorAudConn->closing = true;
+    }
+    g_mirrorAudConn = c;
+    c->mirrorAudio = true;
+    ++g_mirrorAudGen;
+    g_mirrorAudInRate = sampleRate;
+    g_mirrorAudRd = 0;
+    g_mirrorAudCnt = 0;
+    g_mirrorAudWaiting = true;
+    g_mirrorAudRemN = 0;
+    g_mirrorAudBytes = 0;
+    if (!g_mirrorAudThreadStarted) {
+        pthread_t t;
+        g_mirrorAudThreadStarted = pthread_create(&t, NULL, mirrorAudioThread, NULL) == 0;
+    }
+    pthread_cond_broadcast(&g_mirrorAudCv);
+    pthread_mutex_unlock(&g_mirrorAudMx);
+    c->out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: nbt-mirror-audio\r\nConnection: Upgrade\r\n\r\n";
+    say("mirror-audio: %s started stereo PCM stream (%u Hz)", c->peer.c_str(), sampleRate);
+}
+
+void mirrorAudioPush(const Str& data) {
+    if (data.empty()) return;
+    pthread_mutex_lock(&g_mirrorAudMx);
+    if (!g_mirrorAudRing) { pthread_mutex_unlock(&g_mirrorAudMx); return; }
+    const unsigned char* p = (const unsigned char*)data.data();
+    size_t len = data.size();
+    g_mirrorAudBytes += (unsigned long long)len;
+
+    // Stitch any partial 4-byte stereo frame left over from the previous TCP read
+    if (g_mirrorAudRemN > 0) {
+        while (len > 0 && g_mirrorAudRemN < 4) {
+            g_mirrorAudRem[g_mirrorAudRemN++] = *p++;
+            --len;
+        }
+        if (g_mirrorAudRemN == 4) {
+            int16_t lr[2];
+            memcpy(lr, g_mirrorAudRem, 4);
+            if (g_mirrorAudCnt == kMirrorAudCap) {
+                if (++g_mirrorAudRd >= kMirrorAudCap) g_mirrorAudRd = 0;
+                --g_mirrorAudCnt;
+            }
+            unsigned w = g_mirrorAudRd + g_mirrorAudCnt;
+            if (w >= kMirrorAudCap) w -= kMirrorAudCap;
+            g_mirrorAudRing[2 * w] = lr[0];
+            g_mirrorAudRing[2 * w + 1] = lr[1];
+            ++g_mirrorAudCnt;
+            g_mirrorAudRemN = 0;
+        }
+    }
+
+    const size_t frames = len / 4;
+    if (frames > 0) {
+        const size_t copyFrames = frames > kMirrorAudCap ? kMirrorAudCap : frames;
+        const unsigned char* src = p + (frames - copyFrames) * 4;
+        if (copyFrames > kMirrorAudCap - g_mirrorAudCnt) {
+            const size_t drop = copyFrames - (kMirrorAudCap - g_mirrorAudCnt);
+            g_mirrorAudRd = (unsigned)((g_mirrorAudRd + drop) % kMirrorAudCap);
+            g_mirrorAudCnt -= (unsigned)drop;
+        }
+        unsigned w = g_mirrorAudRd + g_mirrorAudCnt;
+        if (w >= kMirrorAudCap) w -= kMirrorAudCap;
+        size_t left = copyFrames;
+        while (left > 0) {
+            const unsigned chunk = left < (size_t)(kMirrorAudCap - w) ? (unsigned)left : (kMirrorAudCap - w);
+            memcpy(g_mirrorAudRing + 2 * w, src, chunk * 4);
+            src += chunk * 4;
+            left -= chunk;
+            w += chunk;
+            if (w >= kMirrorAudCap) w = 0;
+        }
+        g_mirrorAudCnt += (unsigned)copyFrames;
+        p += frames * 4;
+        len -= frames * 4;
+    }
+
+    // Keep latency tight (~150 ms max after Wi-Fi hiccups)
+    const unsigned maxQ = g_mirrorAudInRate * 35u / 100u;
+    const unsigned cutTo = g_mirrorAudInRate * 15u / 100u;
+    if (g_mirrorAudCnt > maxQ) {
+        const unsigned drop = g_mirrorAudCnt - cutTo;
+        g_mirrorAudRd = (g_mirrorAudRd + drop) % kMirrorAudCap;
+        g_mirrorAudCnt -= drop;
+    }
+
+    while (len > 0 && g_mirrorAudRemN < 4) {
+        g_mirrorAudRem[g_mirrorAudRemN++] = *p++;
+        --len;
+    }
+    pthread_mutex_unlock(&g_mirrorAudMx);
+}
+
+void mirrorAudioEnd(Conn* c) {
+    bool ended = false;
+    unsigned long long totalBytes = 0;
+    pthread_mutex_lock(&g_mirrorAudMx);
+    if (g_mirrorAudConn == c) {
+        g_mirrorAudConn = 0;
+        ++g_mirrorAudGen;
+        g_mirrorAudRd = 0;
+        g_mirrorAudCnt = 0;
+        g_mirrorAudWaiting = true;
+        g_mirrorAudRemN = 0;
+        totalBytes = g_mirrorAudBytes;
+        ended = true;
+        pthread_cond_broadcast(&g_mirrorAudCv);
+    }
+    pthread_mutex_unlock(&g_mirrorAudMx);
+    c->mirrorAudio = false;
+    if (ended)
+        say("mirror-audio: %s stopped stereo audio (%llu KB streamed)", c->peer.c_str(), totalBytes / 1024ULL);
+}
+
 Str mirrorStatusJson() {
     bool active = false;
     unsigned long long bytes = 0;
@@ -1981,6 +2369,11 @@ void request(Conn* c, const web::Request& r) {
     else if (web::lower(r.header("upgrade")) == "nbt-mirror" && r.path == "/mirror") {
         if (!r.header("origin").empty() && !web::sameOrigin(r)) { respondError(c, 403, "Forbidden"); return; }
         mirrorBegin(c);
+        return;
+    } else if (web::lower(r.header("upgrade")) == "nbt-mirror-audio" && r.path == "/mirror/audio") {
+        if (!r.header("origin").empty() && !web::sameOrigin(r)) { respondError(c, 403, "Forbidden"); return; }
+        const int sr = atoi(r.header("x-sample-rate").c_str());
+        mirrorAudioBegin(c, (sr == 48000 || sr == 44100) ? (unsigned)sr : 44100u);
         return;
     } else if (r.path == "/mirror/status") {
         respond(c, 200, "OK", "application/json", mirrorStatusJson(), "Cache-Control: no-store\r\n");
@@ -2390,7 +2783,12 @@ void received(Conn* c) {
         c->in.clear();
         return;
     }
-    while (!c->closing && !c->waits && !c->job && !c->mirror) {   // one request after the other
+    if (c->mirrorAudio) {
+        mirrorAudioPush(c->in);
+        c->in.clear();
+        return;
+    }
+    while (!c->closing && !c->waits && !c->job && !c->mirror && !c->mirrorAudio) {   // one request after the other
         if (c->upload) {
             uploadData(c);
             if (c->upload) return;
@@ -2421,6 +2819,11 @@ void received(Conn* c) {
                 c->in.clear();
                 return;
             }
+            if (c->mirrorAudio && !c->in.empty()) {
+                mirrorAudioPush(c->in);
+                c->in.clear();
+                return;
+            }
         }
     }
 }
@@ -2428,6 +2831,7 @@ void drop(size_t i) {
     Conn* c = g_conns[i];
     g_conns.erase(g_conns.begin() + (long)i);
     if (c->mirror) mirrorEnd(c);
+    if (c->mirrorAudio) mirrorAudioEnd(c);
     while (!c->held.empty()) releaseKey(c, c->held.begin()->first, " up (its page is gone)");
     if (c->job) jobLeave(c);
     if (c->ws && !c->shell && !c->sound) say("web: %s gone", c->peer.c_str());
@@ -2839,7 +3243,8 @@ int main(int argc, char** argv) {
                 over[i] = true;
             }
             if (c->mirror && nowMs() - c->last > 20000) over[i] = true;
-            if (nowMs() - c->last > kIdleMs && !c->waits && !c->job && !c->mirror) {
+            if (c->mirrorAudio && nowMs() - c->last > 20000) over[i] = true;
+            if (nowMs() - c->last > kIdleMs && !c->waits && !c->job && !c->mirror && !c->mirrorAudio) {
                 if (!c->ws) over[i] = true;
                 else if (c->out.empty()) c->out += web::wsFrame(web::kWsPing, "");   // a page that is gone: the send fails
                 else over[i] = true;                                                 // nothing got through for a minute
