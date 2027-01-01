@@ -51,6 +51,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -81,6 +82,7 @@
 #ifndef AA_BT_ACTIVE_FILE
 #define AA_BT_ACTIVE_FILE NBT_BTLINK_ACTIVE
 #endif
+#define NBT_MIRROR_ACTIVE_FILE "/fs/ram3/nbt-mirror-active"
 
 #define AA_BT_MSG_WIFI_START_REQUEST  1
 #define AA_BT_MSG_WIFI_INFO_REQUEST   2
@@ -683,9 +685,14 @@ static int register_uuid(int scp_fd, const char* name, const char* call, char* b
 
 /* ---- the phone that asks for Android Auto ---- */
 
+static int mirror_running(void)
+{
+    struct stat st;
+    return stat(NBT_MIRROR_ACTIVE_FILE, &st) == 0 && time(0) - st.st_mtime <= 5;
+}
 static int carplay_waits(void) { return access(NBT_BT_WAIT, F_OK) == 0; }
 static int aa_on_its_way(void) { return access(AA_BT_PHONE_FILE, F_OK) == 0; }
-static int btlink_active(void) { return access(AA_BT_ACTIVE_FILE, F_OK) == 0; }
+static int btlink_active(void) { return access(AA_BT_ACTIVE_FILE, F_OK) == 0 && !mirror_running(); }
 
 /* the iPhone's service: 1 ours, 2 there already (coded), 0 not. Only once active: at the car's start Connectivity comes
  * after us, and where BTAS_IAP is coded the UUID is its own */
@@ -831,6 +838,10 @@ static void service_request(const char* buf)
     pthread_mutex_lock(&g_m);
     g_aa_req_seen = 1;
     pthread_mutex_unlock(&g_m);
+    if (mirror_running()) {
+        puts("AA_BT_SERVICE_REQUEST_IGNORED reason=screen-mirror-active");
+        return;
+    }
     /* not while bt_thread registers the iPhone's service, or is about to: it would read the connect's answer away */
     if (btlink_active() && g_was_active && !g_iap_due && (carplay_waits() || aa_on_its_way())) {
         const long long now = now_ms();
@@ -1130,7 +1141,7 @@ void aa_bt_tick(void)
     idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !g_request[0] && !g_prep.kind && !g_iap_due;
     renew = active && (g_aa_again || (up && (waits || coming)));   /* on its way, but not there yet: it may have failed to join */
     /* not along with the list: its answer comes before theirs, and prep_start() turns the iPhone down till they are in */
-    if (idle && !do_list && (renew || !coming) && (g_aa_again || now >= g_reg_next)) {
+    if (!mirror_running() && idle && !do_list && (renew || !coming) && (g_aa_again || now >= g_reg_next)) {
         do_reg = 1;
         g_aa_again = 0;
         g_reg_next = now + AA_BT_RENEW_MS;
