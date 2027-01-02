@@ -857,8 +857,10 @@ void bar(int value, unsigned inst = kBar) {
 // 12 bytes; the last 6 are what st1ng's clusterhud-service sends for a 6WB's bar (an F33). A 6WA's own program takes nothing
 // but the highest from it (read by LeongKY, HUD-Plus). A MINI's bar 0x16 was empty without a 229 too (st1ng's notes)
 void barRange(unsigned inst) {
-    static const uint8_t kRange[] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 1, 0 };
-    std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), kRange, kRange + sizeof(kRange)); send(0x229, b);
+    static const uint8_t kRange[]    = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 1, 0 };
+    static const uint8_t kRange0b[]  = { 0, 0, 0, 0, 0, 2, 0, 0, 0, 255, 2, 0, 0, 0, 1, 2 }; // 2014 F15 CN HUD 0x0B (issue #2, car-verified)
+    const uint8_t* p = (inst == 0x0B) ? kRange0b : kRange;
+    std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), p, p + sizeof(kRange)); send(0x229, b);
 }
 void text(unsigned inst, const std::string& iso) {
     std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: š, Ž wrong; cluster_text.hpp)
@@ -1308,6 +1310,8 @@ bool readNav(Nav& n) {
 // the speed limit sign and alert badge nbt_decoder read off the phone's picture (nbt_sli.h, Rainer Tok's, discussion
 // 56, 2026-12-14): "limit=N\nalert=0|1\n", taken while at most 12 s old, a limit only from 5 to 160
 void readSpeed(Nav& n) {
+    n.speedLimit = 0;
+    n.alert = false;
     struct stat st;
     FILE* f = stat(kSpeedFile, &st) == 0 && time(0) - (long)st.st_mtime <= 12 ? fopen(kSpeedFile, "r") : 0;
     if (!f) return;
@@ -2526,7 +2530,7 @@ int main(int argc, char** argv) {
                              access(kNavOff, F_OK) != 0;
         bool speedOnly = false;
         if (!navWant && !bmw && (demo || liveDemo || aaRunning()) && access(kNavOff, F_OK) != 0 && speedWhere() != 0) {
-            Nav sn;
+            Nav sn = Nav();
             readSpeed(sn);
             if (sn.speedLimit > 0 || sn.alert) {
                 n = Nav();
