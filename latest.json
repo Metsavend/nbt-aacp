@@ -1,0 +1,17 @@
+{
+  "version": "2027.01.02.230-b42fc5a",
+  "commit": "b42fc5ad",
+  "date": "2027-01-02",
+  "file": "nbt-aa-update.zip",
+  "size": 5779383,
+  "sha256": "a8b1ecd1c2fe31a96930b8bcb64144c69d9023cd23b6bdfdfaabb018357d84a5",
+  "changes": [
+    "cluster: restore F15 CN 0x0B barRange (#2) & zero-init readSpeed/Nav in free-driving (#17)",
+    "readme: wall of fame and the car list up to 2 January, 26 more owner reports",
+    "cluster, nav, remote: fix F30 6WA 3D palette/double-sign/sliders, add 6WB HUD-only option (#23), TMAP nav timeout (#17) & WebUI /logs.txt",
+    "changelog: the side camera restart, NAV with the ignition off, Resume playback off",
+    "carplay: with Resume playback off the iPhone doesn't take the sound by itself (424)",
+    "NAV / PHONE with the ignition off: the picture comes back, no blank page (600)",
+    "decoder: the first picture can be closed too without a crash (408)"
+  ]
+}
