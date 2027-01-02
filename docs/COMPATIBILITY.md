@@ -1,6 +1,6 @@
 # Which cars and NBT versions work
 
-What owners reported, as of 2026-12-31: 204 reports, 189 of them say it works. Yours is missing?
+What owners reported, as of 2027-01-02: 230 reports, 213 of them say it works. Yours is missing?
 [Add it](https://github.com/valinet/nbt-aacp/discussions/new?category=compatibility-reports), it takes two minutes and helps the
 next one.
 
@@ -27,11 +27,11 @@ The car's build year says little: many older cars have newer software from a dea
 | Year | Version | Works? | Playback method | Seen in |
 |---|---|---|---|---|
 | 2016 | NBT\_O16255A | ✅ | default | F01, F06, F07, F10, F11, F12, I01, I12 |
-| 2016 | NBT\_N16094A | ✅ | default | F01, F06, F11, F30 |
+| 2016 | NBT\_N16094A | ✅ | default | F01, F06, F11, F30, F32 |
 | 2016 | NBT\_M16044A | ✅ | default | F10, F11, F15, F16 |
 | 2015 | NBT\_M15392A | ✅ | default | F10, F15, F16, F25, F26, F30 |
 | 2015 | NBT\_L15325B | ✅ | default | F10, F11, F25, F26, F85 |
-| 2015 | NBT\_L15184A | ✅ | default | F10, F20, F22, F30, F31, F33, F34, F36, F56, F80, F82 |
+| 2015 | NBT\_L15184A | ✅ | default | F10, F20, F22, F30, F31, F32, F33, F34, F36, F56, F80, F82 |
 | 2015 | NBT\_L15181A | ✅ | default | F30 |
 | 2015 | NBT\_K15072A | ✅ | default | F01, F10, F11, F20, F26 |
 | 2014 | NBT\_L14472A | ✅ | default | F30 |
@@ -43,7 +43,7 @@ The car's build year says little: many older cars have newer software from a dea
 | 2014 | NBT\_H14174A | ✅ | default | F10, F30, F32, F34 |
 | 2014 | NBT\_H14163B | ✅ | default | F10, E92 |
 | 2014 | NBT\_G14024I | ✅ | default | F10, F22, F26, F30, F32, F34, F35 |
-| 2013 | NBT\_B13322A | ✅ | default, **Legacy (F6)** on older builds | F10, F11, F30, F31 |
+| 2013 | NBT\_B13322A | ✅ | default, **Legacy (F6)** on older builds | F10, F11, F25, F30, F31 |
 | 2013 | NBT\_B13222A | ✅ | default | F10 |
 | 2013 | NBT\_B13185A | ✅ | default, **Legacy (F6)** on older builds | F10, F11, F20, F30, F31, F32, F34 |
 | 2012 | NBT\_D12505I | 🟡 | no music, [update it](#nbt-software-of-2012) | F10, F11, F20, F30 |
@@ -84,6 +84,7 @@ Cars built in 2012 that run newer software:
 | F30 320d | 2012 | L15184A | CarPlay with music and the MODE button. Updated from D12505I with E-Sys ([frillhouse, discussion 479](https://github.com/valinet/nbt-aacp/discussions/479)) |
 | F10 | September 2012 | G14024I | CarPlay and Android Auto with music ([bartekbilin, discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) |
 | F10 520d | 2012 | O16255A | Android Auto, cable and wireless ([zikson, discussion 141](https://github.com/valinet/nbt-aacp/discussions/141)) |
+| F11 530d | 2012 | O16255A | CarPlay with music, cluster and head-up display. Updated from C12341I with E-Sys ([xSwEeTxDx, discussion 559](https://github.com/valinet/nbt-aacp/discussions/559)) |
 | F10 528i xDrive | late 2012 | O16255A | Android Auto, controller, cluster and head-up display ([peterpoleshchuk-tech, JayJay #264](https://github.com/JayJay3071/nbt-android-auto/issues/264)) |
 | F01 730d | 2012 | O16255A | Android Auto with music ([Alex-9777, discussion 82](https://github.com/valinet/nbt-aacp/discussions/82)) |
 
@@ -128,9 +129,11 @@ Before you do it:
 | F06 640d xDrive | N16094A | ✅ CarPlay + Android Auto |  | [lvwonx, discussion 352](https://github.com/valinet/nbt-aacp/discussions/352) |
 | F06 640i | O16255A | ✅ CarPlay |  | [FedirYatseta, discussion 77](https://github.com/valinet/nbt-aacp/discussions/77) |
 | F06 640d | O16255A | ✅ CarPlay + Android Auto |  | [DejanVukovar, discussion 474](https://github.com/valinet/nbt-aacp/discussions/474) |
+| F06 640d xDrive | – | 🟡 CarPlay | wireless only, iDrive doesn't see its USB port | [officialmrpro, discussion 599](https://github.com/valinet/nbt-aacp/discussions/599) |
 | F07 530d | 002.020.022 | ✅ CarPlay + Android Auto |  | [f59134792-creator, discussion 431](https://github.com/valinet/nbt-aacp/discussions/431) |
 | F07 520d GT | O16255A | ✅ CarPlay |  | [IonutMIC, discussion 163](https://github.com/valinet/nbt-aacp/discussions/163) |
 | F07 530d | O16255A | ✅ CarPlay |  | [JerryBorisov, discussion 354](https://github.com/valinet/nbt-aacp/discussions/354) |
+| F07 528i GT | – | ✅ CarPlay | wireless | [F07Debug, discussion 585](https://github.com/valinet/nbt-aacp/discussions/585) |
 | F10 520d | B13185A | ✅ CarPlay | music on Legacy (F6) | [tofandao-stack, discussion 80](https://github.com/valinet/nbt-aacp/discussions/80) |
 | F10 528i | B13222A | ✅ CarPlay |  | [ContiWorkz, discussion 131](https://github.com/valinet/nbt-aacp/discussions/131) |
 | F10 535i | B13322A | ✅ CarPlay + Android Auto | music on Legacy (F6) | [t9gueritgug9i, discussion 57](https://github.com/valinet/nbt-aacp/discussions/57) |
@@ -149,6 +152,7 @@ Before you do it:
 | F10 535i | I14472A | ✅ Android Auto, 🟡 CarPlay |  | [Xardly, discussion 41](https://github.com/valinet/nbt-aacp/discussions/41) |
 | F10 | K15072A | ✅ connects |  | [papwel, JayJay #105](https://github.com/JayJay3071/nbt-android-auto/issues/105#issuecomment-7633536826) |
 | F10 | L15184A | ✅ connects |  | [nusuntcatalin, JayJay #21](https://github.com/JayJay3071/nbt-android-auto/issues/21) |
+| F10 520d | L15184A | ✅ Android Auto | cable and wireless | [carlakene, discussion 607](https://github.com/valinet/nbt-aacp/discussions/607) |
 | F10 535i | L15325B | ✅ CarPlay | with a USB hub and Limit supplied power | [sukhk527, JayJay #86](https://github.com/JayJay3071/nbt-android-auto/issues/86#issuecomment-7898277947) |
 | F10 | M15392A | ✅ CarPlay |  | [Ashraf-S63TU, discussion 79](https://github.com/valinet/nbt-aacp/discussions/79) |
 | F10 530d | M16044A | ✅ CarPlay + Android Auto |  | [Schokolade-spec, discussion 222](https://github.com/valinet/nbt-aacp/discussions/222) |
@@ -170,6 +174,7 @@ Before you do it:
 | F10 | – | ✅ connects |  | [tsgeorge2011-cpu, JayJay #86](https://github.com/JayJay3071/nbt-android-auto/issues/86#issuecomment-7434487953) |
 | F10 | – | ✅ connects |  | [yuldoshevislom1, JayJay #93](https://github.com/JayJay3071/nbt-android-auto/issues/93) |
 | F10 520i | – | ✅ CarPlay + Android Auto |  | [ntstudioads-source, discussion 422](https://github.com/valinet/nbt-aacp/discussions/422) |
+| F10 | – | ✅ CarPlay | wireless | [cFyt, discussion 213](https://github.com/valinet/nbt-aacp/discussions/213) |
 | F11 | B13185A | ✅ CarPlay |  | [8pnrpgzjnb-star, JayJay #221](https://github.com/JayJay3071/nbt-android-auto/issues/221) |
 | F11 520d | B13185A | ✅ CarPlay | on 2026.12.28.182 | [broekp, discussion 435](https://github.com/valinet/nbt-aacp/discussions/435) |
 | F11 530xd | B13322A | ✅ CarPlay | music on Legacy (F6) | [Haluk57200, discussion 96](https://github.com/valinet/nbt-aacp/discussions/96) |
@@ -178,6 +183,7 @@ Before you do it:
 | F11 528i | L15325B | ✅ Android Auto |  | [lucamiani, discussion 393](https://github.com/valinet/nbt-aacp/discussions/393) |
 | F11 528i | L15325B | ✅ CarPlay + Android Auto |  | [Eren-bo2, discussion 404](https://github.com/valinet/nbt-aacp/discussions/404) |
 | F11 535d | M16044A | ✅ Android Auto |  | [Wykes92, discussion 76](https://github.com/valinet/nbt-aacp/discussions/76) |
+| F11 530d | M16044A | ❌ CarPlay | no picture, reported on 20 December | [koolikas, discussion 176](https://github.com/valinet/nbt-aacp/discussions/176) |
 | F11 535i xDrive | MN-003.013.001 | ✅ CarPlay + Android Auto |  | [andreywnazimov2, discussion 307](https://github.com/valinet/nbt-aacp/discussions/307) |
 | F11 | N16094A | ✅ connects |  | [Kammelleon, JayJay #89](https://github.com/JayJay3071/nbt-android-auto/issues/89) |
 | F11 530d | N16094A | ✅ CarPlay |  | [pank3312, discussion 161](https://github.com/valinet/nbt-aacp/discussions/161) |
@@ -198,10 +204,17 @@ Before you do it:
 | F11 535i | O16255A | ✅ Android Auto | wireless; music stutters now and then | [5lubberdegullion, discussion 492](https://github.com/valinet/nbt-aacp/discussions/492) |
 | F11 520d | O16255A | ✅ CarPlay |  | [Hopflnger, discussion 523](https://github.com/valinet/nbt-aacp/discussions/523) |
 | F11 520i | O16255A | ✅ Android Auto |  | [Istvan101, discussion 538](https://github.com/valinet/nbt-aacp/discussions/538) |
+| F11 530d xDrive | O16255A | ✅ CarPlay |  | [buzzer, discussion 295](https://github.com/valinet/nbt-aacp/discussions/295) |
+| F11 535d | O16255A | ✅ CarPlay |  | [michiproep, discussion 427](https://github.com/valinet/nbt-aacp/discussions/427) |
+| F11 530d | O16255A | ✅ CarPlay | built in 2012, updated from C12341I | [xSwEeTxDx, discussion 559](https://github.com/valinet/nbt-aacp/discussions/559) |
+| F11 M550d | O16255A | ✅ Android Auto | cable and wireless | [Sk4hnt42, discussion 586](https://github.com/valinet/nbt-aacp/discussions/586) |
+| F11 | O16255A | ✅ CarPlay | cable and wireless | [bicoven, discussion 604](https://github.com/valinet/nbt-aacp/discussions/604) |
 | F11 | – | ✅ connects |  | [hahmed155, JayJay #42](https://github.com/JayJay3071/nbt-android-auto/issues/42) |
 | F11 530d | – | ✅ connects |  | [K2xan, discussion 13](https://github.com/valinet/nbt-aacp/discussions/13) |
 | F11 | – | ✅ connects |  | [superfun2k26, JayJay #3](https://github.com/JayJay3071/nbt-android-auto/issues/3#issuecomment-6874007607) |
+| F11 520d | – | ✅ CarPlay + Android Auto |  | [skdev69-web, discussion 174](https://github.com/valinet/nbt-aacp/discussions/174) |
 | F12 640d xDrive | O16255A | ✅ CarPlay + Android Auto |  | [gala2000, discussion 322](https://github.com/valinet/nbt-aacp/discussions/322) |
+| F12 M6 | O16255A | ✅ CarPlay |  | [dpoler, discussion 598](https://github.com/valinet/nbt-aacp/discussions/598) |
 | F13 640i xDrive | – | ✅ CarPlay |  | [Edo11201, JayJay #165](https://github.com/JayJay3071/nbt-android-auto/issues/165#issuecomment-7847987989) |
 | F15 | H14202A | ✅ CarPlay |  | [t0xic-ali3n, discussion 160](https://github.com/valinet/nbt-aacp/discussions/160) |
 | F15 40d | I14275A | 🟡 CarPlay | no music | [p4li12-debug, JayJay #203](https://github.com/JayJay3071/nbt-android-auto/issues/203#issuecomment-7889489244) |
@@ -218,6 +231,7 @@ Before you do it:
 | F15 | M16044A | ✅ CarPlay |  | [jpmarine6786, discussion 271](https://github.com/valinet/nbt-aacp/discussions/271) |
 | F15 | M16044A | 🟡 connects | connected once, then not again | [mohb12, JayJay #112](https://github.com/JayJay3071/nbt-android-auto/issues/112) |
 | F15 30d | M16044A | ✅ Android Auto |  | [steveshallcross, discussion 509](https://github.com/valinet/nbt-aacp/discussions/509) |
+| F15 | M16044A | ✅ Android Auto | wireless | [tomyboydiabllo, discussion 525](https://github.com/valinet/nbt-aacp/discussions/525) |
 | F15 | – | ✅ connects |  | [adamh-123, JayJay #95](https://github.com/JayJay3071/nbt-android-auto/issues/95) |
 | F15 | – | ✅ connects |  | [OrpheeGT, JayJay #8](https://github.com/JayJay3071/nbt-android-auto/issues/8) |
 | F15 35d | – | ✅ Android Auto |  | [allastairp-00, discussion 544](https://github.com/valinet/nbt-aacp/discussions/544) |
@@ -225,9 +239,11 @@ Before you do it:
 | F16 | H14202A | ✅ Android Auto |  | [bola980, discussion 78](https://github.com/valinet/nbt-aacp/discussions/78) |
 | F16 | I14472A | ✅ Android Auto |  | [liviuaugustin, discussion 193](https://github.com/valinet/nbt-aacp/discussions/193) |
 | F16 xDrive40d | M15392A | ✅ Android Auto |  | [ozi-e, discussion 212](https://github.com/valinet/nbt-aacp/discussions/212) |
+| F16 xDrive50i | M15392A | ✅ CarPlay |  | [gfurphy-rgb, discussion 610](https://github.com/valinet/nbt-aacp/discussions/610) |
 | F16 35i | M16044A | ✅ CarPlay |  | [AndriiBarabash, discussion 433](https://github.com/valinet/nbt-aacp/discussions/433) |
 | F16 35i | M16044A | ✅ CarPlay | wireless | [dntnev, discussion 488](https://github.com/valinet/nbt-aacp/discussions/488) |
 | F16 | – | ✅ connects |  | [tsgeorge2011-cpu, JayJay #74](https://github.com/JayJay3071/nbt-android-auto/issues/74#issuecomment-7385981748) |
+| F16 xDrive40d | – | ✅ Android Auto |  | [oddballza, discussion 596](https://github.com/valinet/nbt-aacp/discussions/596) |
 | F18 | – | ✅ connects |  | [mjd7tgb7bd-lgtm, JayJay #42](https://github.com/JayJay3071/nbt-android-auto/issues/42#issuecomment-7616968694) |
 | F20 116i | B13185A | ✅ CarPlay | on 2026.12.29.199 | [Sjemmy, discussion 475](https://github.com/valinet/nbt-aacp/discussions/475) |
 | F20 120d | I14375A | ✅ CarPlay |  | [lcunjak, discussion 270](https://github.com/valinet/nbt-aacp/discussions/270) |
@@ -242,6 +258,7 @@ Before you do it:
 | F22 M235i | G14024I | ✅ CarPlay |  | [mwPandoraid, discussion 381](https://github.com/valinet/nbt-aacp/discussions/381) |
 | F22 M235i | L15184A | ✅ CarPlay |  | [dillonwade04, discussion 145](https://github.com/valinet/nbt-aacp/discussions/145) |
 | F22 M235i | L15184A | ✅ CarPlay | cable and wireless | [leonardg162-oss, discussion 164](https://github.com/valinet/nbt-aacp/discussions/164#discussioncomment-20662686) |
+| F25 20d | B13322A | ✅ CarPlay |  | [mek4n, discussion 573](https://github.com/valinet/nbt-aacp/discussions/573) |
 | F25 | H14202A | ✅ Android Auto |  | [CamelotActual, discussion 461](https://github.com/valinet/nbt-aacp/discussions/461) |
 | F25 | HN-003.255.080 | ✅ CarPlay | music on Legacy (F6) | [bforecast, discussion 166](https://github.com/valinet/nbt-aacp/discussions/166) |
 | F25 | L15325B | ✅ Android Auto |  | [miroskey, discussion 200](https://github.com/valinet/nbt-aacp/discussions/200) |
@@ -249,6 +266,8 @@ Before you do it:
 | F25 | M15392A | ✅ CarPlay |  | [mmsa-tech, discussion 67](https://github.com/valinet/nbt-aacp/discussions/67) |
 | F25 | M15392A | ✅ Android Auto | cable and wireless | [pienaarkoot, discussion 336](https://github.com/valinet/nbt-aacp/discussions/336) |
 | F25 | M15392A | ✅ CarPlay | wireless (the car's own Wi-Fi) | [z8ry6rwhrp-cpu, discussion 533](https://github.com/valinet/nbt-aacp/discussions/533) |
+| F25 | M15392A | ✅ CarPlay | cable and wireless; arrows since 2026.12.28.182 | [CarlosL928, discussion 441](https://github.com/valinet/nbt-aacp/discussions/441) |
+| F25 xDrive20d | M15392A | ✅ CarPlay |  | [lokibrr, discussion 571](https://github.com/valinet/nbt-aacp/discussions/571) |
 | F26 | G14024I | ✅ CarPlay | wireless (the car's own Wi-Fi) | [angelomneves-ops, discussion 440](https://github.com/valinet/nbt-aacp/discussions/440) |
 | F26 | K15072A | ✅ Android Auto | controller tilt left / right not seen | [mihaianon00, JayJay #274](https://github.com/JayJay3071/nbt-android-auto/issues/274) |
 | F26 | L15325B | ✅ Android Auto |  | [naydenov1122-cmd, JayJay #226](https://github.com/JayJay3071/nbt-android-auto/issues/226) |
@@ -270,12 +289,14 @@ Before you do it:
 | F30 320d | L15184A | ✅ CarPlay + Android Auto | updated from C12341I | [kasaronaldo98-gif, discussion 465](https://github.com/valinet/nbt-aacp/discussions/465) |
 | F30 320d | L15184A | ✅ CarPlay | updated from D12505I | [frillhouse, discussion 479](https://github.com/valinet/nbt-aacp/discussions/479) |
 | F30 318d | L15184A | ✅ CarPlay |  | [petarporov, discussion 502](https://github.com/valinet/nbt-aacp/discussions/502) |
+| F30 335i | L15184A | ✅ CarPlay + Android Auto | NBT put in later; cable and wireless | [APowerC, discussion 565](https://github.com/valinet/nbt-aacp/discussions/565) |
 | F30 320d | M15392A | ✅ CarPlay |  | [mvtthewx, discussion 323](https://github.com/valinet/nbt-aacp/discussions/323) |
 | F30 320d | N16094A | ✅ CarPlay | NBT put in later | [Nuke83, discussion 449](https://github.com/valinet/nbt-aacp/discussions/449) |
 | F30 | – | ✅ connects |  | [BMWF30CXX, JayJay #14](https://github.com/JayJay3071/nbt-android-auto/issues/14#issuecomment-7227314085) |
 | F30 | – | ✅ connects |  | [Nunovaz9117, JayJay #113](https://github.com/JayJay3071/nbt-android-auto/issues/113) |
 | F30 320d | – | ✅ CarPlay, 🟡 Android Auto |  | [Snaggly, discussion 14](https://github.com/valinet/nbt-aacp/discussions/14) |
 | F30 | – | ✅ CarPlay | wireless (the car's own Wi-Fi) | [codyyes1, discussion 285](https://github.com/valinet/nbt-aacp/discussions/285) |
+| F30 328i | – | ✅ CarPlay | wireless | [ozicoins, discussion 123](https://github.com/valinet/nbt-aacp/discussions/123) |
 | F31 | B13185A | ✅ connects | music on Legacy (F6) | [29rsvkxvtr-eng, JayJay #134](https://github.com/JayJay3071/nbt-android-auto/issues/134) |
 | F31 | B13185A | ✅ CarPlay | music on Legacy (F6); cable and wireless | [logisk, discussion 164](https://github.com/valinet/nbt-aacp/discussions/164) |
 | F31 330d | B13322A | ✅ Android Auto | on 2026.12.29.199 | [mortaljinx, discussion 481](https://github.com/valinet/nbt-aacp/discussions/481) |
@@ -294,16 +315,20 @@ Before you do it:
 | F31 | – | ✅ connects |  | [aurimelisltu, discussion 16](https://github.com/valinet/nbt-aacp/discussions/16) |
 | F31 | – | ✅ connects |  | [radoslaw-gasior1, JayJay #41](https://github.com/JayJay3071/nbt-android-auto/issues/41) |
 | F31 | – | ✅ connects |  | [Tdtype, JayJay #67](https://github.com/JayJay3071/nbt-android-auto/issues/67) |
+| F31 | – | ✅ CarPlay | wireless | [TheOnePom, discussion 603](https://github.com/valinet/nbt-aacp/discussions/603) |
 | F32 435i xDrive | B13185A | ✅ CarPlay | music on Legacy (F6) | [alexander-avlichev, discussion 45](https://github.com/valinet/nbt-aacp/discussions/45#discussioncomment-20630593) |
 | F32 | G14024I | ✅ connects |  | [clausssik, JayJay #111](https://github.com/JayJay3071/nbt-android-auto/issues/111) |
 | F32 435i | G14024I | ✅ CarPlay |  | [Dess1e, discussion 240](https://github.com/valinet/nbt-aacp/discussions/240) |
 | F32 435i | H14174A | ✅ CarPlay + Android Auto |  | [Mbowes2, discussion 253](https://github.com/valinet/nbt-aacp/discussions/253) |
 | F32 | I14472A | ✅ connects |  | [ranmal07, JayJay #99](https://github.com/JayJay3071/nbt-android-auto/issues/99) |
+| F32 435i xDrive | L15184A | ✅ CarPlay | wireless | [vmcvlad, discussion 561](https://github.com/valinet/nbt-aacp/discussions/561) |
+| F32 429d | N16094A | ✅ CarPlay | cable and wireless | [coveryshoes, discussion 355](https://github.com/valinet/nbt-aacp/discussions/355) |
 | F33 420d | L15184A | ✅ CarPlay + Android Auto |  | [BunyaminArslanPXL, discussion 265](https://github.com/valinet/nbt-aacp/discussions/265) |
 | F34 328i | B13185A | ✅ CarPlay | wireless, on 2026.12.27.174 | [tkachouk, discussion 420](https://github.com/valinet/nbt-aacp/discussions/420) |
 | F34 330d | G14024I | ✅ Android Auto |  | [BainHAMMER, discussion 68](https://github.com/valinet/nbt-aacp/discussions/68) |
 | F34 335i | H14174A | ✅ CarPlay + Android Auto |  | [mateiux, discussion 541](https://github.com/valinet/nbt-aacp/discussions/541) |
 | F34 320d | L15184A | ✅ Android Auto |  | [LaMD97, discussion 451](https://github.com/valinet/nbt-aacp/discussions/451) |
+| F34 320i | L15184A | ✅ CarPlay | cable and wireless | [Flixo1991, discussion 594](https://github.com/valinet/nbt-aacp/discussions/594) |
 | F34 | – | ✅ CarPlay + Android Auto |  | [nickgzz, JayJay #51](https://github.com/JayJay3071/nbt-android-auto/issues/51#issuecomment-7598004769) |
 | F35 | G14024I | ✅ connects |  | [xchf6666-hub, JayJay #56](https://github.com/JayJay3071/nbt-android-auto/issues/56) |
 | F35 | – | ✅ connects |  | [CometDream0612, JayJay #43](https://github.com/JayJay3071/nbt-android-auto/issues/43) |
@@ -314,6 +339,7 @@ Before you do it:
 | F56 Cooper | I14472A | ✅ Android Auto |  | [kaiserdj, discussion 258](https://github.com/valinet/nbt-aacp/discussions/258) |
 | F56 JCW | L15184A | ✅ CarPlay + Android Auto |  | [hanupwerkes-dev, discussion 277](https://github.com/valinet/nbt-aacp/discussions/277) |
 | F56 Cooper S | L15184A | ✅ Android Auto |  | [Loic-Besac, discussion 512](https://github.com/valinet/nbt-aacp/discussions/512) |
+| F56 JCW | L15184A | ✅ Android Auto |  | [CraigRigby, discussion 570](https://github.com/valinet/nbt-aacp/discussions/570) |
 | F80 M3 | L15184A | ✅ CarPlay | Australian car: picture also outside Park, driven with a test build | [mwgaming27, discussion 60](https://github.com/valinet/nbt-aacp/discussions/60) |
 | F80 M3 | – | ✅ CarPlay + Android Auto |  | [gotalittlesoul, JayJay #97](https://github.com/JayJay3071/nbt-android-auto/issues/97) |
 | F82 | L15184A | ✅ Android Auto |  | [Deadlesszombie, discussion 70](https://github.com/valinet/nbt-aacp/discussions/70) |
@@ -323,4 +349,5 @@ Before you do it:
 | I01 i3 | O16255A | ✅ CarPlay | Hong Kong car: picture also outside Park since 2026.12.27.174 | [welcomec, discussion 15](https://github.com/valinet/nbt-aacp/discussions/15#discussioncomment-20651792) |
 | I12 i8 | O16255A | ✅ Android Auto |  | [Gust7T9, discussion 358](https://github.com/valinet/nbt-aacp/discussions/358) |
 | I12 i8 | O16255A | ✅ Android Auto |  | [enginerded, discussion 409](https://github.com/valinet/nbt-aacp/discussions/409) |
+| I12 i8 | – | ✅ CarPlay + Android Auto |  | [b25869b25869, discussion 611](https://github.com/valinet/nbt-aacp/discussions/611) |
 | E92 335i | H14163B | ✅ CarPlay | NBT put in later | [Rook-pro, discussion 555](https://github.com/valinet/nbt-aacp/discussions/555) |

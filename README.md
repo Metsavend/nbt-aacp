@@ -75,7 +75,7 @@ Plug the phone in, or leave it in your pocket. Nothing is added to the dashboard
 </tr>
 </table>
 
-Turn arrows come from **Apple Maps, Google Maps, Waze and Yandex** on CarPlay, and from **Google Maps and Waze** on Android Auto.
+Turn arrows come from **Apple Maps, Google Maps, Waze, Yandex and Amap** on CarPlay, and from **Google Maps and Waze** on Android Auto.
 
 <a name="compatibility"></a>
 ## <img src="docs/images/icons/check.svg" width="28" align="top" alt=""> Does it work in my car?
@@ -112,7 +112,7 @@ F36, F45, F80, F82, F85, the i3 (I01), the i8 (I12), the MINI F56, and an E92 th
 **Australian and Hong Kong cars** black out apps outside Park. The plug-in has itself left out of that since 2026.12.27.174, there is nothing to set.
 Owners in Australia and Hong Kong confirm it ([discussion 15](../../discussions/15), [discussion 320](../../discussions/320)).
 
-[![All 204 owner reports](https://img.shields.io/badge/All%20204%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
+[![All 230 owner reports](https://img.shields.io/badge/All%20230%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
 [![Add yours](https://img.shields.io/badge/Add%20yours-2ea44f?style=for-the-badge)](../../discussions/new?category=compatibility-reports)
 
 <a name="nbt-2012"></a>
@@ -157,8 +157,8 @@ The same model can have different ones, so go by the picture, not by the car. Th
 <td><img src="docs/images/cluster-type-6wb.jpg" width="100%" alt="6WB: the whole cluster is one screen, with the turn arrow between the dials"></td>
 </tr>
 <tr>
-<td valign="top"><b>6WA-full</b><br>The screen goes all the way across, under both dials. Seen in the F10, F11, F15 and F25.</td>
-<td valign="top"><b>6WB</b><br>The whole cluster is one screen, the dials and needles too. Seen in the F02, F06, F07, F10, F11, F12 and F16.</td>
+<td valign="top"><b>6WA-full</b><br>The screen goes all the way across, under both dials. Seen in the F07, F10, F11, F15 and F25.</td>
+<td valign="top"><b>6WB</b><br>The whole cluster is one screen, the dials and needles too. Seen in the F02, F06, F07, F10, F11, F12, F13 and F16.</td>
 </tr>
 </table>
 
@@ -335,6 +335,7 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 | **No music, but calls and navigation voice work** | Is your NBT software from 2012? [Update it](#nbt-2012). From 2013: install 2026.12.27.174 or newer. On older builds Sound → **Playback method** → **Legacy (F6)**, then restart |
 | **The controller does nothing in CarPlay (NBT of 2012)** | [Install a newer build](docs/TROUBLESHOOTING.md#the-controller-does-nothing-nbt-of-2012), it works by itself there |
 | **Nothing in Multimedia, and holding <kbd>BACK</kbd> does nothing** | It isn't running: [coding, restart, install again](docs/TROUBLESHOOTING.md#it-isnt-there-at-all) |
+| **The head unit restarts when a side or parking camera opens** | Pre-releases before 2027.01.02.230 can do that. Install 2027.01.02.230 or newer, it should be fixed there |
 | **No arrows in the cluster or the HUD** | Tick **Show directions in cluster / HUD** and start a route. Some 6WA cars [need one more file](docs/CLUSTER-GUIDANCE.md#options) |
 | **No arrows, and the 6WB is a retrofit** | It's the coding of the retrofit, not the plug-in. [Set these two values](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows) before you report it |
 
@@ -362,7 +363,8 @@ cluster](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows). Until then the big 
    the phone.
 
 Installed with a USB stick, without SSH? Tick System → Developer Options → **Enable SSH and SFTP on port 8000** in the car, then
-choose **Network cable (SSH)** in the installer, user `admin` (under **Advanced**) and password `admin` (not tried in a car yet).
+choose **Network cable (SSH)** in the installer. The password is `admin`, and since 2027.01.01.227 the installer puts in the user `admin`
+by itself. With an older one type it in under **Advanced**. It works in an F15.
 
 <a name="documentation"></a>
 ## <img src="docs/images/icons/docs.svg" width="28" align="top" alt=""> Documentation
@@ -448,7 +450,9 @@ taken from the commit history and the discussions, and the achievements, which a
 🩹 <b>Belt and braces</b><br><i>two slots, because things happen</i><br><br>
 ☑️ <b>Unchecked</b><br><i>if it works, why would it need a checkbox?</i><br><br>
 📐 <b>One more pixel</b><br><i>the trip box goes 30 px to the left. Not 28.</i><br><br>
-🌙 <b>Sleep is optional</b><br><i>over 600 commits in six weeks</i></td>
+🌙 <b>Sleep is optional</b><br><i>over 600 commits in six weeks</i><br><br>
+📦 <b>Out of the box</b><br><i>there is no box</i><br><br>
+🖥️ <b>Home office</b><br><i>iDrive on a laptop, no car needed</i></td>
 </tr>
 <tr><td colspan="2"><a href="https://github.com/ghreyy59"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/41547798?v=4&amp;s=144" width="72" alt="ghreyy59"></a>
 <b><a href="https://github.com/ghreyy59">ghreyy59</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20perfectionist-ff7a00?style=for-the-badge" alt="The perfectionist"><br><br>Makes it look like BMW did it, then makes it faster.</td></tr>
@@ -478,7 +482,50 @@ taken from the commit history and the discussions, and the achievements, which a
 🔄 <b>Third exit</b><br><i>has very strong opinions about roundabouts</i><br><br>
 🎧 <b>Channel surfing</b><br><i>2013 had music all along, two channels further</i><br><br>
 🗺️ <b>Good night</b><br><i>put BMW's own map to bed</i><br><br>
-📅 <b>What weekend?</b><br><i>almost 400 commits in three weeks</i></td>
+📅 <b>What weekend?</b><br><i>over 400 commits in under four weeks</i><br><br>
+🎨 <b>Colour coordinated</b><br><i>Eco Pro, Sport or back, the arrow matches</i><br><br>
+📬 <b>Inbox zero</b><br><i>answered in over 250 threads. It filled up again.</i></td>
+</tr>
+<tr><td colspan="2"><a href="https://github.com/logisk"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/85842185?v=4&amp;s=144" width="72" alt="logisk"></a>
+<b><a href="https://github.com/logisk">logisk</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20cluster%20whisperer-8e5cf7?style=for-the-badge" alt="The cluster whisperer"><br><br>Asks the cluster what it is. It answers.</td></tr>
+<tr>
+<td width="56%" valign="top"><b>🔧 The real work</b>
+<ul>
+<li><b>Clusters</b>: a 6WA says by itself which one it is, where it sits and whether the guidance is on the HUD. No option files (<a href="https://github.com/valinet/nbt-aacp/pull/304">#304</a>)</li>
+<li><b>Clusters that said no</b>: three X3s and an F10 refused every arrow, until they came the way BMW sends them (<a href="https://github.com/valinet/nbt-aacp/discussions/383">discussion 383</a>)</li>
+<li><b>Head-up display</b>: the whole arrow from the start (<a href="https://github.com/valinet/nbt-aacp/pull/396">#396</a>), BMW's distance bar at the right size, and a line that says when MODE is back on CarPlay</li>
+<li><b>6WA-full</b>: no black box, whole roundabouts, and a speed sign that stays clear of the arrow (<a href="https://github.com/valinet/nbt-aacp/pull/406">#406</a>)</li>
+<li><b>Waze</b>: miles, feet and yards, roundabouts when you drive on the left (<a href="https://github.com/valinet/nbt-aacp/pull/397">#397</a>), the iPhone's Bold Text, and Yandex's arrows no longer taken for Waze's (<a href="https://github.com/valinet/nbt-aacp/discussions/445">discussion 445</a>)</li>
+<li><b>Sound and cameras</b>: a navigation voice without the stutter (<a href="https://github.com/valinet/nbt-aacp/pull/405">#405</a>), and a picture that comes back after NAV or MENU on a camera (<a href="https://github.com/valinet/nbt-aacp/discussions/230">discussion 230</a>)</li>
+<li><b>Controller</b>: the first turn after MENU goes the way you turned it (<a href="https://github.com/valinet/nbt-aacp/discussions/495">discussion 495</a>), no black blink at the phone button (<a href="https://github.com/valinet/nbt-aacp/discussions/268">discussion 268</a>), and an overlay menu that leaves the radio alone (<a href="https://github.com/valinet/nbt-aacp/discussions/319">discussion 319</a>)</li>
+<li><b>Names</b>: basic, 6WA-extended, 6WA-full and 6WB, each with a photo (<a href="https://github.com/valinet/nbt-aacp/pull/337">#337</a>)</li>
+<li><b>Start-up</b>: iDrive's main menu after switching off in CarPlay, and CarPlay that waits for the key (<a href="https://github.com/valinet/nbt-aacp/pull/113">#113</a>)</li>
+<li><b>Installer</b>: head units with SSH on another port</li>
+<li><b>Wi-Fi</b>: the no-name sticks with an RTL8812BU (<a href="https://github.com/valinet/nbt-aacp/discussions/260">discussion 260</a>)</li>
+<li><b>Guides</b>: wireless, the two codings a retrofitted 6WB needs, and TERMINAL_UI, which nobody needs (<a href="https://github.com/valinet/nbt-aacp/discussions/453">discussion 453</a>)</li>
+<li><b>Group project with ghreyy59</b>, and for once both did the work:
+<ul>
+<li>Arrows that ended after 64 turns, with BugTan (<a href="https://github.com/valinet/nbt-aacp/issues/249">#249</a>)</li>
+<li>The first digit Waze's distance lost (<a href="https://github.com/valinet/nbt-aacp/discussions/102">discussion 102</a>)</li>
+<li>A Reject the iPhone ignored (<a href="https://github.com/valinet/nbt-aacp/discussions/40">discussion 40</a>)</li>
+<li>Side cameras that still went grey after another camera (<a href="https://github.com/valinet/nbt-aacp/discussions/120">discussion 120</a>)</li>
+<li>An iPhone that took the sound from the radio (<a href="https://github.com/valinet/nbt-aacp/discussions/424">discussion 424</a>)</li>
+</ul></li>
+<li><b>Your logs</b>: read and answered in over 100 discussions, with test builds for the cars that needed one</li>
+</ul></td>
+<td valign="top"><b>🏅 Achievements unlocked</b><br><br>
+🪪 <b>Papers, please</b><br><i>no cluster gets in without saying what it is</i><br><br>
+🚪 <b>Port 31</b><br><i>knocked on 22, nobody home</i><br><br>
+🚧 <b>Keep left</b><br><i>the speed sign was parked in the arrow's lane</i><br><br>
+🎄 <b>Silent night</b><br><i>11 commits on Christmas Day, over 60 by New Year's Eve</i><br><br>
+🦌 <b>Deer season</b><br><i>never goes hunting without a log</i><br><br>
+🙅 <b>No means maybe</b><br><i>four clusters refused every arrow. They came round.</i><br><br>
+↩️ <b>Right the first time</b><br><i>the first turn after MENU used to be a surprise</i><br><br>
+📚 <b>Required reading</b><br><i>over 100 discussions, and the logs that came with them</i><br><br>
+🤝 <b>Assist</b><br><i>plays the pass, ghreyy59 scores</i><br><br>
+🚫 <b>Leave it alone</b><br><i>TERMINAL_UI, the best fix was not touching it</i><br><br>
+🗣️ <b>No, no, no stutter</b><br><i>the navigation voice gets it out in one go</i><br><br>
+🔨 <b>Made to measure</b><br><i>your car has a problem? Here's a build.</i></td>
 </tr>
 <tr><td colspan="2"><a href="https://github.com/JayJay3071"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/32216967?v=4&amp;s=144" width="72" alt="JayJay3071"></a>
 <b><a href="https://github.com/JayJay3071">JayJay3071</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20founder-2ea44f?style=for-the-badge" alt="The founder"><br><br>Started the project this one is built on.</td></tr>
@@ -494,7 +541,8 @@ taken from the commit history and the discussions, and the achievements, which a
 <td valign="top"><b>🏅 Achievements unlocked</b><br><br>
 🥇 <b>First!</b><br><i>and nobody can take that away</i><br><br>
 📦 <b>Next, next, done</b><br><i>made root access look like a printer driver</i><br><br>
-🕳️ <b>Look what you started</b><br><i>opened the rabbit hole, everybody fell in</i></td>
+🕳️ <b>Look what you started</b><br><i>opened the rabbit hole, everybody fell in</i><br><br>
+🌳 <b>Family tree</b><br><i>every build in here is related to theirs</i></td>
 </tr>
 <tr><td colspan="2"><a href="https://github.com/nanaisu"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/159700800?v=4&amp;s=144" width="72" alt="nanaisu"></a>
 <b><a href="https://github.com/nanaisu">nanaisu</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20engine%20builder-8e5cf7?style=for-the-badge" alt="The engine builder"><br><br>The Android Auto protocol.</td></tr>
@@ -506,7 +554,8 @@ taken from the commit history and the discussions, and the achievements, which a
 </ul></td>
 <td valign="top"><b>🏅 Achievements unlocked</b><br><br>
 🧠 <b>Fluent in Android</b><br><i>no subtitles needed</i><br><br>
-🧱 <b>Load-bearing wall</b><br><i>do not remove</i></td>
+🧱 <b>Load-bearing wall</b><br><i>do not remove</i><br><br>
+🤝 <b>Firm handshake</b><br><i>the phone and the car have been talking ever since</i></td>
 </tr>
 <tr><td colspan="2"><a href="https://github.com/Kammelleon"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/47313950?v=4&amp;s=144" width="72" alt="Kammelleon"></a>
 <b><a href="https://github.com/Kammelleon">Kammelleon</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20mechanic-cf222e?style=for-the-badge" alt="The mechanic"><br><br>Stability, sound, and explaining it all.</td></tr>
@@ -523,7 +572,8 @@ taken from the commit history and the discussions, and the achievements, which a
 <td valign="top"><b>🏅 Achievements unlocked</b><br><br>
 🛟 <b>R is not for reboot</b><br><i>parking with the radio on since December</i><br><br>
 📖 <b>RTFM</b><br><i>wrote the manual, so now there is no excuse</i><br><br>
-🎚️ <b>Golden ears</b><br><i>one conversion was already one too many</i></td>
+🎚️ <b>Golden ears</b><br><i>one conversion was already one too many</i><br><br>
+🔐 <b>Open sesame</b><br><i>opens SSH, and closes the door behind you</i></td>
 </tr>
 <tr><td colspan="2"><a href="https://github.com/Metsavend"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/99185487?v=4&amp;s=144" width="72" alt="Metsavend"></a>
 <b><a href="https://github.com/Metsavend">Metsavend</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20explorer-0b7f96?style=for-the-badge" alt="The explorer"><br><br>6WA head-up displays, speed limits, Wi-Fi.</td></tr>
@@ -542,30 +592,9 @@ taken from the commit history and the discussions, and the achievements, which a
 🚦 <b>But officer</b><br><i>can never again say the sign was not there</i><br><br>
 🌈 <b>In full colour</b><br><i>orange was getting old</i><br><br>
 🚀 <b>Warp speed</b><br><i>twice the antennas, twice the fun</i><br><br>
-🦘 <b>Down under</b><br><i>the picture leaves Park too now</i></td>
-</tr>
-<tr><td colspan="2"><a href="https://github.com/logisk"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/85842185?v=4&amp;s=144" width="72" alt="logisk"></a>
-<b><a href="https://github.com/logisk">logisk</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20cluster%20whisperer-8e5cf7?style=for-the-badge" alt="The cluster whisperer"><br><br>Asks the cluster what it is. It answers.</td></tr>
-<tr>
-<td width="56%" valign="top"><b>🔧 The real work</b>
-<ul>
-<li><b>Clusters</b>: a 6WA says by itself which one it is, where it sits and whether the guidance is on the HUD. No option files (<a href="https://github.com/valinet/nbt-aacp/pull/304">#304</a>)</li>
-<li><b>Clusters that said no</b>: three X3s and an F10 refused every arrow, until they came the way BMW sends them (<a href="https://github.com/valinet/nbt-aacp/discussions/383">discussion 383</a>)</li>
-<li><b>Head-up display</b>: the whole arrow from the start (<a href="https://github.com/valinet/nbt-aacp/pull/396">#396</a>), and BMW's distance bar at the right size</li>
-<li><b>6WA-full</b>: no black box, whole roundabouts, and a speed sign that stays clear of the arrow (<a href="https://github.com/valinet/nbt-aacp/pull/406">#406</a>)</li>
-<li><b>Waze</b>: miles, feet and yards, roundabouts when you drive on the left (<a href="https://github.com/valinet/nbt-aacp/pull/397">#397</a>), and the iPhone's Bold Text</li>
-<li><b>Sound and cameras</b>: a navigation voice without the stutter (<a href="https://github.com/valinet/nbt-aacp/pull/405">#405</a>), and a picture that comes back after NAV or MENU on a camera (<a href="https://github.com/valinet/nbt-aacp/discussions/230">discussion 230</a>)</li>
-<li><b>Names</b>: basic, 6WA-extended, 6WA-full and 6WB, each with a photo (<a href="https://github.com/valinet/nbt-aacp/pull/337">#337</a>)</li>
-<li><b>Start-up</b>: iDrive's main menu after switching off in CarPlay, and CarPlay that waits for the key (<a href="https://github.com/valinet/nbt-aacp/pull/113">#113</a>)</li>
-<li><b>Installer</b>: head units with SSH on another port</li>
-<li><b>Guides</b>: wireless, and the two codings a retrofitted 6WB needs</li>
-</ul></td>
-<td valign="top"><b>🏅 Achievements unlocked</b><br><br>
-🪪 <b>Papers, please</b><br><i>no cluster gets in without saying what it is</i><br><br>
-🚪 <b>Port 31</b><br><i>knocked on 22, nobody home</i><br><br>
-🚧 <b>Keep left</b><br><i>the speed sign was parked in the arrow's lane</i><br><br>
-🎄 <b>Silent night</b><br><i>11 commits on Christmas Day, over 60 by New Year's Eve</i><br><br>
-🦌 <b>Deer season</b><br><i>never goes hunting without a log</i></td>
+🦘 <b>Down under</b><br><i>the picture leaves Park too now</i><br><br>
+🧭 <b>You are here</b><br><i>lent Android Auto the car's own GPS</i><br><br>
+💾 <b>Supersize</b><br><i>32 GB was never going to be enough</i></td>
 </tr>
 </table>
 
@@ -580,7 +609,7 @@ Their code is in the plug-in.
 <td width="33%" align="center" valign="top"><a href="https://github.com/kaiserdj"><img src="https://avatars.githubusercontent.com/u/5487950?v=4&amp;s=128" width="64" alt="kaiserdj"></a><br><b><a href="https://github.com/kaiserdj">kaiserdj</a></b><br><img src="https://img.shields.io/badge/The%20stopwatch-d07f00?style=for-the-badge" alt="The stopwatch"><br><br>Wireless Android Auto that is found from the car's start on, a hint for the phone nobody ticked, and a roller that stays out of the car's own calls. All of it driven in a MINI.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/411">#411</a> · <a href="https://github.com/valinet/nbt-aacp/pull/414">#414</a> · <a href="https://github.com/valinet/nbt-aacp/pull/415">#415</a></sub><br><br>⚡ <b>Blink</b><br><i>and still caught it</i></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><a href="https://github.com/S1rWellingt0n"><img src="https://avatars.githubusercontent.com/u/165317854?v=4&amp;s=128" width="64" alt="S1rWellingt0n"></a><br><b><a href="https://github.com/S1rWellingt0n">S1rWellingt0n</a></b><br><img src="https://img.shields.io/badge/The%20DJ-8e5cf7?style=for-the-badge" alt="The DJ"><br><br>The songs coming up, as a list in the cluster: up to 500 of the iPhone's queue, picked with the roller. And the Archer T2U Plus.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/313">#313</a> · <a href="https://github.com/valinet/nbt-aacp/pull/312">#312</a></sub><br><br>🎶 <b>What is next?</b><br><i>always 500 songs ahead</i></td>
+<td width="33%" align="center" valign="top"><a href="https://github.com/S1rWellingt0n"><img src="https://avatars.githubusercontent.com/u/165317854?v=4&amp;s=128" width="64" alt="S1rWellingt0n"></a><br><b><a href="https://github.com/S1rWellingt0n">S1rWellingt0n</a></b><br><img src="https://img.shields.io/badge/The%20DJ-8e5cf7?style=for-the-badge" alt="The DJ"><br><br>The songs coming up, as a list in the cluster: up to 500 of the iPhone's queue, picked with the roller. The Archer T2U Plus. And MEDIA that leaves nothing of our page on the screen.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/313">#313</a> · <a href="https://github.com/valinet/nbt-aacp/pull/312">#312</a> · <a href="https://github.com/valinet/nbt-aacp/pull/580">#580</a></sub><br><br>🎶 <b>What is next?</b><br><i>always 500 songs ahead</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/stanislavnastasiu-dev"><img src="https://avatars.githubusercontent.com/u/77984129?v=4&amp;s=128" width="64" alt="stanislavnastasiu-dev"></a><br><b><a href="https://github.com/stanislavnastasiu-dev">stanislavnastasiu-dev</a></b><br><img src="https://img.shields.io/badge/The%20small%20print-0a84ff?style=for-the-badge" alt="The small print"><br><br>Calls, contacts and the song on the basic cluster, all of it on its one line. Also its photo up here.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/251">#251</a></sub><br><br>📟 <b>One-liner</b><br><i>25 characters, none of them wasted</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/EdoKrajcir"><img src="https://avatars.githubusercontent.com/u/32248768?v=4&amp;s=128" width="64" alt="EdoKrajcir"></a><br><b><a href="https://github.com/EdoKrajcir">EdoKrajcir</a></b><br><img src="https://img.shields.io/badge/The%20bouncer-cf222e?style=for-the-badge" alt="The bouncer"><br><br>Android Auto stays on the screen when a call comes in or when nothing moves. The new song's title at once, and no big arrow while the turn is still far.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/257">#257</a> · <a href="https://github.com/valinet/nbt-aacp/pull/318">#318</a> · <a href="https://github.com/valinet/nbt-aacp/pull/356">#356</a> · <a href="https://github.com/valinet/nbt-aacp/pull/360">#360</a></sub><br><br>🚪 <b>Not on the list</b><br><i>iDrive's call page waits outside</i></td>
 </tr>
@@ -606,6 +635,7 @@ Their code is in the plug-in.
 </tr>
 <tr>
 <td width="33%" align="center" valign="top"><a href="https://github.com/Dess1e"><img src="https://avatars.githubusercontent.com/u/12430037?v=4&amp;s=128" width="64" alt="Dess1e"></a><br><b><a href="https://github.com/Dess1e">Dess1e</a></b><br><img src="https://img.shields.io/badge/The%20shopper-0b7f96?style=for-the-badge" alt="The shopper"><br><br>The Archer T2U v3, driven in an F32 before it was on the list.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/242">#242</a></sub><br><br>🛒 <b>Wrong box, right chip</b><br><i>one number later it worked</i></td>
+<td width="33%" align="center" valign="top"><a href="https://github.com/EricSongXinLe"><img src="https://avatars.githubusercontent.com/u/33282538?v=4&amp;s=128" width="64" alt="EricSongXinLe"></a><br><b><a href="https://github.com/EricSongXinLe">EricSongXinLe</a></b><br><img src="https://img.shields.io/badge/The%20locksmith's%20apprentice-8e5cf7?style=for-the-badge" alt="The locksmith's apprentice"><br><br>The installer puts in the right user for SSH by itself. Tried port 8000 in a car first, and found that theirs wants iDrive's update page open before the stick goes in.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/581">#581</a> · <a href="https://github.com/valinet/nbt-aacp/discussions/547">discussion 547</a></sub><br><br>🚪 <b>Page first, stick second</b><br><i>the order matters</i></td>
 </tr>
 </table>
 
@@ -645,7 +675,7 @@ No commits of their own in here, but they found out how the car works, and the c
 <td width="33%" align="center" valign="top"><a href="https://github.com/AlexGrm203"><img src="https://avatars.githubusercontent.com/u/371057363?v=4&amp;s=128" width="64" alt="AlexGrm203"></a><br><b><a href="https://github.com/AlexGrm203">AlexGrm203</a></b><br><img src="https://img.shields.io/badge/The%20left%20lane-d07f00?style=for-the-badge" alt="The left lane"><br><br>Waze in miles, and roundabouts when you drive on the left. Found both, then drove the fix.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/327">discussion 327</a></sub><br><br>🔃 <b>The other way round</b><br><i>0.3 miles is not 0 metres</i></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><a href="https://github.com/Selberg666"><img src="https://avatars.githubusercontent.com/u/95102136?v=4&amp;s=128" width="64" alt="Selberg666"></a><br><b><a href="https://github.com/Selberg666">Selberg666</a></b><br><img src="https://img.shields.io/badge/The%20cameraman-ff7a00?style=for-the-badge" alt="The cameraman"><br><br>The front side cameras that went grey under the phone's picture, timed and logged.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/120">discussion 120</a></sub><br><br>🎥 <b>One second of fame</b><br><i>then the camera left</i></td>
+<td width="33%" align="center" valign="top"><a href="https://github.com/Selberg666"><img src="https://avatars.githubusercontent.com/u/95102136?v=4&amp;s=128" width="64" alt="Selberg666"></a><br><b><a href="https://github.com/Selberg666">Selberg666</a></b><br><img src="https://img.shields.io/badge/The%20cameraman-ff7a00?style=for-the-badge" alt="The cameraman"><br><br>The front side cameras that went grey under the phone's picture, timed and logged. And the log behind a head unit that restarted when a camera opened.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/120">discussion 120</a> · <a href="https://github.com/valinet/nbt-aacp/issues/408">#408</a></sub><br><br>🎥 <b>One second of fame</b><br><i>then the camera left</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/Fabix21"><img src="https://avatars.githubusercontent.com/u/22590108?v=4&amp;s=128" width="64" alt="Fabix21"></a><br><b><a href="https://github.com/Fabix21">Fabix21</a></b><br><img src="https://img.shields.io/badge/The%20surround%20hunter-0a84ff?style=for-the-badge" alt="The surround hunter"><br><br>Real 5.1 over CarPlay in an F32 with Harman Kardon, and the question the amplifier asks before it plays it. An experiment so far, not in the plug-in.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/361">discussion 361</a></sub><br><br>🎬 <b>Six channels</b><br><i>and countless trips down to the car</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/liloi64"><img src="https://avatars.githubusercontent.com/u/336131745?v=4&amp;s=128" width="64" alt="liloi64"></a><br><b><a href="https://github.com/liloi64">liloi64</a></b><br><img src="https://img.shields.io/badge/The%20measuring%20lab-2ea44f?style=for-the-badge" alt="The measuring lab"><br><br>Recorded an F10's sound digitally: CarPlay on the cable distorts less than BMW's own USB player.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/137">discussion 137</a> · <a href="https://github.com/valinet/nbt-aacp/discussions/361">discussion 361</a></sub><br><br>🎼 <b>0.00156 %</b><br><i>heard the other 0.00569</i></td>
 </tr>
@@ -674,7 +704,7 @@ No commits of their own in here, but they found out how the car works, and the c
 | <a href="https://github.com/pienaarkoot"><img src="https://avatars.githubusercontent.com/u/24937230?v=4&amp;s=64" width="32" alt="pienaarkoot"></a> | **[pienaarkoot](https://github.com/pienaarkoot)**<br><sub>The first yes</sub> | The first of the clusters that refused every arrow to show one, in an X3<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/336">discussion 336</a></sub> | 🙋 **I told you so**<br><i>it was a 6WA-extended the whole time</i> |
 | <a href="https://github.com/r56jar"><img src="https://avatars.githubusercontent.com/u/38570032?v=4&amp;s=64" width="32" alt="r56jar"></a> | **[r56jar](https://github.com/r56jar)**<br><sub>The persistent one</sub> | The F10 with the same problem, and a log from every build until it worked<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/383">discussion 383</a></sub> | 🧗 **All in a day**<br><i>arrows by breakfast, street names by the afternoon</i> |
 | <a href="https://github.com/bforecast"><img src="https://avatars.githubusercontent.com/u/104621270?v=4&amp;s=64" width="32" alt="bforecast"></a> | **[bforecast](https://github.com/bforecast)**<br><sub>The bar tender</sub> | The message BMW sends before the distance bar, so it fills up on those clusters too<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/428">discussion 428</a></sub> | 🍺 **Last orders**<br><i>the bar empties right at the turn</i> |
-| <a href="https://github.com/wolffire201"><img src="https://avatars.githubusercontent.com/u/45357811?v=4&amp;s=64" width="32" alt="wolffire201"></a> | **[wolffire201](https://github.com/wolffire201)**<br><sub>The reverser</sub> | BACK and NAV did nothing over the rear camera<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/495">discussion 495</a></sub> | 🔙 **Way out**<br><i>pressed every button there is</i> |
+| <a href="https://github.com/JoelOnTheNet"><img src="https://avatars.githubusercontent.com/u/45357811?v=4&amp;s=64" width="32" alt="JoelOnTheNet"></a> | **[JoelOnTheNet](https://github.com/JoelOnTheNet)**<br><sub>The reverser</sub> | BACK and NAV did nothing over the rear camera, a first turn after MENU that went the wrong way, and a cluster that kept quiet when MODE was back on CarPlay<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/495">discussion 495</a></sub> | 🔙 **Way out**<br><i>pressed every button there is</i> |
 | <a href="https://github.com/samcastello-png"><img src="https://avatars.githubusercontent.com/u/369176175?v=4&amp;s=64" width="32" alt="samcastello-png"></a> | **[samcastello-png](https://github.com/samcastello-png)**<br><sub>The roller coaster</sub> | A roller that stayed dead after a phone call, and a blank screen after iDrive's call page<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/480">discussion 480</a></sub> | 🎢 **Round and round**<br><i>until it turned again</i> |
 | <a href="https://github.com/jordan-trahanov"><img src="https://avatars.githubusercontent.com/u/7109106?v=4&amp;s=64" width="32" alt="jordan-trahanov"></a> | **[jordan-trahanov](https://github.com/jordan-trahanov)**<br><sub>The night watchman</sub> | A wireless session that went on after the car was switched off<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/453">discussion 453</a></sub> | 🌒 **Lights out**<br><i>the car was off, the phone did not believe it</i> |
 | <a href="https://github.com/CamelotActual"><img src="https://avatars.githubusercontent.com/u/373326355?v=4&amp;s=64" width="32" alt="CamelotActual"></a> | **[CamelotActual](https://github.com/CamelotActual)**<br><sub>The accountant</sub> | The car running out of video memory, and an installer that didn't find the car although SSH worked<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/537">discussion 537</a> · <a href="https://github.com/valinet/nbt-aacp/discussions/501">discussion 501</a></sub> | 🧮 **Overdrawn**<br><i>we had asked for 20 and used 8</i> |
@@ -684,7 +714,6 @@ No commits of their own in here, but they found out how the car works, and the c
 | <a href="https://github.com/Ayhan5818"><img src="https://avatars.githubusercontent.com/u/144155433?v=4&amp;s=64" width="32" alt="Ayhan5818"></a> | **[Ayhan5818](https://github.com/Ayhan5818)**<br><sub>The code breaker</sub> | The second value a retrofitted 6WB needs, in the cluster itself<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/301">discussion 301</a></sub> | 🧩 **The missing piece**<br><i>it takes two</i> |
 | <a href="https://github.com/kasaronaldo98-gif"><img src="https://avatars.githubusercontent.com/u/372455848?v=4&amp;s=64" width="32" alt="kasaronaldo98-gif"></a> | **[kasaronaldo98-gif](https://github.com/kasaronaldo98-gif)**<br><sub>The brave one</sub> | Flashed an NBT of 2012 to newer BMW software, and wrote down how<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/465">discussion 465</a></sub> | 🩺 **Heart surgery**<br><i>25 minutes without blinking</i> |
 | <a href="https://github.com/frillhouse"><img src="https://avatars.githubusercontent.com/u/187303349?v=4&amp;s=64" width="32" alt="frillhouse"></a> | **[frillhouse](https://github.com/frillhouse)**<br><sub>The bookkeeper</sub> | Did it too, on a proper power supply, and compared every control unit before and after<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/479">discussion 479</a></sub> | 📋 **21 of 21**<br><i>all control units present</i> |
-| <a href="https://github.com/EricSongXinLe"><img src="https://avatars.githubusercontent.com/u/33282538?v=4&amp;s=64" width="32" alt="EricSongXinLe"></a> | **[EricSongXinLe](https://github.com/EricSongXinLe)**<br><sub>The locksmith's apprentice</sub> | Tried SSH on port 8000 in a car, and found that theirs wants iDrive's update page open before the stick goes in<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/547">discussion 547</a></sub> | 🚪 **Page first, stick second**<br><i>the order matters</i> |
 | <a href="https://github.com/erogulkin"><img src="https://avatars.githubusercontent.com/u/42036545?v=4&amp;s=64" width="32" alt="erogulkin"></a> | **[erogulkin](https://github.com/erogulkin)**<br><sub>The sign reader</sub> | A speed sign that ate Yandex's arrow<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/445">discussion 445</a></sub> | 🚸 **Hungry sign**<br><i>now on a diet</i> |
 | <a href="https://github.com/denisvmedia"><img src="https://avatars.githubusercontent.com/u/5462781?v=4&amp;s=64" width="32" alt="denisvmedia"></a> | **[denisvmedia](https://github.com/denisvmedia)**<br><sub>The reviewer</sub> | Went through the code that tells the clusters apart, and found two holes in it<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/304">#304</a></sub> | 🔎 **Changes requested**<br><i>and they were right</i> |
 | <a href="https://github.com/BH5HDJ"><img src="https://avatars.githubusercontent.com/u/34330455?v=4&amp;s=64" width="32" alt="BH5HDJ"></a> | **[BH5HDJ](https://github.com/BH5HDJ)**<br><sub>The model</sub> | The photo of the 6WB up here, and the first 6WB at the other address<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/301">discussion 301</a></sub> | 📸 **Cover car**<br><i>the face of the 6WB</i> |
@@ -699,7 +728,11 @@ No commits of their own in here, but they found out how the car works, and the c
 [allexxm2003-crypto](https://github.com/allexxm2003-crypto) ([an unticked iPhone that stayed](https://github.com/valinet/nbt-aacp/issues/249)),
 [joshparker0](https://github.com/joshparker0) ([CarPlay on a slow USB link](https://github.com/valinet/nbt-aacp/discussions/228)),
 [f20bmw2013](https://github.com/f20bmw2013) ([Android Auto that refused every phone](https://github.com/JayJay3071/nbt-android-auto/issues/269)),
-[panovdmitry](https://github.com/panovdmitry) and [a6856759](https://github.com/a6856759) ([the no-name Wi-Fi stick](https://github.com/valinet/nbt-aacp/discussions/260)).
+[panovdmitry](https://github.com/panovdmitry) and [a6856759](https://github.com/a6856759) ([the no-name Wi-Fi stick](https://github.com/valinet/nbt-aacp/discussions/260)),
+[TomasTomce](https://github.com/TomasTomce) ([a blank page with the ignition off](https://github.com/valinet/nbt-aacp/discussions/600)),
+[angelospathis12](https://github.com/angelospathis12) ([an iPhone that took the sound from the radio](https://github.com/valinet/nbt-aacp/discussions/424)),
+[p-splichal](https://github.com/p-splichal), [squidbust](https://github.com/squidbust), [Brickerl1](https://github.com/Brickerl1) and
+[MrRovers530](https://github.com/MrRovers530) ([an installer taken for a trojan](https://github.com/valinet/nbt-aacp/discussions/391)).
 
 🌍 **Translators** of the web page (not in a release yet): [botho](https://github.com/botho) (French),
 [Metsavend](https://github.com/Metsavend) (Estonian), [lasttry](https://github.com/lasttry) (Portuguese) and

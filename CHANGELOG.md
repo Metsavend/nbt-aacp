@@ -165,6 +165,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too, and when it
   connects while they are open: host.
 
+- **No restart of the head unit when the side cameras open.** BMW's video driver leaves a pointer unset when a picture starts, and
+  closing that picture can crash on it. We cleared it for every picture but the first, and making room for the cameras is what
+  closes the first one (Selberg666's log, #408): host.
 - **The picture is back about half a second sooner after the side cameras, and at the start** (0.7 s with the large info box).
   The info box's round corners were worked out for every pixel each time, and the picture waited for it (logs of an F10 and of
   harryberlin's F11): host.
@@ -181,12 +184,17 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **NAV, MEDIA and TEL over the rear camera, set to go to CarPlay or Android Auto, bring it up.** They did nothing: iDrive no
   longer got the press, and we never took the rear camera off the screen. Now the button closes it, as MENU does (found by
   wolffire201, discussion 495): host.
+- **No blank page after NAV or PHONE with the ignition off.** iDrive doesn't open them then, so our page stayed with its picture
+  off. The picture comes back after 3 seconds now (TomasTomce, discussion 600): host.
 - **BACK out of a camera brings CarPlay or Android Auto back,** the rear camera, the side view and night vision. Since 199 the rear
   camera ignored it: iDrive only goes back to a page that counts at least as much as the camera, and ours didn't (found by
   wolffire201, discussion 495): host.
 
 ### Phone and Wi-Fi
 
+- **CarPlay with "Resume playback when session starts" off leaves the radio on.** We told the iPhone it may take the sound whenever
+  it likes, and it did, a few seconds after connecting. With the option off it's told to wait until you start something
+  (angelospathis12, discussion 424): host, not yet with an iPhone.
 - **Wireless CarPlay and Android Auto end when you switch the car off.** They went on till the head unit slept, over 5 minutes in
   one log, with the phone on our Wi-Fi and its sound going to a car that is muted. Now they end about 5 s after ignition and radio
   are both off, and come back with either; pressing START twice doesn't count. After that it is like a start: "Bring session to

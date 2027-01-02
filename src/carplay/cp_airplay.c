@@ -484,11 +484,14 @@ static const unsigned char TOUCH_DESCRIPTOR[] = {0x05, 0x0d, 0x09, 0x04, 0xa1, 0
 
 static struct bp* resource(int id)
 {
+    /* the sound (2) with "Resume playback" unticked: the iPhone takes it only when the driver starts something (500), not by
+     * itself (100), which ended the radio at every connection (angelospathis12, 424). Calls and Siri borrow it. In no car yet */
+    const int ask = id == 2 && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-off", F_OK) == 0;
     struct bp* r = bp_dict();
     bp_set(r, "resourceID", bp_int(id));
     bp_set(r, "transferType", bp_int(1));
     bp_set(r, "transferPriority", bp_int(100));
-    bp_set(r, "takeConstraint", bp_int(100));
+    bp_set(r, "takeConstraint", bp_int(ask ? 500 : 100));
     bp_set(r, "borrowConstraint", bp_int(100));
     bp_set(r, "unborrowConstraint", bp_int(100));
     return r;

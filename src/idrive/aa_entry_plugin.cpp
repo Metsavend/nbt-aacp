@@ -2397,10 +2397,32 @@ void TargetPoll::run() {
     app->post(this,250);   // 250 ms: show requests (NAV key, parking assistant) take effect quickly
 }
 void KeyWatch::start() { if(!pending&&e&&e->app&&!e->stopping){pending=true;e->app->post(this,100);} }
+static char leaveKey() {   // the first letter of the key in kLeave; 0: none, or MENU and BACK, which nbt_knob sends again
+    char key=0;
+    const int fd=open(kLeave,O_RDONLY);
+    if(fd>=0){if(read(fd,&key,1)<1)key=0;close(fd);}
+    return key;
+}
+static void stillInFront(Entry* e) {   // our page stayed after the key: shown as at any focus
+    unlink(kLeave);if(!g_pdcActive)unlink(kHidden);      // both from the press (nbt_knob)
+    e->behind(false);
+    touch(kRequest);
+    readStatus(&e->running);
+    e->holdLines(e->running);
+    e->holdView("our page is still in front after a key, shown again");
+    e->startPolling(50);
+    e->keyWatch.start();
+}
 void KeyWatch::run() {
     pending=false;
     if(!e||e->stopping||!e->app||(!e->holdFocused()&&!e->arriving))return;
     oeProcessLeaveBack(e);
+    // iDrive has no page for NAV and TEL with the ignition off: ours stayed in front with its picture hidden, a blank page
+    // (TomasTomce, discussion 600). Its navigation takes 1.3 s to come; OPTION's panel stands over our page
+    static int stayed=0;
+    const char key=e->holdFocused()&&!g_pdcActive&&access(kHidden,F_OK)==0?leaveKey():0;
+    stayed=key&&key!='O'?stayed+1:0;
+    if(stayed==30)stillInFront(e);
     if(e->holdFocused()&&unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
         static bmw::Parcel* off=new bmw::Parcel(false);
         e->app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
@@ -2415,27 +2437,18 @@ void Checker::run() {
     pending=false;
     if(e&&!e->stopping&&e->app&&g_passSkipped&&e->holdFocused()){
         if(now_ms()-g_passMs<600){e->check(600);return;}     // still on the way
-        g_passSkipped=false;                                 // our page stayed after all: shown as at any focus
-        unlink(kLeave);if(!g_pdcActive)unlink(kHidden);      // both from the press (nbt_knob)
-        e->behind(false);
-        touch(kRequest);
-        readStatus(&e->running);
-        e->holdLines(e->running);
-        e->holdView("check: our page is still in front, shown again");
-        e->startPolling(50);
-        e->keyWatch.start();
+        g_passSkipped=false;
+        stillInFront(e);
         return;
     }
     g_passSkipped=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
-    char key[2]={0};   // which one: nbt_knob
-    const int lfd=open(kLeave,O_RDONLY);
-    if(lfd>=0){if(read(lfd,key,1)<0)key[0]=0;close(lfd);}
+    const char key=leaveKey();
     if(unlink(kLeave)==0){
         plog("check: leave key");
         g_driverLeftMs=now_ms();touch(kHidden);
-        if(key[0]!='O')e->behindOffMs=now_ms()+1000;   // iDrive's page is drawn by then; OPTION's panel stands over ours
+        if(key!='O')e->behindOffMs=now_ms()+1000;   // iDrive's page is drawn by then; OPTION's panel stands over ours
         e->showUntilMs=0;e->showRetryAtMs=0;
         return;
     }

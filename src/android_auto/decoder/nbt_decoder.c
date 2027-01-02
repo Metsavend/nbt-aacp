@@ -454,7 +454,6 @@ static void display_sync(void);
  * picture); out_h = the height of those buffers (the window shows a whole buffer), h for the whole picture */
 static void car_release(int streamed);
 static unsigned long g_turn;       /* the stream's buffer for the next picture */
-static int g_handed_back;          /* a stream of this process was closed before */
 enum { CVIDEO_CAPTURE_AT = 0x5c };
 
 static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, const struct rect* source,
@@ -471,10 +470,9 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
         say("video: VideoOpen failed 0x%08x", r);
         return -1;
     }
-    /* VideoOpen leaves this field as the heap had it and VideoClose destroys what it points to: in a second stream that
-     * ended the program and the head unit reset (PCichowczyc's F11, discussion 120) */
-    if (g_handed_back)
-        *(void**)((uint8_t*)g_car.stream + CVIDEO_CAPTURE_AT) = 0;
+    /* VideoOpen leaves this field as the heap had it and VideoClose destroys what it points to: that ended the program and the
+     * head unit reset (PCichowczyc's F11, discussion 120; the first stream too: Selberg666's F10, issue 408) */
+    *(void**)((uint8_t*)g_car.stream + CVIDEO_CAPTURE_AT) = 0;
     g_turn = 0;
     const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)STREAM_FPS, 0, decoder, 0, 0, 0, 50000000u, 0,
                                     surfaces, STREAM_ID};
@@ -588,7 +586,6 @@ static void car_release(int streamed)
     nv_unlock(nvl);
     g_car.stream = 0;
     g_car.ready = 0;
-    g_handed_back = 1;
     say("video: stream closed (stream 0x%08x, buffers 0x%08x, close 0x%08x)", r1, r2, r3);
 }
 
