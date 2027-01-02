@@ -134,6 +134,7 @@ GERMAN = {
     314: 'Update von USB',
     315: 'Update von USB installieren',
     316: 'Update von USB installieren und neu starten?',
+    317: '6WB HUD-Ausgabe',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -254,6 +255,7 @@ ENGLISH = {
     314: 'Update from USB',
     315: 'Install update from USB',
     316: 'Install update from USB and reboot?',
+    317: '6WB HUD output',
 }
 # Page titles (model 759) with leading spaces: the MINI theme's arc crosses the plain title start there
 # (owner's F56, issue #14, photo 06; 10 spaces for widest idle title, 6 for CarPlay/Android Auto). Separate ids:

@@ -126,6 +126,9 @@
       <raAction id="4222"/>
       <raAction id="4229"/>
       <combinedAction id="4224"><actions><raAction id="4225"/><hmiAction id="4226" target="82"/></actions></combinedAction>
+      <raAction id="4242"/>
+      <raAction id="4249"/>
+      <combinedAction id="4244"><actions><raAction id="4245"/><hmiAction id="4246" target="85"/></actions></combinedAction>
       <hmiAction id="4501" target="81"/>
       <raAction id="4512"/>
       <raAction id="4526"/>
@@ -299,11 +302,14 @@
       <raListModel id="4208" modelType="Choice"/>
       <raListModel id="4221" modelType="Language"/>
       <raListModel id="4228" modelType="Choice"/>
+      <raListModel id="4241" modelType="Language"/>
+      <raListModel id="4248" modelType="Choice"/>
       <raListModel id="4511" modelType="Choice"/>
       <textIdModel id="6080" textId="310" preinst="false"/>
       <textIdModel id="6081" textId="311" preinst="false"/>
       <textIdModel id="6082" textId="312" preinst="false"/>
       <textIdModel id="6083" textId="313" preinst="false"/>
+      <textIdModel id="6084" textId="317" preinst="false"/>
       <raBoolModel id="4527"/>
       <raBoolModel id="4532"/>
       <raDataModel id="4542"/>
@@ -340,6 +346,7 @@
       <actionEvent id="4183" action="4184"/>
       <actionEvent id="4203" action="4204"/>
       <actionEvent id="4223" action="4224"/>
+      <actionEvent id="4243" action="4244"/>
       <!-- "Manage Bluetooth devices": ten of them, used in turn (a focus event is refused from its 11th use on) -->
       <focusEvent id="4440" targetModel="4435"/>
       <focusEvent id="4441" targetModel="4435"/>
@@ -541,6 +548,7 @@
           <list id="4180" model="4181" action="4182"/>
           <list id="4200" model="4201" action="4202"/>
           <list id="4220" model="4221" action="4222"/>
+          <list id="4240" model="4241" action="4242"/>
           <button id="4500" action="4501" model="6082" text="HUD elements"/>
           <!-- car-gps-on, after a reboot -->
           <checkbox id="3000" action="3001" model="3002" text="Offer CarPlay / Android Auto data from vehicle's GPS"/>
@@ -567,6 +575,11 @@
         <components>
           <list id="4227" model="4228" action="4229"/>
           <label id="5015" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="85" parentId="58" textModel="6084" text="6WB HUD output">
+        <components>
+          <list id="4247" model="4248" action="4249"/>
         </components>
       </hmiState>
       <!-- System -->

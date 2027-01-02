@@ -2531,6 +2531,25 @@ void request(Conn* c, const web::Request& r) {
         Str xml;
         if (readFile(settings::g_top + Str(RT_DIR "/slot-") + slotInUse() + "/NbtAndroidAuto.xml", &xml)) respond(c, 200, "OK", "text/xml; charset=utf-8", xml, "Cache-Control: no-store\r\n");
         else respondError(c, 404, "Not Found");
+    } else if (r.path == "/logs.txt") {
+        static const char* const kLogFiles[] = {
+            "/fs/ram3/nbt-cluster.log", "/fs/ram3/nbt-decoder.log", "/fs/ram3/nbt-native-service.log",
+            "/fs/ram3/nbt-web-server.log", "/fs/ram3/nbt-aa-entry.log", "/fs/ram3/nbt-knob.log",
+            "/fs/ram3/nbt-carplay.log", "/fs/ram3/nbt-wifi.log", "/fs/ram3/nbt-aa-state",
+            "/fs/ram3/nbt-cluster-layout", "/fs/ram3/nbt-aa-speedlimit",
+            RT_DIR "/hud.on", RT_DIR "/hud-target", RT_DIR "/hud-modern-3d",
+            RT_DIR "/cluster-6wa-tune", RT_DIR "/cluster-f15-hud", RT_DIR "/hud-6wa-05", RT_DIR "/hud-6wa-std"
+        };
+        Str out = "=== NBT-AACP Diagnostic Logs (slot " + Str(1, slotInUse()) + ") ===\n";
+        for (size_t i = 0; i < sizeof(kLogFiles) / sizeof(kLogFiles[0]); ++i) {
+            Str body;
+            if (!readFile(settings::g_top + Str(kLogFiles[i]), &body) || body.empty()) continue;
+            if (body.size() > 131072) body = "... [truncated] ...\n" + body.substr(body.size() - 131072);
+            out += "\n===== " + Str(kLogFiles[i]) + " =====\n" + body;
+            if (out[out.size() - 1] != '\n') out += "\n";
+        }
+        respond(c, 200, "OK", "text/plain; charset=utf-8", out,
+                "Cache-Control: no-store\r\nContent-Disposition: attachment; filename=\"nbt-logs.txt\"\r\n");
     } else if (r.path == "/folder" || r.path == "/download") {
         Map f = web::fields(r.query);
         const Str path = folder::clean(f["path"]);

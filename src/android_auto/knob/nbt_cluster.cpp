@@ -380,11 +380,13 @@ void put16(std::vector<uint8_t>& b, int v) { b.push_back((uint8_t)((v >> 8) & 0x
 //         really gone (see kHudLostMs; until 2026-12-06 it followed the answers' timing and switched every few
 //         seconds). Default without the word: both.
 const char* const kHudFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud.on";
+const char* const kHudTargetFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-target";
 uint16_t g_hudDev = 0;                               // 0 = mirror off
 uint8_t g_hudInst = 2;
 bool g_hudBitmaps = false;
 enum { kModeBoth, kModeHud, kModeAuto };
 int g_hudMode = kModeBoth;
+int g_hudFileMode = kModeBoth;                       // mode from hud.on (fallback when hud-target is absent)
 bool g_outCluster = true, g_outHud = true;           // where send() goes right now (main thread)
 volatile long long g_hudLastAck = 0, g_hudLastSend = 0;
 volatile long long g_hudWaitSince = 0;              // first command to the HUD after its last answer (0 = none waiting)
@@ -432,11 +434,32 @@ void hudConfig() {
     if (!dev || dev > 0xFFFF || inst > 0xFF || inst == 0) { printf("[hud] hud.on ignored: bad line '%s'\n", line); return; }
     g_hudDev = (uint16_t)dev; g_hudInst = (uint8_t)inst; g_hudBitmaps = bmp != 0;
     g_hudMode = !strcmp(mode, "hud") ? kModeHud : !strcmp(mode, "auto") ? kModeAuto : kModeBoth;
+    g_hudFileMode = g_hudMode;
     printf("[hud] mirror ON: commands to 82/%02X at 0x%04X, bitmaps %s, mode %s\n", g_hudInst, g_hudDev,
            g_hudBitmaps ? "on" : "off", g_hudMode == kModeHud ? "hud (cluster free)" : g_hudMode == kModeAuto ?
            "auto (HUD while it answers, else cluster)" : "both");
     if (g_hudPct > 0) printf("[hud] arrows on the HUD: %d %%, moved %d/%d (hud.on)\n", g_hudPct, g_hudDx, g_hudDy);
     else printf("[hud] arrows on the HUD: automatic (lower 72 %% of the HUD's plane, 176 x 116 until it answers)\n");
+}
+// Live 6WB HUD output target from Settings -> Navigation -> 6WB HUD output (hud-target: "both", "auto", "hud")
+void readHudTarget() {
+    static std::string last;
+    static bool inited = false;
+    char b[32] = "";
+    FILE* f = fopen(kHudTargetFlag, "r");
+    if (f) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
+    if (inited && last == b) return;
+    inited = true;
+    last = b;
+    int m = g_hudFileMode;
+    if (!strncmp(b, "hud", 3)) m = kModeHud;
+    else if (!strncmp(b, "auto", 4)) m = kModeAuto;
+    else if (!strncmp(b, "both", 4)) m = kModeBoth;
+    if (m != g_hudMode) {
+        g_hudMode = m;
+        printf("[hud] target mode -> %s (hud-target)\n",
+               m == kModeHud ? "hud (cluster free)" : m == kModeAuto ? "auto (HUD when active, else cluster)" : "both");
+    }
 }
 // car 2026-11-30: the HUD terminal answers only about every 1.2 s at the most (114-134 answers a minute for ~3 probes a
 // second); with 1 s the guidance jumped between cluster and HUD every ~2 s (flicker in the cluster).
@@ -2211,6 +2234,7 @@ int main(int argc, char** argv) {
     if (f15) printf("[cluster] colour HUD layout %s\n", colourHud ? "on" : "not used: no 6WA");
     if (stdHud) printf("[cluster] 6WA standard HUD layout (0x05/0x06 + bar 0x16) %s\n", useStdHud ? "on" : "not used");
     hudConfig();
+    readHudTarget();
     if (g_hudDev == kKombiUsual) g_hudDev = g_kombi;
     g_hudProbe = !g_6wa && !g_hudDev;
     // the HUD mirror (superfun2k26, hud.on) copies the 6WB's instance numbers and geometry (HUD 82/02): not a 6WA's
@@ -2614,8 +2638,10 @@ int main(int argc, char** argv) {
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {
                 g_hudProbe = 0;
-                g_hudDev = g_kombi; g_hudInst = 2; g_hudBitmaps = false; g_hudMode = kModeBoth;
-                printf("[hud] the HUD's terminal 82/02 answers: mirror ON (cluster and HUD)\n");
+                g_hudDev = g_kombi; g_hudInst = 2; g_hudBitmaps = false; g_hudFileMode = kModeBoth; g_hudMode = kModeBoth;
+                readHudTarget();
+                printf("[hud] the HUD's terminal 82/02 answers: mirror ON (mode %s)\n",
+                       g_hudMode == kModeHud ? "hud" : g_hudMode == kModeAuto ? "auto" : "both");
                 gvLoad();
                 shown = false;
             } else if (asked < 3 && t >= next) {
@@ -2625,7 +2651,9 @@ int main(int argc, char** argv) {
             }
         }
         if (g_hudDev) {
-            // where the guidance goes (hud.on mode); auto: the HUD once it answered, the cluster only when it is gone
+            static long long lastTargetPoll = 0;
+            if (t - lastTargetPoll >= 1000) { lastTargetPoll = t; readHudTarget(); }
+            // where the guidance goes (hud.on / hud-target mode); auto: the HUD once it answered, the cluster only when it is gone
             static bool clusterUsed = true; static long long lastReport = 0; static unsigned lastAcks = 0, lastErrs = 0;
             // the size of each area once at the start (every 0.3 s); auto: afterwards one ImageGetSize of the guidance
             // area when nothing went to the HUD for 5 s (answered with a result like every command, a few bytes)
@@ -2815,7 +2843,7 @@ int main(int argc, char** argv) {
                                      hudLayout != drawnHudLayout || modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d ||
                                      hideArrows != drawnHideArrows || g_tune.version != drawnTune;
                 if (changed) {
-                    g_tuneXf = g_wide6wa && !modern3d;   // cluster-6wa-tune moves and scales what goes into the wide area (polyline)
+                    g_tuneXf = g_wide6wa;   // cluster-6wa-tune moves and scales what goes into the wide area (classic & 3D)
                     g_tuneExtra = (big == 9 || big == 10 || big == 17 || big == 18) && kind != gv::kFar ? 0.95 : 1;   // a sharp turn's near view a little smaller
                     const unsigned nextBuf = g_wide6wa ? (cur6waBuf == k6waWideA ? k6waWideB : k6waWideA)
                                                        : (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
@@ -2848,8 +2876,14 @@ int main(int argc, char** argv) {
                         if (layout.dec && drawnHudLayout == 0) { clearInst(layout.dec); clearInst(layout.dec + 1); visible(layout.dec, false); visible(layout.dec + 1, false); }
                         if (layout.lane && drawnHudLayout == 0) { clearInst(layout.lane); clearInst(layout.lane + 1); visible(layout.lane, false); visible(layout.lane + 1, false); }
                         g_xf = g_hud05;
+                        const bool customBadges = g_wide6wa && !g_tune.text.empty();
                         hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, n.exitNo, lanes,
-                                           here ? limit : 0, here && alert, bigLanes3d, hudLayout > 0 ? hudLayout : 4);
+                                           here && (!customBadges || g_tune.signR > 0) ? limit : 0,
+                                           here && alert && (!customBadges || g_tune.alertR > 0),
+                                           bigLanes3d, hudLayout > 0 ? hudLayout : 4, false, false,
+                                           g_plain6wa && !colourHud, customBadges,
+                                           g_tune.signX, g_tune.signY, g_tune.signR,
+                                           g_tune.alertX, g_tune.alertY, g_tune.alertR);
                         g_xf = false;
                         g_inst = kDraw;
                     } else {
@@ -2979,7 +3013,8 @@ int main(int argc, char** argv) {
                     swapInst(cur6waBuf, nextBuf);
                     if (g_wide6wa) { visible(nextBuf, true); visible(cur6waBuf, false); }   // the swap alone not tried on this pair
                     clearInst(cur6waBuf);
-                    if (g_wide6wa) signSet(g_signOwn && !g_slowOnly && here && big != kColourTest && g_tune.signR > 0 ? limit : 0, alert && g_tune.alertR > 0, signDay);
+                    if (g_wide6wa) signSet(!modern3d && g_signOwn && !g_slowOnly && here && big != kColourTest && g_tune.signR > 0 ? limit : 0,
+                                           !modern3d && alert && g_tune.alertR > 0, signDay);
                     cur6waBuf = nextBuf;
                     g_inst = kDraw;
                     g_tuneXf = false;

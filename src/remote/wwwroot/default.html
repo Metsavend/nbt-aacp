@@ -18,6 +18,11 @@
 			</a>
 			<ul class="navbar-nav ms-auto">
                 <li class="nav-item">
+					<a class="tbBtn btn btn-sm btn-outline-info d-flex align-items-center" href="/logs.txt" download="nbt-logs.txt" style="margin-right:10px; pointer-events: auto;">
+						<i class="fas fa-file-lines"></i><span class="collapse navbar-collapse">&nbsp;Logs</span>
+					</a>
+				</li>
+                <li class="nav-item">
 					<button class="tbBtn btn btn-sm btn-dark d-flex align-items-center" onclick="reboot()" style="margin-right:10px; pointer-events: auto;">
 						<i class="fas fa-rotate-right"></i><span class="collapse navbar-collapse">&nbsp;[[&nbsp;Reboot]]</span>
 					</button>
@@ -192,6 +197,8 @@
                         [[Commit]]: [[_proj_commit]]<br/>
                         [[Date]]: [[_proj_commit_dt]]<br/>
                         [[Compiled]]: [[_proj_compiledOn]]<br/>
+                        <hr/>
+                        <a class="btn btn-sm btn-outline-info" href="/logs.txt" download="nbt-logs.txt"><i class="fas fa-download"></i>&nbsp;Download diagnostic logs (nbt-logs.txt)</a>
                     </div>
                 </div>
             </div>

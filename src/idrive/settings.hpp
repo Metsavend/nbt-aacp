@@ -234,6 +234,12 @@ const char* const kHudModeAbout[]={"Detects 6WA colour HUD and 6WB HUD automatic
                                    "Uses 0x02/0x03/0x04 texts, 0x05/0x06 arrows, and 0x16 bar",
                                    "Scales 6WA arrows onto monochrome/colour HUD (0x05/0x06)",
                                    "Forces 6WB digital cluster and HUD mirror (82/02)"};
+const char* const kHudTargetValues[]={"both","auto","hud"};
+const char* const kHudTargetShown[]={"Cluster + HUD","HUD only (Auto)","HUD only"};
+const char* const kHudTargetTitles[]={"Cluster and HUD","HUD only (fallback to cluster)","HUD only (cluster always free)"};
+const char* const kHudTargetAbout[]={"Shows navigation in both 6WB instrument cluster and HUD",
+                                     "Shows navigation only in HUD when active; cluster when HUD is off",
+                                     "Shows navigation exclusively in the 6WB Head-Up Display"};
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
@@ -244,7 +250,8 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout},
                          {"hud-modern-3d","HUD arrow style",6,0,4180,79,false,kHudStyleValues,kHudStyleShown,kHudStyleShown,kHudStyleAbout},
                          {"hud-top-mode","HUD top line",6,0,4200,80,false,kHudTopValues,kHudTopShown,kHudTopTitles,kHudTopAbout},
-                         {"cluster-f15-hud","HUD hardware mode",5,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeTitles,kHudModeAbout}};
+                         {"cluster-f15-hud","HUD hardware mode",5,0,4220,82,false,kHudModeValues,kHudModeShown,kHudModeTitles,kHudModeAbout},
+                         {"hud-target","6WB HUD output",3,0,4240,85,false,kHudTargetValues,kHudTargetShown,kHudTargetTitles,kHudTargetAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
 static inline unsigned choiceList(const Choice& c) { return c.base+7; }
 static inline unsigned choiceListModel(const Choice& c) { return c.base+8; }
@@ -454,6 +461,7 @@ static inline bool resetAll() {
     pkgPath("hud-6wa-05",path,sizeof(path));unlink(path);
     pkgPath("hud-6wa-std",path,sizeof(path));unlink(path);
     pkgPath("cluster-f15-hud",path,sizeof(path));unlink(path);
+    pkgPath("hud-target",path,sizeof(path));unlink(path);
     pkgPath(kGain.file,path,sizeof(path));unlink(path);
     ramFile(kGainLive,false);
     pkgPath(kNavGain.file,path,sizeof(path));unlink(path);

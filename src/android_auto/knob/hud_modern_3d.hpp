@@ -1100,9 +1100,32 @@ inline void drawManeuver3d(int type, bool hasAngle, long long angle, const std::
 
 inline void renderScene(unsigned target, int big, bool hasAngle, long long angle,
                         const std::string& curExits, int exitNum, const std::vector<Lane>& lanes,
-                        int speedLimit, bool alert, bool showBigLanes, int style = 1, bool is6wb = false, bool is6wbHud = false) {
+                        int speedLimit, bool alert, bool showBigLanes, int style = 1, bool is6wb = false, bool is6wbHud = false,
+                        bool isPlain6wa = false, bool customBadges = false,
+                        double signX = 120.0, double signY = 54.0, double signR = 22.0,
+                        double alertX = 120.0, double alertY = 66.0, double alertR = 18.5) {
     Theme th = selectTheme();
-    if (is6wb) {
+    if (isPlain6wa) {
+        // Plain F30/F31/F34/F25 6WA visible hardware palette (verified live via paletteSquares):
+        // Only 0x02 (amber/yellow), 0x03 (dark grey), 0x04 (white), 0x0B (bright red) render visibly;
+        // 0x05, 0x09, 0x0D are transparent/invisible on F30 6WA.
+        th.arrowMain    = 0x04;
+        th.arrowBevel   = 0x03;
+        th.arrowShadow  = 0x03;
+        th.crossRoad    = 0x03;
+        th.roadEdge     = 0x03;
+        th.laneActive   = 0x02;
+        th.laneInactive = 0x03;
+        th.laneDivider  = 0x03;
+        th.laneCarpet   = 0x03;
+        th.speedRing    = 0x0B;
+        th.speedDisc    = 0x04;
+        th.speedInk     = 0x03;
+        th.alertRing    = 0x0B;
+        th.alertFill    = 0x04;
+        th.alertInk     = 0x03;
+        th.fillAsphalt  = false;
+    } else if (is6wb) {
         if (!is6wbHud) {
             // 6WB Cluster 5-shade luxury palette (verified live on real 6WB software in NBTemu):
             // 0x04=bright white, 0x02=metallic silver, 0x06=mid slate grey, 0x03=deep charcoal asphalt, 0x0B=BMW orange, 0x09=black
@@ -1197,7 +1220,12 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
                        streetView ? 12.0 : 8.0, streetView ? 112.0 : 108.0, th, style, uScale, customPack);
     }
 
-    if (hasSpeed && alert) {
+    const bool prevTuneXf = g_tuneXf;
+    g_tuneXf = false;
+    if (customBadges) {
+        if (hasSpeed && signR > 0.0) drawSpeedSign(signX, signY, signR, speedLimit, th);
+        if (alert && alertR > 0.0) drawCameraAlert(alertX, alertY, alertR, th);
+    } else if (hasSpeed && alert) {
         drawSpeedSign(120.0, 24.0, 20.0, speedLimit, th);
         drawCameraAlert(120.0, 66.0, 18.5, th);
     } else if (hasSpeed) {
@@ -1205,6 +1233,7 @@ inline void renderScene(unsigned target, int big, bool hasAngle, long long angle
     } else if (alert) {
         drawCameraAlert(120.0, 54.0, 22.5, th);
     }
+    g_tuneXf = prevTuneXf;
 }
 
 } // namespace hud3d

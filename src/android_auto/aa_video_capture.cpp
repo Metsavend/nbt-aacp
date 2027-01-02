@@ -89,7 +89,8 @@ struct NavInfo {
     bool has_angle;
     std::string road, dist_text, road2, lanes, eta_text, dest_dist; // lanes: "4h,1o,1o" (see nav_status)
     unsigned seq;       // incremented on every write
-    NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), exit_no(0), has_angle(false), seq(0) {}
+    long long last_rx_ms; // monotonic ms of the last real navigation message from the phone
+    NavInfo() : status(0), type(0), unit(0), type2(-1), dest_unit(0), dist_m(-1), eta_sec(-1), exit_angle(0), exit_no(0), has_angle(false), seq(0), last_rx_ms(0) {}
 };
 NavInfo g_nav;
 aa_nav_hold g_nav_hold = {0, 0, 0};
@@ -439,6 +440,7 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
                           (g_nav.has_angle && g_nav.exit_angle != was.exit_angle);
         aa_nav_hold_step(&g_nav_hold, turn, turn || g_nav.road != was.road, was.dist_m, now_ms());
     }
+    g_nav.last_rx_ms = now_ms();
     printf("[NAV] msg 0x%04X status=%d type=%d angle=%lld dist=%lldm '%s' road='%s'\n", id, g_nav.status, g_nav.type,
            g_nav.has_angle ? g_nav.exit_angle : -1LL, g_nav.dist_m, g_nav.dist_text.c_str(), g_nav.road.c_str());
     nav_write();
@@ -466,8 +468,27 @@ void nav_keep(long long now)
         return;
     }
     next = now + 5000;
-    if (g_nav.status == 1 || g_nav.status == 3)
-        nav_write();
+    if (g_nav.status == 1 || g_nav.status == 3) {
+        // Some nav apps (e.g. TMAP, issue #17) end a route without sending NavigationStatus(INACTIVE).
+        // Keep refreshing across legitimate highway gaps (up to 90 s; 20 s at destination / <= 100 m),
+        // then expire cleanly so the last arrow & distance do not stick forever.
+        const bool atEnd = (g_nav.type >= 39 && g_nav.type <= 42) || (g_nav.dist_m >= 0 && g_nav.dist_m <= 100);
+        const long long maxKeepMs = atEnd ? 20000LL : 90000LL;
+        if (g_nav.last_rx_ms > 0 && now - g_nav.last_rx_ms > maxKeepMs) {
+            printf("[NAV] silent for %lld ms (%s), clearing stale guidance\n", now - g_nav.last_rx_ms, atEnd ? "near end" : "route");
+            g_nav.status = 2;
+            g_nav.eta_text.clear();
+            g_nav.dest_dist.clear();
+            g_nav.eta_sec = -1;
+            g_nav.dest_unit = 0;
+            g_nav.dist_m = -1;
+            g_nav.dist_text.clear();
+            aa_nav_hold_end(&g_nav_hold);
+            nav_write();
+        } else {
+            nav_write();
+        }
+    }
     pthread_mutex_unlock(&g_nav_mx);
 }
 
